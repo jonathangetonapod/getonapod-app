@@ -73,7 +73,7 @@ steps. So the token works only through `/mcp`:
 | Edge functions | `requireAuthenticatedUser` refuses a token with `client_id` unless the call was forwarded by `mcp`, proven by the `x-goap-mcp-forward` header carrying `MCP_FORWARD_SECRET` (checked in constant time, at least 32 characters). Only `mcp` passes `allowAgentToken: true`, and the contract test enforces that. The public `/mcp` proxy never forwards that header. |
 | Data API (tables, RPC, GraphQL) | PostgREST pre-request `public.refuse_agent_tokens_v1()`, a single check covering every table and function, including SECURITY DEFINER RPCs |
 | Storage | Restrictive policy `agent_tokens_refused` on `storage.objects` |
-| Supabase Auth (`PUT /auth/v1/user`) | Refused by Supabase itself (403, observed) |
+| Supabase Auth (account changes) | Refused by Supabase itself. The behavior script asserts 401/403 for data, password and email updates, MFA enrolment and reauthentication, then checks that email and factors are unchanged |
 | Platform administrators | Refused in `requireAuthenticatedUser` even through MCP, and refused on the consent page |
 
 Verified on a local stack by `scripts/run-mcp-oauth-behavior.mjs`. A browser

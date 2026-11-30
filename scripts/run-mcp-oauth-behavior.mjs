@@ -260,13 +260,37 @@ try {
   assert.ok(rpcAgent.status >= 400, `agent token must not call RPCs: ${rpcAgent.status}`)
   step(`data API: browser token 200, agent token ${restAgent.status} on tables and ${rpcAgent.status} on RPC`)
 
-  // Auth's own endpoints are Supabase's; record what an agent token can do there.
-  const authUser = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${tokens.access_token}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: { agent_probe: true } }),
-  })
-  step(`auth API: agent token PUT /auth/v1/user → ${authUser.status} (informational)`)
+  // Auth's own account-changing endpoints must refuse an agent token: an app
+  // must never be able to change the password or email, or enrol MFA, and so
+  // take the account over. Supabase enforces this; assert it so a change on
+  // their side is caught here.
+  const authCall = async (method, path, body) => {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${tokens.access_token}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    })
+    return response.status
+  }
+  const authProbes = [
+    ['PUT', 'user', { data: { agent_probe: true } }],
+    ['PUT', 'user', { password: `Agent-${randomBytes(9).toString('base64url')}!7z` }],
+    ['PUT', 'user', { email: `agent-takeover-${suffix}@example.com` }],
+    ['POST', 'factors', { factor_type: 'totp', friendly_name: 'agent' }],
+    ['GET', 'reauthenticate', null],
+  ]
+  for (const [method, path, body] of authProbes) {
+    const status = await authCall(method, path, body)
+    assert.ok(status === 401 || status === 403, `agent token ${method} /auth/v1/${path} ${body ? JSON.stringify(Object.keys(body)) : ''} must be refused, got ${status}`)
+  }
+  // The person's password still works after the attempts above.
+  const { error: stillSignsIn } = await createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } })
+    .auth.signInWithPassword({ email, password })
+  assert.ok(!stillSignsIn || stillSignsIn.code === 'email_provider_disabled', `password must be unchanged: ${stillSignsIn?.message}`)
+  const { data: after } = await admin.auth.admin.getUserById(userId)
+  assert.equal(after.user.email, email, 'email must be unchanged')
+  assert.equal((after.user.factors ?? []).length, 0, 'no MFA factor may be enrolled')
+  step(`auth API: agent token refused on ${authProbes.length} account-changing endpoints; email and factors unchanged`)
 
   // ---- 7. MCP with the agent's token, both eras ---------------------------
   const init = await mcp(tokens.access_token, {
