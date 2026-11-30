@@ -36,6 +36,12 @@ existing workspace functions      account-context, workspace-clients, … (uncha
 
 ## Turning it on in a hosted project (staging first)
 
+> **Blocked for production until agent tokens are confined (Phase 1, first item).**
+> An OAuth access token is a full Supabase user token. Without the fix below,
+> the app a person approves could call every edge function and every table the
+> browser can reach directly, not just `/mcp`. That bypasses the tool list and
+> the confirmation gate. Enable on staging only until then.
+
 1. **Dashboard → Authentication → OAuth Server:** enable it, set
    *Authorization Path* to `/oauth/consent`, and enable *Dynamic client
    registration*. Grok, ChatGPT and Claude all register themselves. Supabase
@@ -85,6 +91,15 @@ to provision connectors first.
 | Local quirk | With `[auth.email] enable_signup = false` the local CLI disables email sign-in entirely, so the behavior script falls back to an admin magic link. Hosted projects are unaffected. |
 
 ## Known gaps and next phases
+
+- **Confine agent tokens (blocker for production).** Tokens with a
+  `client_id` claim must work only through `/mcp`:
+  - `requireAuthenticatedUser` refuses them unless the request carries a
+    server-only forward secret that only the `mcp` function sends
+    (`_shared/workspaceAuth.ts`, needs explicit approval).
+  - A migration adds restrictive RLS policies
+    (`auth.jwt() ->> 'client_id' IS NULL`) so PostgREST refuses them.
+  - Platform-admin identities are refused at consent and in `mcp`.
 
 - **Audience:** tokens carry `aud: "authenticated"`, not the MCP resource, so
   the resource-indicator check in the MCP spec is not enforced. Any valid user
