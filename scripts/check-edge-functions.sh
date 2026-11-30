@@ -26,7 +26,7 @@ mapfile -d '' edge_files < <(
     sort -z
 )
 
-expected_count=123
+expected_count=124
 if [[ "${#edge_files[@]}" -ne "$expected_count" ]]; then
   echo "Expected $expected_count Edge Function entrypoints; found ${#edge_files[@]}." >&2
   exit 1
@@ -55,6 +55,7 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   supabase/functions/_shared/clientFitProfile.test.ts \
   supabase/functions/_shared/compatibilityPrompt.test.ts \
   supabase/functions/_shared/cors.test.ts \
+  supabase/functions/_shared/mcpProtocol.test.ts \
   supabase/functions/_shared/finderScans.test.ts \
   supabase/functions/_shared/flatBilling.test.ts \
   supabase/functions/_shared/textAi.test.ts \

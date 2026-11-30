@@ -22,8 +22,9 @@ const FUNCTIONS_ROOT = path.join(REPOSITORY_ROOT, 'supabase', 'functions')
 const EXPECTED_COUNTS = Object.freeze({
   // 123 and 121 after inbox-nudge-tick was deleted outright: its cron was
   // already unscheduled and its sending switched off (2026-11-04).
-  changedFunctions: 123,
-  deployedFunctions: 121,
+  // 124 and 122 with the remote MCP server for agents (2026-11-30).
+  changedFunctions: 124,
+  deployedFunctions: 122,
   excludedFunctions: 2,
   // 45 after the legacy Email Bison inbox, matching experiments, and other
   // admin-era functions with no caller in the app, the other functions, the
@@ -108,7 +109,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // moved out of workspace-client-shortlist so tests send the same request),
   // and _shared/aiStepProbes.ts with its Deno test, for the Integrations
   // model Test button (2026-11-23).
-  edgeTypeScriptFiles: 239,
+  // 243: mcp/index.ts, _shared/mcpProtocol.ts with its Deno test, and
+  // _shared/agentTools.ts, for the remote MCP server agents use (2026-11-30).
+  edgeTypeScriptFiles: 243,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([
@@ -246,6 +249,9 @@ const EXPECTED_EXPLICIT_JWT_FUNCTIONS = Object.freeze([
   'manage-platform-team',
   'manage-workspace-staff',
   'manage-workspace-users',
+  // Remote MCP for agents. The OAuth discovery and sign-in challenge are served
+  // by the production server, so the gateway can still verify every token.
+  'mcp',
   'podscan-proxy',
   'provision-workspace-account',
   'workspace-client-campaigns',

@@ -4,6 +4,15 @@ enable_anonymous_sign_ins = false
 minimum_password_length = 12
 password_requirements = "lower_upper_letters_digits_symbols"
 
+# OAuth 2.1 server: lets agents (grok.com connectors, ChatGPT, Claude) sign a
+# person in and act through the `mcp` function with that person's own token.
+# Consent happens on the app's /oauth/consent page. Hosted projects set the
+# same three values under Authentication > OAuth Server in the dashboard.
+[auth.oauth_server]
+enabled = true
+authorization_url_path = "/oauth/consent"
+allow_dynamic_registration = true
+
 [auth.email]
 enable_signup = false
 otp_expiry = 86400
@@ -150,6 +159,9 @@ verify_jwt = true
 verify_jwt = false
 
 [functions.workspace-client-shortlist]
+verify_jwt = true
+
+[functions.mcp]
 verify_jwt = true
 
 [functions.workspace-client-podcast-system]

@@ -83,6 +83,7 @@ const AdminWorkspaceClientPodcastSystem = lazyRoute(() => import("./pages/admin/
 const AdminWorkspaceProspectDashboards = lazyRoute(() => import("./pages/admin/AdminWorkspaceProspectDashboards"));
 const ChangeInitialPassword = lazyRoute(() => import("./pages/account/ChangeInitialPassword"));
 const ResetPassword = lazyRoute(() => import("./pages/account/ResetPassword"));
+const OAuthConsent = lazyRoute(() => import("./pages/account/OAuthConsent"));
 const PortalForgotPassword = lazyRoute(() => import("./pages/portal/ForgotPassword"));
 const PortalResetPassword = lazyRoute(() => import("./pages/portal/ResetPassword"));
 const ClientOnboarding = lazyRoute(() => import("./pages/onboarding/ClientOnboarding"));
@@ -165,6 +166,9 @@ const App = () => (
             <Route path="/accept-invite" element={<AcceptInvite />} />
             <Route path="/change-password" element={<ChangeInitialPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
+            {/* Consent step of the OAuth server that AI apps (grok.com
+                connectors, ChatGPT, Claude) use to reach the MCP server. */}
+            <Route path="/oauth/consent" element={<OAuthConsent />} />
             <Route path="/app" element={<Navigate to="/app/clients" replace />} />
             <Route path="/app/workspace-users" element={<Navigate to="/app/settings" replace />} />
             <Route

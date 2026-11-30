@@ -3,8 +3,8 @@
   "base_commit": "b46a737631ee840f2f49270bdfbbe392833e814a",
   "generated_on": "2026-07-24",
   "scope": "Every changed or new Supabase Edge Function relative to base_commit",
-  "expected_unique_function_count": 123,
-  "expected_deploy_count": 121,
+  "expected_unique_function_count": 124,
+  "expected_deploy_count": 122,
   "retired_http_410_functions": [
     "analyze-sales-call",
     "backfill-prospect-podcasts",
@@ -185,7 +185,8 @@
       "workspace-podcast-catalog",
       "workspace-prospect-dashboards",
       "workspace-purge-tick",
-      "workspace-subscription-webhook"
+      "workspace-subscription-webhook",
+      "mcp"
     ]
   },
   "excluded_from_tenant_environment": [

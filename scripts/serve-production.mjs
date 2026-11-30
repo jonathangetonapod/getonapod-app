@@ -779,12 +779,145 @@ function sendOnboardingImage(request, response, pathname, accentValue) {
   else response.end(image)
 }
 
+// ---- Remote MCP endpoint ---------------------------------------------------
+// Agents (a grok.com connector, ChatGPT, Claude) connect to <origin>/mcp. The
+// MCP itself runs in the `mcp` edge function; this server only gives it a
+// stable public address and serves the OAuth discovery document (RFC 9728)
+// that tells an agent where to sign in. The edge function keeps
+// verify_jwt = true, so the Supabase gateway rejects a bad token before any
+// code runs; this proxy adds the WWW-Authenticate challenge the gateway's own
+// 401 lacks, which is what starts an agent's sign-in.
+// The resource identifier comes from the configured application origin, never
+// the Host header: a token is bound to one resource, and white-label hostnames
+// are not that resource.
+export const MCP_PATH = '/mcp'
+const MCP_METADATA_PATHS = new Set([
+  '/.well-known/oauth-protected-resource/mcp',
+  '/.well-known/oauth-protected-resource',
+])
+const MCP_MAX_BODY_BYTES = 256 * 1024
+const MCP_TIMEOUT_MS = 120_000
+const MCP_FORWARDED_REQUEST_HEADERS = Object.freeze([
+  'authorization',
+  'content-type',
+  'accept',
+  'mcp-protocol-version',
+  'mcp-method',
+  'mcp-name',
+  'origin',
+])
+const MCP_RETURNED_RESPONSE_HEADERS = Object.freeze(['content-type', 'www-authenticate', 'allow'])
+
+export function mcpResourceMetadata({ origin, supabaseUrl }) {
+  const supabaseOrigin = normalizedBaseUrl(supabaseUrl)
+  if (!origin || !supabaseOrigin) return null
+  return {
+    resource: `${origin}${MCP_PATH}`,
+    authorization_servers: [`${supabaseOrigin}/auth/v1`],
+    bearer_methods_supported: ['header'],
+    resource_name: 'Get On A Pod',
+    resource_documentation: `${origin}/platform`,
+  }
+}
+
+function mcpChallenge(origin, invalidToken) {
+  const metadata = `${origin}/.well-known/oauth-protected-resource${MCP_PATH}`
+  return `Bearer resource_metadata="${metadata}"${invalidToken ? ', error="invalid_token"' : ''}`
+}
+
+function sendJson(request, response, status, body, headers = {}) {
+  const text = JSON.stringify(body)
+  response.statusCode = status
+  response.setHeader('Content-Type', 'application/json')
+  response.setHeader('Cache-Control', 'no-store')
+  for (const [name, value] of Object.entries(headers)) response.setHeader(name, value)
+  response.setHeader('Content-Length', Buffer.byteLength(text))
+  if (request.method === 'HEAD') response.end()
+  else response.end(text)
+}
+
+async function readLimitedBody(request, limit) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > limit) return null
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+async function proxyMcpRequest(request, response, { origin, supabaseUrl, anonKey, fetchImpl }) {
+  const supabaseOrigin = normalizedBaseUrl(supabaseUrl)
+  if (!supabaseOrigin) {
+    sendJson(request, response, 503, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'MCP is not configured' } })
+    return
+  }
+  if (request.method !== 'POST') {
+    response.statusCode = 405
+    response.setHeader('Allow', 'POST')
+    response.end()
+    return
+  }
+  if (!/^Bearer\s+\S+$/iu.test(request.headers.authorization ?? '')) {
+    sendJson(request, response, 401, {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32001, message: 'Authentication is required. Connect Get On A Pod to sign in.' },
+    }, { 'WWW-Authenticate': mcpChallenge(origin, false) })
+    return
+  }
+  const body = await readLimitedBody(request, MCP_MAX_BODY_BYTES)
+  if (body === null) {
+    sendJson(request, response, 413, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Message too large' } })
+    return
+  }
+
+  const headers = {}
+  for (const name of MCP_FORWARDED_REQUEST_HEADERS) {
+    const value = request.headers[name]
+    if (typeof value === 'string') headers[name] = value
+  }
+  if (anonKey) headers.apikey = anonKey
+
+  let upstream
+  try {
+    upstream = await fetchImpl(`${supabaseOrigin}/functions/v1/mcp`, {
+      method: 'POST',
+      headers,
+      body,
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(MCP_TIMEOUT_MS),
+    })
+  } catch {
+    sendJson(request, response, 502, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'MCP is unavailable. Try again shortly.' } })
+    return
+  }
+
+  const text = await upstream.text()
+  response.statusCode = upstream.status
+  response.setHeader('Cache-Control', 'no-store')
+  for (const name of MCP_RETURNED_RESPONSE_HEADERS) {
+    const value = upstream.headers.get(name)
+    if (value) response.setHeader(name, value)
+  }
+  // The gateway answers an expired or forged token itself, without the
+  // challenge; add it so the agent knows to sign in again.
+  if (upstream.status === 401 && !upstream.headers.get('www-authenticate')) {
+    response.setHeader('WWW-Authenticate', mcpChallenge(origin, true))
+  }
+  response.setHeader('Content-Length', Buffer.byteLength(text))
+  response.end(text)
+}
+
 export function createProductionServer({
   publicDirectory = DEFAULT_PUBLIC_DIRECTORY,
   supabaseUrl = process.env.SUPABASE_PUBLIC_URL ?? process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL,
   applicationOrigin = process.env.PUBLIC_APP_URL ?? process.env.VITE_APP_URL,
   fetchImpl = globalThis.fetch,
   sentryDsn = process.env.VITE_SENTRY_DSN,
+  supabaseAnonKey = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY,
 } = {}) {
   const contentSecurityPolicy = buildContentSecurityPolicy({
     supabaseUrl: supabaseUrl ?? process.env.VITE_SUPABASE_URL,
@@ -796,6 +929,24 @@ export function createProductionServer({
     try {
       const requestUrl = new URL(request.url ?? '/', 'http://localhost')
       const pathname = requestUrl.pathname
+      if (pathname === MCP_PATH) {
+        await proxyMcpRequest(request, response, {
+          origin: requestOrigin(request, applicationOrigin),
+          supabaseUrl,
+          anonKey: supabaseAnonKey,
+          fetchImpl,
+        })
+        return
+      }
+      if (MCP_METADATA_PATHS.has(pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+        const metadata = mcpResourceMetadata({ origin: requestOrigin(request, applicationOrigin), supabaseUrl })
+        if (!metadata) {
+          sendJson(request, response, 404, { error: 'not_found' })
+          return
+        }
+        sendJson(request, response, 200, metadata, { 'Cache-Control': 'public, max-age=3600' })
+        return
+      }
       if (pathname === ONBOARDING_PREVIEW_PATH || pathname === ONBOARDING_ICON_PATH) {
         sendOnboardingImage(request, response, pathname, requestUrl.searchParams.get('accent'))
         return
