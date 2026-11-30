@@ -28,7 +28,7 @@ const STATES_SENT_TO_SIGN_IN = new Set([
 const leaveFor = (url: string) => window.location.assign(url)
 
 const OAuthConsent = () => {
-  const { user, accountState, workspace } = useAuth()
+  const { user, accountState, workspace, isPlatformAdmin } = useAuth()
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const authorizationId = searchParams.get('authorization_id') ?? ''
@@ -40,7 +40,7 @@ const OAuthConsent = () => {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (accountState !== 'active' || !validId) return
+    if (accountState !== 'active' || !validId || isPlatformAdmin) return
     let cancelled = false
     void getAgentConsentRequest(authorizationId)
       .then((request) => {
@@ -55,7 +55,7 @@ const OAuthConsent = () => {
     return () => {
       cancelled = true
     }
-  }, [accountState, authorizationId, validId])
+  }, [accountState, authorizationId, validId, isPlatformAdmin])
 
   const decide = async (decision: 'approve' | 'deny') => {
     setDeciding(decision)
@@ -109,6 +109,24 @@ const OAuthConsent = () => {
       >
         <p className="gp-auth-reason">
           Your workspace access isn't active. Contact your workspace owner, then try again.
+        </p>
+      </AuthShell>
+    )
+  }
+
+  if (isPlatformAdmin) {
+    // Refused server-side too; said here so nobody approves into a dead end.
+    return (
+      <AuthShell
+        title="Not available for this account | Get On A Pod"
+        description="Platform administrator accounts cannot connect apps."
+        path="/oauth/consent"
+        tone="notice"
+        heading="Platform administrator accounts can't connect apps."
+        footer={<Link to="/app/clients">Go to your workspace</Link>}
+      >
+        <p className="gp-auth-reason">
+          This account can reach every workspace, so no app may act as it. Connect from a workspace account instead.
         </p>
       </AuthShell>
     )

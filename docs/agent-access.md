@@ -36,26 +36,50 @@ existing workspace functions      account-context, workspace-clients, … (uncha
 
 ## Turning it on in a hosted project (staging first)
 
-> **Blocked for production until agent tokens are confined (Phase 1, first item).**
-> An OAuth access token is a full Supabase user token. Without the fix below,
-> the app a person approves could call every edge function and every table the
-> browser can reach directly, not just `/mcp`. That bypasses the tool list and
-> the confirmation gate. Enable on staging only until then.
+Agent tokens are confined to `/mcp` (see *Agent token confinement*). Steps 1
+and 2 must be done **before** the OAuth server is switched on, because the
+confinement is what makes an issued token safe.
 
-1. **Dashboard → Authentication → OAuth Server:** enable it, set
+1. **Migration:** `20261130000100_confine_agent_tokens.sql` (Data API
+   pre-request check and Storage policy). Apply with `db push`.
+2. **Secret:** `npx supabase secrets set MCP_FORWARD_SECRET=$(openssl rand -hex 32)`,
+   then redeploy `mcp` and every function that uses `_shared/workspaceAuth.ts`.
+   Without the secret, agent tokens are refused everywhere and `/mcp` answers
+   "not configured". It fails closed.
+3. **Dashboard → Authentication → OAuth Server:** enable it, set
    *Authorization Path* to `/oauth/consent`, and enable *Dynamic client
    registration*. Grok, ChatGPT and Claude all register themselves. Supabase
    does not support Client ID Metadata Documents yet, so DCR is the path.
-2. **Signing keys:** the project should use asymmetric JWT signing keys (ES256
+4. **Signing keys:** the project should use asymmetric JWT signing keys (ES256
    or RS256). The local stack already issues ES256 tokens. Check *Settings →
    JWT Keys* before enabling.
-3. **Deploy order** (see shipping workflow): `npx supabase functions deploy mcp`,
+5. **Deploy order** (see shipping workflow): `npx supabase functions deploy mcp`,
    then deploy the web app (production server proxy and consent page).
-4. **Function env:** `MCP_RESOURCE_URL=https://getonapod.com/mcp` (falls back
+6. **Function env:** `MCP_RESOURCE_URL=https://getonapod.com/mcp` (falls back
    to `APP_URL` + `/mcp`).
-5. **Production server env:** already has `SUPABASE_URL`/`PUBLIC_APP_URL`.
+7. **Production server env:** already has `SUPABASE_URL`/`PUBLIC_APP_URL`.
    `SUPABASE_ANON_KEY` (or `VITE_SUPABASE_ANON_KEY`) is sent as `apikey`.
-6. Run the behavior check against staging (below), then connect grok.com.
+8. Run the behavior check against staging (below), then connect grok.com.
+
+## Agent token confinement
+
+An OAuth access token is a full Supabase user token with a `client_id` claim.
+Unconfined, the app a person approves could call every edge function, table,
+RPC and bucket directly, skipping the MCP tool list and its confirmation
+steps. So the token works only through `/mcp`:
+
+| Surface | How agent tokens are refused |
+|---|---|
+| Edge functions | `requireAuthenticatedUser` refuses a token with `client_id` unless the call was forwarded by `mcp`, proven by the `x-goap-mcp-forward` header carrying `MCP_FORWARD_SECRET` (checked in constant time, at least 32 characters). Only `mcp` passes `allowAgentToken: true`, and the contract test enforces that. The public `/mcp` proxy never forwards that header. |
+| Data API (tables, RPC, GraphQL) | PostgREST pre-request `public.refuse_agent_tokens_v1()`, a single check covering every table and function, including SECURITY DEFINER RPCs |
+| Storage | Restrictive policy `agent_tokens_refused` on `storage.objects` |
+| Supabase Auth (`PUT /auth/v1/user`) | Refused by Supabase itself (403, observed) |
+| Platform administrators | Refused in `requireAuthenticatedUser` even through MCP, and refused on the consent page |
+
+Verified on a local stack by `scripts/run-mcp-oauth-behavior.mjs`. A browser
+token still gets 200 everywhere, while an agent token gets 403 on functions,
+tables and RPCs, and 403 with a guessed forward secret. Storage was not running
+in that stack: check the policy on staging.
 
 ## Connecting Grok
 
@@ -92,14 +116,6 @@ to provision connectors first.
 
 ## Known gaps and next phases
 
-- **Confine agent tokens (blocker for production).** Tokens with a
-  `client_id` claim must work only through `/mcp`:
-  - `requireAuthenticatedUser` refuses them unless the request carries a
-    server-only forward secret that only the `mcp` function sends
-    (`_shared/workspaceAuth.ts`, needs explicit approval).
-  - A migration adds restrictive RLS policies
-    (`auth.jwt() ->> 'client_id' IS NULL`) so PostgREST refuses them.
-  - Platform-admin identities are refused at consent and in `mcp`.
 
 - **Audience:** tokens carry `aud: "authenticated"`, not the MCP resource, so
   the resource-indicator check in the MCP spec is not enforced. Any valid user

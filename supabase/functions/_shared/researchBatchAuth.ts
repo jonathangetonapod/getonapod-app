@@ -17,5 +17,5 @@ export async function researchBatchAuth(req: Request, body: Record<string, unkno
  const email = data.user.email?.trim().toLowerCase() ?? ''
  const { data: platformAdmin, error: identityError } = await admin.rpc('is_platform_admin_identity',{p_user_id:data.user.id,p_email:email})
  if (identityError) throw new HttpError(503,'ACCESS_UNAVAILABLE','Cannot verify batch owner')
- return { admin, user:data.user, email, platformAdmin:platformAdmin === true, accessToken:'', tokenIssuedAt:job.actor_issued_at, tokenAppMetadata:job.actor_metadata }
+ return { admin, user:data.user, email, platformAdmin:platformAdmin === true, accessToken:'', tokenIssuedAt:job.actor_issued_at, tokenAppMetadata:job.actor_metadata, agentClientId:null }
 }

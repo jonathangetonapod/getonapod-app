@@ -19,6 +19,7 @@ import { resolveAllowedOrigins } from '../_shared/cors.ts'
 import { handleMcpMessage, type McpServerDefinition } from '../_shared/mcpProtocol.ts'
 import {
   HttpError,
+  MCP_FORWARD_HEADER,
   optionsResponse,
   requireAuthenticatedUser,
   responseHeaders,
@@ -85,6 +86,9 @@ function authChallenge(req: Request, hadToken: boolean): Response {
 
 function forwarder(authorization: string): (name: string, body: Record<string, unknown>) => Promise<ForwardResult> {
   const supabaseUrl = requiredEnv('SUPABASE_URL')
+  // Proves to the workspace function that this call came through MCP, which
+  // is the only place an agent's token is accepted (requireAuthenticatedUser).
+  const forwardSecret = requiredEnv('MCP_FORWARD_SECRET')
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY')?.trim()
   return async (functionName, body) => {
     // Same token, same checks: the target function authorizes this call
@@ -93,6 +97,7 @@ function forwarder(authorization: string): (name: string, body: Record<string, u
       method: 'POST',
       headers: {
         Authorization: authorization,
+        [MCP_FORWARD_HEADER]: forwardSecret,
         'Content-Type': 'application/json',
         ...(anonKey ? { apikey: anonKey } : {}),
       },
@@ -127,9 +132,14 @@ serve(async (req) => {
   const authorization = req.headers.get('authorization') ?? ''
   let email: string
   try {
-    const context = await requireAuthenticatedUser(req)
+    // Agents call this function directly with their own token. Platform
+    // administrators are still refused inside requireAuthenticatedUser.
+    const context = await requireAuthenticatedUser(req, { allowAgentToken: true })
     email = context.email
   } catch (error) {
+    if (error instanceof HttpError && error.code === 'AGENT_TOKEN_NOT_ALLOWED') {
+      return reply(req, 403, { jsonrpc: '2.0', id: null, error: { code: -32001, message: error.message } })
+    }
     if (error instanceof HttpError && error.status >= 500) {
       return reply(req, 503, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Sign-in could not be checked. Try again shortly.' } })
     }
@@ -147,7 +157,13 @@ serve(async (req) => {
     return reply(req, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } })
   }
 
-  const session = new AgentSession(forwarder(authorization), email)
+  let forward: ReturnType<typeof forwarder>
+  try {
+    forward = forwarder(authorization)
+  } catch {
+    return reply(req, 503, { jsonrpc: '2.0', id: null, error: { code: -32603, message: 'MCP is not configured' } })
+  }
+  const session = new AgentSession(forward, email)
   const definition: McpServerDefinition = {
     info: SERVER_INFO,
     instructions: AGENT_INSTRUCTIONS,

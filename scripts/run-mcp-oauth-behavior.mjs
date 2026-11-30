@@ -221,6 +221,53 @@ try {
   assert.equal(claims.client_id, registered.client_id)
   step(`token: sub ok, client_id claim ok, aud=${JSON.stringify(claims.aud)}, alg=${JSON.parse(Buffer.from(tokens.access_token.split('.')[0], 'base64url')).alg}, refresh=${Boolean(tokens.refresh_token)}`)
 
+  // ---- 6b. the agent's token works nowhere but /mcp -------------------------
+  const browserToken = (await browser.auth.getSession()).data.session.access_token
+  const callFunction = async (token, name, body, headers = {}) => {
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, apikey: ANON_KEY, 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    })
+    return { status: response.status, body: await response.json().catch(() => null) }
+  }
+  const listBody = { action: 'list', workspace_id: workspaceId }
+  const control = await callFunction(browserToken, 'workspace-clients', listBody)
+  assert.equal(control.status, 200, `a normal sign-in must still work: ${JSON.stringify(control.body)}`)
+  const direct = await callFunction(tokens.access_token, 'workspace-clients', listBody)
+  assert.equal(direct.status, 403, `agent token called directly: ${JSON.stringify(direct.body)}`)
+  assert.equal(direct.body?.code, 'AGENT_TOKEN_NOT_ALLOWED')
+  const forged = await callFunction(tokens.access_token, 'workspace-clients', listBody, { 'x-goap-mcp-forward': 'guessed-secret-guessed-secret-guessed' })
+  assert.equal(forged.status, 403, 'a guessed forward secret must not unlock an agent token')
+  step('edge functions: browser token 200, agent token 403, forged forward header 403')
+
+  const rest = async (token, path) => {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: ANON_KEY },
+    })
+    return { status: response.status, body: await response.json().catch(() => null) }
+  }
+  const restControl = await rest(browserToken, 'workspaces?select=id')
+  assert.equal(restControl.status, 200, `a normal sign-in must still read tables: ${JSON.stringify(restControl.body)}`)
+  const restAgent = await rest(tokens.access_token, 'workspaces?select=id')
+  assert.ok(restAgent.status >= 400, `agent token must not read tables: ${restAgent.status}`)
+  assert.equal(restAgent.body?.hint, 'AGENT_TOKEN_NOT_ALLOWED')
+  const rpcAgent = await fetch(`${SUPABASE_URL}/rest/v1/rpc/current_workspace_id`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens.access_token}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  assert.ok(rpcAgent.status >= 400, `agent token must not call RPCs: ${rpcAgent.status}`)
+  step(`data API: browser token 200, agent token ${restAgent.status} on tables and ${rpcAgent.status} on RPC`)
+
+  // Auth's own endpoints are Supabase's; record what an agent token can do there.
+  const authUser = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${tokens.access_token}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data: { agent_probe: true } }),
+  })
+  step(`auth API: agent token PUT /auth/v1/user → ${authUser.status} (informational)`)
+
   // ---- 7. MCP with the agent's token, both eras ---------------------------
   const init = await mcp(tokens.access_token, {
     jsonrpc: '2.0', id: 1, method: 'initialize',

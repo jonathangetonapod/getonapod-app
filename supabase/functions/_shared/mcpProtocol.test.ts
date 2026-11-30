@@ -301,3 +301,41 @@ Deno.test('tools refuse an account without an active workspace', async () => {
   assertEquals((outcome.data as { code: string }).code, 'WORKSPACE_UNAVAILABLE')
   assertEquals(seen.length, 1)
 })
+
+// ---- agent token confinement (workspaceAuth) ------------------------------
+
+import { assertAgentTokenAllowed, HttpError } from './workspaceAuth.ts'
+
+function refusal(input: Parameters<typeof assertAgentTokenAllowed>[0]): string | null {
+  try {
+    assertAgentTokenAllowed(input)
+    return null
+  } catch (error) {
+    assert(error instanceof HttpError)
+    assertEquals(error.status, 403)
+    return error.message
+  }
+}
+
+Deno.test('ordinary sign-ins are never affected by agent confinement', () => {
+  for (const platformAdmin of [true, false]) {
+    for (const allowAgentToken of [true, false]) {
+      assertEquals(refusal({ agentClientId: null, platformAdmin, allowAgentToken, forwardedByMcp: false }), null)
+    }
+  }
+})
+
+Deno.test('agent tokens work only at the MCP server or on a call it forwarded', () => {
+  const agent = { agentClientId: 'client-1', platformAdmin: false }
+  assertEquals(refusal({ ...agent, allowAgentToken: true, forwardedByMcp: false }), null)
+  assertEquals(refusal({ ...agent, allowAgentToken: false, forwardedByMcp: true }), null)
+  assert(refusal({ ...agent, allowAgentToken: false, forwardedByMcp: false })?.includes('MCP server'))
+})
+
+Deno.test('no app can act as a platform administrator, even through MCP', () => {
+  for (const allowAgentToken of [true, false]) {
+    for (const forwardedByMcp of [true, false]) {
+      assert(refusal({ agentClientId: 'client-1', platformAdmin: true, allowAgentToken, forwardedByMcp })?.includes('Platform administrator'))
+    }
+  }
+})

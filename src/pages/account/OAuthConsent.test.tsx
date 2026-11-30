@@ -10,6 +10,7 @@ const auth = {
   user: { email: 'dana@example.com' } as { email: string } | null,
   accountState: 'active',
   workspace: { name: 'Acme Agency' } as { name: string } | null,
+  isPlatformAdmin: false,
 }
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
@@ -50,6 +51,7 @@ describe('OAuthConsent', () => {
     auth.user = { email: 'dana@example.com' }
     auth.accountState = 'active'
     auth.workspace = { name: 'Acme Agency' }
+    auth.isPlatformAdmin = false
     Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign } })
   })
 
@@ -75,6 +77,13 @@ describe('OAuthConsent', () => {
     auth.accountState = 'suspended'
     renderPage()
     expect(screen.getByText("This account can't connect apps right now.")).toBeTruthy()
+    expect(getRequest).not.toHaveBeenCalled()
+  })
+
+  it('does not offer consent to a platform administrator', () => {
+    auth.isPlatformAdmin = true
+    renderPage()
+    expect(screen.getByText("Platform administrator accounts can't connect apps.")).toBeTruthy()
     expect(getRequest).not.toHaveBeenCalled()
   })
 

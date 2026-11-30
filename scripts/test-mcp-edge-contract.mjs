@@ -7,6 +7,7 @@
 // 2. The production server serves the OAuth discovery document and proxies
 //    /mcp, adding the sign-in challenge the Supabase gateway's 401 lacks.
 import assert from 'node:assert/strict'
+import { execSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { once } from 'node:events'
 
@@ -19,7 +20,7 @@ const handler = read('supabase/functions/mcp/index.ts')
 const tools = read('supabase/functions/_shared/agentTools.ts')
 const protocol = read('supabase/functions/_shared/mcpProtocol.ts')
 
-assert.match(handler, /requireAuthenticatedUser\(req\)/u, 'mcp must authenticate every request with requireAuthenticatedUser')
+assert.match(handler, /requireAuthenticatedUser\(req\b/u, 'mcp must authenticate every request with requireAuthenticatedUser')
 assert.match(handler, /'WWW-Authenticate'/u, 'mcp must answer a missing or bad token with a WWW-Authenticate challenge')
 assert.match(handler, /resource_metadata=/u, 'the challenge must point at the protected-resource metadata')
 assert.match(handler, /ALLOWED_ORIGINS\.has\(origin\)/u, 'mcp must refuse browser origins outside the allowlist')
@@ -29,6 +30,28 @@ for (const [label, source] of [['mcp/index.ts', handler], ['agentTools.ts', tool
   assert.doesNotMatch(source, /Access-Control-Allow-Origin['"]?\s*:\s*['"]\*/u, `${label} must not use wildcard CORS`)
 }
 assert.match(handler, /Authorization: authorization/u, 'tools must forward the caller\'s own bearer token')
+
+// Agent tokens are confined: refused everywhere but MCP and its forwarded calls.
+const workspaceAuth = read('supabase/functions/_shared/workspaceAuth.ts')
+assert.match(workspaceAuth, /assertAgentTokenAllowed\(\{/u, 'requireAuthenticatedUser must confine agent tokens')
+assert.match(workspaceAuth, /secretsMatch\(presented, secret\)/u, 'the forward header must be checked in constant time')
+assert.match(workspaceAuth, /MIN_FORWARD_SECRET_LENGTH = 32/u, 'a short forward secret must not count')
+assert.match(handler, /requireAuthenticatedUser\(req, \{ allowAgentToken: true \}\)/u, 'only mcp accepts agent tokens directly')
+assert.match(handler, /\[MCP_FORWARD_HEADER\]: forwardSecret/u, 'mcp must sign the calls it forwards')
+for (const source of [tools, protocol]) {
+  assert.doesNotMatch(source, /allowAgentToken/u, 'no other module may accept agent tokens')
+}
+const allowers = execSync("grep -rl 'allowAgentToken: true' supabase/functions --include=*.ts --exclude=*.test.ts || true").toString().trim().split('\n').filter(Boolean)
+assert.deepEqual(allowers, ['supabase/functions/mcp/index.ts'], 'mcp must be the only function that accepts agent tokens directly')
+
+const confinement = read('supabase/migrations/20261130000100_confine_agent_tokens.sql')
+assert.match(confinement, /ALTER ROLE authenticator SET pgrst\.db_pre_request = 'public\.refuse_agent_tokens_v1'/u, 'the Data API must refuse agent tokens')
+assert.match(confinement, /ON storage\.objects\s+AS RESTRICTIVE/u, 'Storage must refuse agent tokens')
+const laterPreRequest = execSync("grep -l 'db_pre_request' supabase/migrations/*.sql || true").toString().trim().split('\n').filter(Boolean)
+assert.deepEqual(laterPreRequest, ['supabase/migrations/20261130000100_confine_agent_tokens.sql'], 'a later migration must not replace the agent pre-request check')
+
+// The consent page refuses platform administrators too.
+assert.match(read('src/pages/account/OAuthConsent.tsx'), /if \(isPlatformAdmin\)/u, 'consent must refuse platform administrators')
 
 // Every tool target is a live, JWT-verified workspace function.
 const config = read('supabase/config.toml')
@@ -122,6 +145,7 @@ try {
       'MCP-Protocol-Version': '2026-07-28',
       'Mcp-Method': 'tools/list',
       Cookie: 'sb-session=should-not-forward',
+      'x-goap-mcp-forward': 'client-supplied-must-not-pass',
     },
     body: message,
   })

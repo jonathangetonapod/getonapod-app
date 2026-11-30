@@ -53,6 +53,47 @@ export interface AuthContext {
   accessToken: string
   tokenIssuedAt: number
   tokenAppMetadata: Record<string, unknown>
+  /**
+   * The OAuth client (an AI app such as a grok.com connector) the token was
+   * issued to, or null for an ordinary sign-in. See requireAuthenticatedUser.
+   */
+  agentClientId: string | null
+}
+
+/**
+ * Header the `mcp` function sends, with MCP_FORWARD_SECRET, when it forwards an
+ * agent's call to a workspace function. Nothing else can set it: the secret
+ * lives only in edge-function env, and the public /mcp proxy never forwards it.
+ */
+export const MCP_FORWARD_HEADER = 'x-goap-mcp-forward'
+const MIN_FORWARD_SECRET_LENGTH = 32
+
+/**
+ * Agent tokens are full user tokens, so they are confined here: they work only
+ * at the MCP server itself, or on a call the MCP server forwarded. Called
+ * directly, they would let an approved app skip the MCP tool list and its
+ * confirmation steps. Platform administrators cannot be acted as by apps at all.
+ */
+export function assertAgentTokenAllowed(input: {
+  agentClientId: string | null
+  platformAdmin: boolean
+  allowAgentToken: boolean
+  forwardedByMcp: boolean
+}): void {
+  if (input.agentClientId === null) return
+  if (input.platformAdmin) {
+    throw new HttpError(403, 'AGENT_TOKEN_NOT_ALLOWED', 'Platform administrator accounts cannot be used by connected apps')
+  }
+  if (!input.allowAgentToken && !input.forwardedByMcp) {
+    throw new HttpError(403, 'AGENT_TOKEN_NOT_ALLOWED', 'Connected apps can only use Get On A Pod through its MCP server')
+  }
+}
+
+async function requestForwardedByMcp(req: Request): Promise<boolean> {
+  const presented = req.headers.get(MCP_FORWARD_HEADER)
+  const secret = Deno.env.get('MCP_FORWARD_SECRET')?.trim()
+  if (!presented || !secret || secret.length < MIN_FORWARD_SECRET_LENGTH) return false
+  return await secretsMatch(presented, secret)
 }
 
 export interface WorkspaceFeatureWorkspace {
@@ -128,7 +169,7 @@ function bearerToken(req: Request): string {
 function verifiedTokenClaims(
   token: string,
   expectedUserId: string,
-): { issuedAt: number; appMetadata: Record<string, unknown> } {
+): { issuedAt: number; appMetadata: Record<string, unknown>; clientId: string | null } {
   const parts = token.split('.')
   if (parts.length !== 3) {
     throw new HttpError(401, 'INVALID_AUTH', 'Authentication is invalid or expired')
@@ -141,6 +182,7 @@ function verifiedTokenClaims(
     const payload = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>
     const issuedAt = payload.iat
     const appMetadata = payload.app_metadata
+    const clientId = payload.client_id
 
     if (
       payload.sub !== expectedUserId
@@ -150,6 +192,8 @@ function verifiedTokenClaims(
       || !appMetadata
       || typeof appMetadata !== 'object'
       || Array.isArray(appMetadata)
+      // Present only on tokens the OAuth 2.1 server issued to an app.
+      || (clientId !== undefined && clientId !== null && (typeof clientId !== 'string' || clientId === ''))
     ) {
       throw new Error('invalid claims')
     }
@@ -157,6 +201,7 @@ function verifiedTokenClaims(
     return {
       issuedAt,
       appMetadata: appMetadata as Record<string, unknown>,
+      clientId: typeof clientId === 'string' ? clientId : null,
     }
   } catch {
     // The token has already been verified with Auth. Parsing here extracts the
@@ -377,7 +422,13 @@ export async function secretsMatch(left: string, right: string): Promise<boolean
   return difference === 0
 }
 
-export async function requireAuthenticatedUser(req: Request): Promise<AuthContext> {
+export async function requireAuthenticatedUser(
+  req: Request,
+  options: {
+    /** Only the `mcp` function, which agents call directly, sets this. */
+    allowAgentToken?: boolean
+  } = {},
+): Promise<AuthContext> {
   const admin = createAdminClient()
   const token = bearerToken(req)
   const { data, error } = await admin.auth.getUser(token)
@@ -404,6 +455,13 @@ export async function requireAuthenticatedUser(req: Request): Promise<AuthContex
     throw new HttpError(500, 'AUTHORIZATION_UNAVAILABLE', 'Authorization could not be verified')
   }
 
+  assertAgentTokenAllowed({
+    agentClientId: tokenClaims.clientId,
+    platformAdmin: platformAdmin === true,
+    allowAgentToken: options.allowAgentToken === true,
+    forwardedByMcp: tokenClaims.clientId !== null && await requestForwardedByMcp(req),
+  })
+
   return {
     admin,
     user: data.user,
@@ -412,6 +470,7 @@ export async function requireAuthenticatedUser(req: Request): Promise<AuthContex
     accessToken: token,
     tokenIssuedAt: tokenClaims.issuedAt,
     tokenAppMetadata: tokenClaims.appMetadata,
+    agentClientId: tokenClaims.clientId,
   }
 }
 
