@@ -111,7 +111,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // model Test button (2026-11-23).
   // 243: mcp/index.ts, _shared/mcpProtocol.ts with its Deno test, and
   // _shared/agentTools.ts, for the remote MCP server agents use (2026-11-30).
-  edgeTypeScriptFiles: 243,
+  // 245: _shared/workspaceRole.ts and its Deno test, so a platform admin
+  // seated on the default workspace acts as platform_admin there (2026-12-04).
+  edgeTypeScriptFiles: 245,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

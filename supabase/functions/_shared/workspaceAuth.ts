@@ -9,6 +9,7 @@ import { HttpError } from './httpError.ts'
 
 export { HttpError } from './httpError.ts'
 import { normalizeAuditEntity } from './auditEntity.ts'
+import { memberWorkspaceRole, type WorkspaceViewerRole } from './workspaceRole.ts'
 
 export const MEMBERSHIP_COLUMNS = [
   'id',
@@ -109,7 +110,7 @@ export interface WorkspaceFeatureWorkspace {
 
 export interface WorkspaceFeatureAccess {
   workspace: WorkspaceFeatureWorkspace
-  role: 'owner' | 'admin' | 'member' | 'platform_admin'
+  role: WorkspaceViewerRole
 }
 
 interface WorkspaceFeatureMembership {
@@ -339,7 +340,10 @@ export async function requireWorkspaceFeatureAccess(
       && membershipCredentialMatches(context, targetMembership)
     ) {
       if (!options.billingRecovery && !context.platformAdmin) await requireWorkspaceSubscription(context.admin, workspaceId)
-      return { workspace, role: targetMembership.role }
+      return {
+        workspace,
+        role: memberWorkspaceRole(targetMembership.role, workspace.is_default, context.platformAdmin),
+      }
     }
   }
 

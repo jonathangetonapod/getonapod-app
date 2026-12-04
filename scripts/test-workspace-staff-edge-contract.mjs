@@ -443,6 +443,32 @@ assert.match(workspaceAuth, /if \(!context\.platformAdmin \|\| workspace\.is_def
 // Defence in depth: the anchor workspace is re-checked explicitly after the
 // join, so a filter change alone cannot admit a non-default workspace.
 assert.match(workspaceAuth, /homeWorkspaceData\.is_default !== true/u)
+// On the default workspace a platform admin is always also a member, so the
+// membership role must not hide platform access there: an admin or member
+// seat resolves to platform_admin (an owner stays owner), matching
+// public.workspace_settings_actor_role_v1.
+assert.match(
+  workspaceAuth,
+  /role: memberWorkspaceRole\(targetMembership\.role, workspace\.is_default, context\.platformAdmin\)/u,
+)
+// The portal-password routine must agree with that gate on the default
+// workspace, or the Edge check passes and set/clear fail underneath it.
+const platformAdminPortalPasswordMigration = readFileSync(
+  'supabase/migrations/20261204000100_platform_admin_default_portal_password.sql',
+  'utf8',
+)
+assert.match(
+  platformAdminPortalPasswordMigration,
+  /membership\.role = 'owner'\s+OR public\.is_platform_admin_identity\(p_actor_user_id, actor_email\)/u,
+)
+assert.match(
+  platformAdminPortalPasswordMigration,
+  /p_token_issued_at >= membership\.workspace_access_not_before_epoch/u,
+)
+assert.match(
+  platformAdminPortalPasswordMigration,
+  /GRANT EXECUTE ON FUNCTION public\.manage_client_portal_password\(\s+UUID, UUID, TEXT, TEXT, UUID, BIGINT\s+\) TO service_role;/u,
+)
 
 // One booking link per workspace, pasted in settings, offered to every
 // prospect dashboard that has no call-to-action of its own.

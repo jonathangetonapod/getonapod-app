@@ -8,6 +8,7 @@ const { loadModule, parseSync } = require('libpg-query')
 const root = fileURLToPath(new URL('..', import.meta.url))
 
 const SQL_INPUTS = [
+  'supabase/migrations/20261204000100_platform_admin_default_portal_password.sql',
   'supabase/migrations/20261123000100_openrouter_text_ai.sql',
   'supabase/migrations/20261116000100_campaign_target_first_contact.sql',
   'supabase/migrations/20261115000100_bulk_pitch_writing.sql',
