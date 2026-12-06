@@ -208,12 +208,18 @@ export function getClientSetupItems(state: ClientProgressState): ClientSetupItem
     target: 'brief',
   })
 
+  // A portal comes with every client that has an email, so being switched on
+  // is not the finish line: the client still has to choose a password.
+  const portalOn = Boolean(state.client.portal_access_enabled)
+  const portalReady = portalOn && Boolean(state.client.password_set_at || state.client.portal_last_login_at)
   items.push({
     key: 'portal',
     label: 'Client portal',
-    status: state.client.portal_access_enabled ? 'done' : 'not_started',
-    detail: state.client.portal_access_enabled ? 'Enabled' : null,
-    actionLabel: state.client.portal_access_enabled ? 'Manage portal' : 'Enable portal',
+    status: portalReady ? 'done' : portalOn ? 'in_progress' : 'not_started',
+    detail: portalReady
+      ? (state.client.portal_last_login_at ? 'Client signed in' : 'Password set')
+      : portalOn ? 'No password yet' : null,
+    actionLabel: portalReady ? 'Manage portal' : portalOn ? 'Send setup link' : 'Enable portal',
     target: 'sharing',
   })
 

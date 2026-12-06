@@ -12,6 +12,8 @@ import {
   updateWorkspaceClientSdrProfile,
   draftWorkspaceClientSdrProfile,
   linkWorkspaceClientProspect,
+  enableWorkspaceClientPortal,
+  sendWorkspaceClientPortalInvite,
   type WorkspaceClientDetail as WorkspaceClientDetailData,
 } from '@/services/clients'
 import { getWorkspaceProspects } from '@/services/prospectDashboards'
@@ -31,6 +33,10 @@ vi.mock('@/services/clients', () => ({
   draftWorkspaceClientSdrProfile: vi.fn(),
   linkWorkspaceClientProspect: vi.fn(),
   rotateWorkspaceClientDashboardSlug: vi.fn(),
+  enableWorkspaceClientPortal: vi.fn(),
+  sendWorkspaceClientPortalInvite: vi.fn(),
+  createWorkspaceClientPortalPreview: vi.fn(),
+  createWorkspaceClientPortalSetupLink: vi.fn(),
 }))
 vi.mock('@/services/prospectDashboards', () => ({
   getWorkspaceProspects: vi.fn().mockResolvedValue({ dashboards: [] }),
@@ -964,7 +970,49 @@ describe('WorkspaceClientDetail', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sharing' }), { button: 0 })
 
     expect(screen.queryByRole('button', { name: 'Change portal password' })).not.toBeInTheDocument()
-    expect(screen.getByText('Only the workspace owner can manage client portal passwords.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Client portal' })).not.toBeInTheDocument()
+    expect(screen.getByText("Only the workspace owner can open or manage this client's portal.")).toBeInTheDocument()
+  })
+
+  it('tells the owner where the client stands with the portal and offers the way in', async () => {
+    mockedDetail.mockResolvedValue({
+      ...detail,
+      client: { ...detail.client, portal_access_enabled: true, password_set_at: null, portal_last_login_at: null },
+    })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Taylor Client' })
+    // The header opens the portal from any tab.
+    expect(screen.getByRole('button', { name: 'Client portal' })).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sharing' }), { button: 0 })
+
+    expect(screen.getByText('Waiting for client')).toBeInTheDocument()
+    expect(screen.getByText('Not set yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open portal as client' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set portal password' })).toBeInTheDocument()
+
+    vi.mocked(sendWorkspaceClientPortalInvite).mockResolvedValue('sent')
+    fireEvent.click(screen.getByRole('button', { name: 'Email setup link' }))
+    await waitFor(() => expect(sendWorkspaceClientPortalInvite).toHaveBeenCalledWith(workspaceId, clientId))
+  })
+
+  it('reports who chose the password and turns a switched-off portal on', async () => {
+    mockedDetail.mockResolvedValue({
+      ...detail,
+      client: { ...detail.client, password_set_source: 'client' },
+    })
+    const { unmount } = renderPageWithHandle(`/app/clients/${clientId}?tab=sharing`)
+    expect(await screen.findByText('In use')).toBeInTheDocument()
+    expect(screen.getByText(/^Set by client/)).toBeInTheDocument()
+    unmount()
+
+    mockedDetail.mockResolvedValue({
+      ...detail,
+      client: { ...detail.client, portal_access_enabled: false, password_set_at: null, portal_last_login_at: null },
+    })
+    vi.mocked(enableWorkspaceClientPortal).mockResolvedValue(undefined)
+    renderPageWithHandle(`/app/clients/${clientId}?tab=sharing`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on portal' }))
+    await waitFor(() => expect(enableWorkspaceClientPortal).toHaveBeenCalledWith(workspaceId, clientId))
   })
 
   it('links a prospect page from a searchable list instead of leaving a dead end', async () => {

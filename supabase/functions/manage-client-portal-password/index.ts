@@ -25,6 +25,7 @@ import {
 import { safeWorkspaceBranding } from '../_shared/portalBranding.ts'
 import { portalLoginUrl, portalResetUrl, sendPortalInviteEmail } from '../_shared/portalResetEmail.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
+import { enableClientPortalAccess, PORTAL_ENABLE_MESSAGES } from '../_shared/clientPortalAccess.ts'
 
 const METHODS = ['POST'] as const
 const PASSWORD_MANAGER_ROLES = new Set(['owner', 'platform_admin'])
@@ -118,6 +119,37 @@ function passwordMutationError(
   )
 }
 
+// Switches a client's portal on (no password) or refuses with the reason.
+async function requirePortalEnabled(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  workspaceId: string,
+  clientId: string,
+  actorUserId: string,
+  trigger: 'manual' | 'invite' | 'setup_link' | 'preview',
+): Promise<'enabled' | 'already_enabled'> {
+  const status = await enableClientPortalAccess(admin, workspaceId, clientId)
+  if (status === 'enabled') {
+    await writeAudit(admin, {
+      workspaceId,
+      actorUserId,
+      action: 'client.portal_access.enabled',
+      entityType: 'client',
+      entityId: clientId,
+      metadata: { trigger },
+    })
+    return status
+  }
+  if (status === 'already_enabled') return status
+  if (status === 'email_required') {
+    throw new HttpError(409, 'CLIENT_EMAIL_REQUIRED', PORTAL_ENABLE_MESSAGES.email_required)
+  }
+  if (status === 'email_in_use') {
+    throw new HttpError(409, 'PORTAL_EMAIL_IN_USE', PORTAL_ENABLE_MESSAGES.email_in_use)
+  }
+  throw new HttpError(503, 'PASSWORD_BACKEND_UNAVAILABLE', PORTAL_ENABLE_MESSAGES.failed)
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return optionsResponse(req, METHODS)
 
@@ -174,7 +206,15 @@ serve(async (req) => {
         return jsonResponse(req, METHODS, 200, { success: true, configured: false })
       }
 
-      if (action === 'invite') {
+      if (action === 'enable') {
+        // Switch the portal on with no password, for a client created before
+        // portals were provisioned with the client, or whose email changed.
+        requireOnlyKeys(body, ['action', 'workspace_id', 'client_id'])
+        const status = await requirePortalEnabled(admin, workspaceId, clientId, user.id, 'manual')
+        return jsonResponse(req, METHODS, 200, { success: true, enabled: true, status })
+      }
+
+            if (action === 'invite') {
         requireOnlyKeys(body, ['action', 'workspace_id', 'client_id'])
 
         const { data: client, error: clientError } = await admin
@@ -193,21 +233,12 @@ serve(async (req) => {
           throw new HttpError(409, 'CLIENT_EMAIL_REQUIRED', 'Add a client email before sending a portal invitation')
         }
 
-        // A disabled portal is enabled with a random placeholder credential
-        // through the audited owner-scoped RPC; the client immediately
-        // replaces it via the set-password link, so it is never revealed.
+        // A disabled portal is switched on without a password: the client
+        // chooses one through the link. (A random placeholder password used
+        // to be planted here, which made the page report a password as
+        // configured when nobody had chosen one.)
         if (!client.portal_access_enabled) {
-          const placeholder = crypto.randomUUID() + crypto.randomUUID()
-          const placeholderHash = await hashPortalPassword(placeholder)
-          const { error: enableError } = await admin.rpc('manage_client_portal_password', {
-            p_client_id: clientId,
-            p_workspace_id: workspaceId,
-            p_password_hash: placeholderHash,
-            p_set_by: actorLabel(user),
-            p_actor_user_id: user.id,
-            p_token_issued_at: tokenIssuedAt,
-          })
-          if (enableError) passwordMutationError(enableError, 'set')
+          await requirePortalEnabled(admin, workspaceId, clientId, user.id, 'invite')
         }
 
         const token = crypto.randomUUID()
@@ -292,17 +323,7 @@ serve(async (req) => {
         }
 
         if (!client.portal_access_enabled) {
-          const placeholder = crypto.randomUUID() + crypto.randomUUID()
-          const placeholderHash = await hashPortalPassword(placeholder)
-          const { error: enableError } = await admin.rpc('manage_client_portal_password', {
-            p_client_id: clientId,
-            p_workspace_id: workspaceId,
-            p_password_hash: placeholderHash,
-            p_set_by: actorLabel(user),
-            p_actor_user_id: user.id,
-            p_token_issued_at: tokenIssuedAt,
-          })
-          if (enableError) passwordMutationError(enableError, 'set')
+          await requirePortalEnabled(admin, workspaceId, clientId, user.id, 'setup_link')
         }
 
         const token = crypto.randomUUID()
@@ -365,8 +386,10 @@ serve(async (req) => {
         if (!client) {
           throw new HttpError(404, 'CLIENT_NOT_FOUND', 'Client not found in this workspace')
         }
+        // Opening the portal is how an owner gets to it, so a client whose
+        // portal was never switched on gets it now rather than a refusal.
         if (!client.portal_access_enabled) {
-          throw new HttpError(409, 'PORTAL_DISABLED', 'Enable the client portal before previewing it')
+          await requirePortalEnabled(admin, workspaceId, clientId, user.id, 'preview')
         }
 
         const sessionToken = crypto.randomUUID()

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Activity, BookOpenCheck, Megaphone, MoreHorizontal, Search } from 'lucide-react'
+import { Activity, BookOpenCheck, Eye, Loader2, Megaphone, MoreHorizontal, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -27,6 +27,9 @@ interface ClientHeaderActionsProps {
   finderHref: string
   /** The four required host brief sections are approved. */
   briefReady: boolean
+  /** Opens the client's portal as the client sees it; absent when the viewer cannot. */
+  onOpenPortal?: () => void
+  portalBusy?: boolean
 }
 
 /*
@@ -42,6 +45,8 @@ export const ClientHeaderActions = ({
   campaignLabel = 'Client Campaigns',
   finderHref,
   briefReady,
+  onOpenPortal,
+  portalBusy = false,
 }: ClientHeaderActionsProps) => {
   const links: ClientHeaderLink[] = [
     { label: 'Onboarding', href: onboardingHref, icon: BookOpenCheck },
@@ -65,6 +70,14 @@ export const ClientHeaderActions = ({
         </Tooltip>
       ) : (
         <Button asChild><Link to={nextStepHref}>{nextStep.label}</Link></Button>
+      )}
+      {onOpenPortal && (
+        <Button type="button" variant="outline" disabled={portalBusy} onClick={onOpenPortal}>
+          {portalBusy
+            ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+            : <Eye className="mr-2 h-4 w-4" aria-hidden="true" />}
+          Client portal
+        </Button>
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

@@ -145,10 +145,25 @@ describe('getClientSetupItems', () => {
         ai_sdr_profile: FULL_BRIEF,
         ai_sdr_profile_approved_fields: ['positioning', 'topics_and_angles', 'listener_takeaways', 'booking_details'],
         portal_access_enabled: true,
+        password_set_at: '2026-12-01T00:00:00Z',
       },
       dashboard: { configured: true, podcast_count: 5, reviewed_count: 5, to_review_count: 0 },
     }))
     expect(items.every((item) => item.status === 'done')).toBe(true)
+  })
+
+  it('keeps a portal with no password in progress until the client sets one', () => {
+    const portalItem = (client: Partial<ClientProgressState['client']>) =>
+      getClientSetupItems(state({ client })).find((item) => item.key === 'portal')
+    expect(portalItem({ portal_access_enabled: true })).toMatchObject({
+      status: 'in_progress', detail: 'No password yet', actionLabel: 'Send setup link',
+    })
+    expect(portalItem({ portal_access_enabled: true, password_set_at: '2026-12-01T00:00:00Z' })).toMatchObject({
+      status: 'done', detail: 'Password set',
+    })
+    expect(portalItem({ portal_access_enabled: true, password_set_at: '2026-12-01T00:00:00Z', portal_last_login_at: '2026-12-02T00:00:00Z' })).toMatchObject({
+      status: 'done', detail: 'Client signed in',
+    })
   })
 
   it('keeps a written but unapproved brief in progress', () => {

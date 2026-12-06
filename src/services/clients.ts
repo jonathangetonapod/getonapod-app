@@ -61,7 +61,15 @@ export interface Client {
   password_set_by?: string | null
 }
 
+/**
+ * What switching a client's portal on came to. A portal is created with the
+ * client when it has an email; it has no password until the client sets one.
+ */
+export type ClientPortalEnableStatus = 'enabled' | 'already_enabled' | 'email_required' | 'email_in_use' | 'failed'
+
 export interface WorkspaceClient {
+  /** Set on create, and on an update that changed the email. */
+  portal_status?: ClientPortalEnableStatus
   id: string
   workspace_id: string
   name: string
@@ -91,7 +99,10 @@ export interface WorkspaceClientProfile extends WorkspaceClient {
   dashboard_enabled: boolean
   portal_access_enabled: boolean
   portal_last_login_at: string | null
+  portal_invitation_sent_at?: string | null
   password_set_at: string | null
+  /** Who chose the current password: the client (setup link or reset) or the agency. */
+  password_set_source?: 'client' | 'agency' | null
   ai_sdr_profile: Partial<ClientSdrProfile>
   /** Host brief sections an operator approved as written. */
   ai_sdr_profile_approved_fields: ClientSdrProfileField[]
@@ -570,6 +581,15 @@ function linkOrigin(value: unknown): string | null {
   return null
 }
 
+const PORTAL_ENABLE_STATUSES: ClientPortalEnableStatus[] = ['enabled', 'already_enabled', 'email_required', 'email_in_use', 'failed']
+
+function withPortalStatus(data: { client: WorkspaceClient; portal?: { status?: unknown } }): WorkspaceClient {
+  const status = data.portal?.status
+  return PORTAL_ENABLE_STATUSES.includes(status as ClientPortalEnableStatus)
+    ? { ...data.client, portal_status: status as ClientPortalEnableStatus }
+    : data.client
+}
+
 export async function createWorkspaceClient(workspaceId: string, input: WorkspaceClientInput): Promise<WorkspaceClient> {
   const { data, error } = await supabase.functions.invoke('workspace-clients', {
     body: {
@@ -580,7 +600,7 @@ export async function createWorkspaceClient(workspaceId: string, input: Workspac
   })
 
   if (error) throw await toFunctionError(error, 'Failed to create client.')
-  return data.client as WorkspaceClient
+  return withPortalStatus(data)
 }
 
 export async function updateWorkspaceClient(
@@ -598,7 +618,7 @@ export async function updateWorkspaceClient(
   })
 
   if (error) throw await toFunctionError(error, 'Failed to update client.')
-  return data.client as WorkspaceClient
+  return withPortalStatus(data)
 }
 
 /**
@@ -1006,6 +1026,20 @@ export async function setWorkspaceClientPassword(
     || data.configured !== true
   ) {
     throw new Error('The client portal password response was invalid.')
+  }
+}
+
+/**
+ * Switch a client's portal on without a password. The client sets one through
+ * a setup link; until then only owner previews can open it.
+ */
+export async function enableWorkspaceClientPortal(workspaceId: string, clientId: string): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('manage-client-portal-password', {
+    body: { action: 'enable', workspace_id: workspaceId, client_id: clientId },
+  })
+  if (error) throw await toFunctionError(error, 'The client portal could not be turned on.')
+  if (!data || data.success !== true || data.enabled !== true) {
+    throw new Error('The client portal response was invalid.')
   }
 }
 

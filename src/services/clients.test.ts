@@ -743,3 +743,41 @@ describe('parseWorkspaceClientHostBrief', () => {
     expect(parseWorkspaceClientHostBrief(undefined)).toBeNull()
   })
 })
+
+describe('client portal provisioning', () => {
+  const workspaceId = '11111111-1111-4111-8111-111111111111'
+  const clientId = '22222222-2222-4222-8222-222222222222'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('carries the portal outcome of a create onto the returned client', async () => {
+    const { createWorkspaceClient } = await import('./clients')
+    invoke.mockResolvedValueOnce({
+      data: { success: true, client: { id: clientId, name: 'Ada' }, portal: { status: 'enabled' } },
+      error: null,
+    })
+    await expect(createWorkspaceClient(workspaceId, {
+      name: 'Ada', email: 'ada@example.com', contact_person: '', linkedin_url: '', website: '', status: 'active', notes: '',
+    })).resolves.toMatchObject({ id: clientId, portal_status: 'enabled' })
+
+    invoke.mockResolvedValueOnce({ data: { success: true, client: { id: clientId }, portal: { status: 'bogus' } }, error: null })
+    const unknown = await createWorkspaceClient(workspaceId, {
+      name: 'Ada', email: '', contact_person: '', linkedin_url: '', website: '', status: 'active', notes: '',
+    })
+    expect(unknown.portal_status).toBeUndefined()
+  })
+
+  it('turns a portal on through the portal function', async () => {
+    const { enableWorkspaceClientPortal } = await import('./clients')
+    invoke.mockResolvedValueOnce({ data: { success: true, enabled: true, status: 'enabled' }, error: null })
+    await enableWorkspaceClientPortal(workspaceId, clientId)
+    expect(invoke).toHaveBeenCalledWith('manage-client-portal-password', {
+      body: { action: 'enable', workspace_id: workspaceId, client_id: clientId },
+    })
+
+    invoke.mockResolvedValueOnce({ data: { success: true }, error: null })
+    await expect(enableWorkspaceClientPortal(workspaceId, clientId)).rejects.toThrow('client portal response was invalid')
+  })
+})

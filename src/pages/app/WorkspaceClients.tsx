@@ -23,6 +23,7 @@ import {
   deleteWorkspaceClient,
   getWorkspaceClients,
   updateWorkspaceClient,
+  type ClientPortalEnableStatus,
   type WorkspaceClient,
   type WorkspaceClientInput,
 } from '@/services/clients'
@@ -61,6 +62,21 @@ function validatePlatformWorkspaceView(view: AdminWorkspaceView, workspaceId: st
     throw new Error('The selected workspace response did not match the workspace address.')
   }
   return view
+}
+
+
+// What the save did to the client's portal, as a line under the toast. A
+// portal comes with every client that has an email; the client sets the
+// password through the setup link on the client's Sharing tab.
+const portalStatusNote = (status: ClientPortalEnableStatus | undefined, edited: boolean): string | undefined => {
+  if (status === 'enabled' || status === 'already_enabled') {
+    return edited
+      ? 'The client portal now signs in with the new email, with no password yet. Send a setup link from the Sharing tab.'
+      : 'Their client portal is ready. Send the setup link from the Sharing tab.'
+  }
+  if (status === 'email_in_use') return 'No client portal yet: another portal already signs in with this email.'
+  if (status === 'failed') return 'The client portal could not be turned on. Turn it on from the Sharing tab.'
+  return undefined
 }
 
 const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceClientsProps) => {
@@ -172,12 +188,14 @@ const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceCli
       if (error instanceof Error && error.message === DUPLICATE_SUBMIT) return
       saveInFlight.current = false
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await invalidateClientCaches(editing?.id)
       setDialogOpen(false)
       setEditing(null)
       setForm(emptyClient)
-      toast.success(editing ? 'Client updated.' : 'Client added.')
+      toast.success(editing ? 'Client updated.' : 'Client added.', {
+        description: portalStatusNote(saved?.portal_status, Boolean(editing)),
+      })
     },
     onError: (error) => {
       // The refused repeat is not news; the first submit is still saving.

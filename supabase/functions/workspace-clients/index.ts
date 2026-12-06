@@ -22,6 +22,7 @@ import { resolveTextAiKey, workspaceAiKeyStatus } from '../_shared/workspaceAiKe
 import { loadWorkspaceAiModels, stepModel, thinkingFields } from '../_shared/workspaceAiModels.ts'
 import { notifyBookingConfirmed, notifyEpisodePublished } from '../_shared/clientNotify.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
+import { type ClientPortalEnableStatus, enableClientPortalAccess } from '../_shared/clientPortalAccess.ts'
 import {
   MAX_SCAN_SAVE_BYTES,
   SCANS_KEPT_PER_CLIENT,
@@ -248,6 +249,15 @@ function bookingPayload(value: unknown): Record<string, string | boolean | null>
     payload.campaign_target_id = optionalUuid(input.campaign_target_id, 'campaign_target_id')
   }
   return payload
+}
+
+function normalizedEmail(value: string | null): string {
+  return (value ?? '').trim().toLowerCase()
+}
+
+function clientWithoutSetter<T extends { password_set_by?: unknown }>(client: T): Omit<T, 'password_set_by'> {
+  const { password_set_by: _setter, ...rest } = client
+  return rest
 }
 
 function clientPayload(value: unknown): Record<string, string | null> {
@@ -905,7 +915,7 @@ serve(async (req) => {
       const access = await requireWorkspaceFeatureAccess(authContext, workspaceId)
       const { data: client, error: clientError } = await admin
         .from('clients')
-        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,status,notes,bio,photo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,password_set_at,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
+        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,status,notes,bio,photo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,portal_invitation_sent_at,password_set_at,password_set_by,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
         .eq('id', clientId!)
         .eq('workspace_id', workspaceId)
         .maybeSingle()
@@ -1049,7 +1059,12 @@ serve(async (req) => {
         // platform origin itself is unconfigured; the page then falls back.
         public_base_url: await linkOriginOrNull(admin, workspaceId),
         client: {
-          ...client,
+          ...clientWithoutSetter(client),
+          // Who chose the current password, without naming staff: the client
+          // through a setup link or reset, or someone at the agency.
+          password_set_source: client.password_set_at
+            ? (client.password_set_by === 'self_service_reset' ? 'client' : 'agency')
+            : null,
           // A legacy auto_send row reads as auto_draft here exactly as in
           // sdr-context-get: drafting still runs for it, and the raw value
           // rendered as "no mode selected" while the tick was enrolling it.
@@ -1308,6 +1323,18 @@ serve(async (req) => {
     // The RPC validates actor/tenant ownership, but subscription entitlement
     // belongs to this boundary. The remaining actions are create/update/delete.
     await requireWorkspaceFeatureAccess(authContext, workspaceId)
+    // An email change wipes the portal (the credential lifecycle trigger), so
+    // an update has to know whether the email moved to provision it again.
+    let previousEmail: string | null = null
+    if (action === 'update') {
+      const { data: before } = await admin
+        .from('clients')
+        .select('email')
+        .eq('id', clientId!)
+        .eq('workspace_id', workspaceId)
+        .maybeSingle()
+      previousEmail = typeof before?.email === 'string' ? before.email : null
+    }
     const { data, error } = await admin.rpc('workspace_client_operation_v2', {
       p_action: action,
       p_workspace_id: workspaceId,
@@ -1318,9 +1345,40 @@ serve(async (req) => {
     })
 
     if (error) rpcError(error)
+
+    // Every client with an email gets a portal from the start: on create, and
+    // again after an edit that changed the email (which switched it off). It
+    // carries no password, so it admits nobody until a setup link is used.
+    // The client is already saved, so a refusal is reported, never thrown.
+    let portal: { status: ClientPortalEnableStatus } | undefined
+    const saved = data as { id?: string; email?: string | null } | null
+    const emailChanged = action === 'update'
+      && normalizedEmail(previousEmail) !== normalizedEmail(saved?.email ?? null)
+    if (
+      (action === 'create' || emailChanged)
+      && typeof saved?.id === 'string'
+      && normalizedEmail(saved.email ?? null)
+    ) {
+      const status = await enableClientPortalAccess(admin, workspaceId, saved.id)
+      portal = { status }
+      if (status === 'enabled') {
+        await writeAudit(admin, {
+          workspaceId,
+          actorUserId: user.id,
+          action: 'client.portal_access.enabled',
+          entityType: 'client',
+          entityId: saved.id,
+          metadata: { trigger: action === 'create' ? 'client_created' : 'email_changed' },
+        })
+      }
+    }
+
     return jsonResponse(req, METHODS, action === 'create' ? 201 : 200, {
       success: true,
-      client: data,
+      client: portal && (portal.status === 'enabled' || portal.status === 'already_enabled')
+        ? { ...(data as Record<string, unknown>), portal_access_enabled: true }
+        : data,
+      ...(portal ? { portal } : {}),
     })
   } catch (error) {
     return errorResponse(req, METHODS, error)

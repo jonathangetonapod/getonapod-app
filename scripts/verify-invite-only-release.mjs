@@ -116,7 +116,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // seated on the default workspace acts as platform_admin there (2026-12-04).
   // 248: workspace-self-signup/index.ts, and _shared/sourceIp.ts with its Deno
   // test, for self-serve workspace sign-up (2026-12-06).
-  edgeTypeScriptFiles: 248,
+  // 250: _shared/clientPortalAccess.ts and its Deno test, so a client's portal
+  // is switched on, without a password, when the client is created (2026-12-06).
+  edgeTypeScriptFiles: 250,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

@@ -81,6 +81,8 @@ import {
   rotateWorkspaceClientDashboardSlug,
   createWorkspaceClientPortalPreview,
   createWorkspaceClientPortalSetupLink,
+  enableWorkspaceClientPortal,
+  sendWorkspaceClientPortalInvite,
   linkWorkspaceClientProspect,
   setWorkspaceClientPassword,
   updateWorkspaceClient,
@@ -92,6 +94,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { clientBriefStatus } from '@/lib/clientSdrProfile'
 import { possessive } from '@/lib/clientName'
 import { getWorkspaceCampaign } from '@/services/workspaceCampaigns'
+import { ClientPortalAccessCard, type ClientPortalBusyAction } from '@/components/workspace/client/ClientPortalAccessCard'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const CLIENT_DETAIL_TABS = new Set(['overview', 'brief', 'shortlist', 'placements', 'sharing', 'intake'])
@@ -313,10 +316,10 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
   const [portalPasswordBusy, setPortalPasswordBusy] = useState(false)
   const [slugRotateOpen, setSlugRotateOpen] = useState(false)
   const [slugRotateBusy, setSlugRotateBusy] = useState(false)
-  const [portalInviteBusy, setPortalInviteBusy] = useState(false)
+  // One portal action at a time: opening, copying or emailing a link, turning it on.
+  const [portalBusy, setPortalBusy] = useState<ClientPortalBusyAction>(null)
   // A link the clipboard refused, shown so it is never lost.
   const [revealedLink, setRevealedLink] = useState<{ title: string; description: string; url: string } | null>(null)
-  const [portalPreviewBusy, setPortalPreviewBusy] = useState(false)
   const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const [prospectPickerOpen, setProspectPickerOpen] = useState(false)
   const [prospectSearch, setProspectSearch] = useState('')
@@ -612,8 +615,8 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
   }
 
   const copyPortalSetupLink = async () => {
-    if (portalInviteBusy) return
-    setPortalInviteBusy(true)
+    if (portalBusy) return
+    setPortalBusy('copy')
     // The clipboard write starts here, inside the click, before any await.
     const setupPromise = createWorkspaceClientPortalSetupLink(workspaceId, canonicalClientId)
     const copied = copyTextWhenReady(setupPromise.then((setup) => setup.url))
@@ -634,13 +637,46 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The setup link could not be created.')
     } finally {
-      setPortalInviteBusy(false)
+      setPortalBusy(null)
+    }
+  }
+
+  const emailPortalSetupLink = async () => {
+    if (portalBusy) return
+    setPortalBusy('email')
+    try {
+      const delivery = await sendWorkspaceClientPortalInvite(workspaceId, canonicalClientId)
+      void detailQuery.refetch()
+      if (delivery === 'sent') {
+        toast.success(`Setup link emailed to ${client.email}. It expires in 7 days.`)
+      } else {
+        // The link was issued but not delivered; the copied link still works.
+        toast.error('The setup email could not be sent. Use Copy setup link and share it yourself.')
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The setup email could not be sent.')
+    } finally {
+      setPortalBusy(null)
+    }
+  }
+
+  const turnOnPortal = async () => {
+    if (portalBusy) return
+    setPortalBusy('enable')
+    try {
+      await enableWorkspaceClientPortal(workspaceId, canonicalClientId)
+      await detailQuery.refetch()
+      toast.success('Client portal turned on. Send a setup link so the client can choose a password.')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The client portal could not be turned on.')
+    } finally {
+      setPortalBusy(null)
     }
   }
 
   const openPortalPreview = async () => {
-    if (portalPreviewBusy) return
-    setPortalPreviewBusy(true)
+    if (portalBusy) return
+    setPortalBusy('open')
     // Opened now, inside the click: a window opened after the request returns
     // is a popup the browser blocks. It is pointed at the preview once the
     // session exists, and closed if it never does.
@@ -663,7 +699,9 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
       previewWindow?.close()
       toast.error(error instanceof Error ? error.message : 'The portal preview could not be started.')
     } finally {
-      setPortalPreviewBusy(false)
+      setPortalBusy(null)
+      // Opening a portal that was off switches it on; show that here.
+      if (!client.portal_access_enabled) void detailQuery.refetch()
     }
   }
 
@@ -830,6 +868,8 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
               campaignLabel={campaignMenuLabel}
               finderHref={finderHref}
               briefReady={briefStatus.ready}
+              onOpenPortal={canManageCredentials && client.email ? () => void openPortalPreview() : undefined}
+              portalBusy={portalBusy === 'open'}
             />
           </div>
         </section>
@@ -1026,58 +1066,18 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader><CardTitle>Portal access</CardTitle><CardDescription>Login readiness and recent client activity.</CardDescription></CardHeader>
-                <CardContent>
-                  <DetailRow label="Login email" value={client.email || 'No email configured'} />
-                  <DetailRow label="Access" value={client.portal_access_enabled ? 'Enabled' : 'Disabled'} />
-                  <DetailRow label="Password" value={client.password_set_at ? `Configured ${formatDate(client.password_set_at)}` : 'Not configured'} />
-                  <DetailRow label="Last login" value={formatDateTime(client.portal_last_login_at)} />
-                  {canManageCredentials ? (
-                    <div className="mt-5 space-y-3 rounded-xl border bg-muted/30 p-4">
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        Existing passwords cannot be viewed. Set a new password and it will be visible here only until you confirm that it was saved.
-                      </p>
-                      <Button
-                        type="button"
-                        className="w-full"
-                        disabled={!client.email || portalInviteBusy}
-                        onClick={() => void copyPortalSetupLink()}
-                      >
-                        <LinkIcon className="mr-2 h-4 w-4" />
-                        {portalInviteBusy ? 'Creating link…' : 'Copy setup link'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full"
-                        disabled={!client.email}
-                        onClick={openPortalPasswordDialog}
-                      >
-                        <KeyRound className="mr-2 h-4 w-4" />
-                        {client.password_set_at ? 'Change portal password' : 'Set portal password'}
-                      </Button>
-                      {client.portal_access_enabled && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="w-full"
-                          disabled={portalPreviewBusy}
-                          onClick={() => void openPortalPreview()}
-                        >
-                          <Eye className="mr-2 h-4 w-4" />
-                          {portalPreviewBusy ? 'Opening preview…' : 'Preview portal as client'}
-                        </Button>
-                      )}
-                      {!client.email && <p className="text-xs text-destructive">Add a client email before enabling password login.</p>}
-                    </div>
-                  ) : (
-                    <div className="mt-5 rounded-xl border bg-muted/30 p-4 text-sm leading-6 text-muted-foreground">
-                      Only the workspace owner can manage client portal passwords.
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+              <ClientPortalAccessCard
+                client={client}
+                canManage={canManageCredentials}
+                busy={portalBusy}
+                onOpenPortal={() => void openPortalPreview()}
+                onCopySetupLink={() => void copyPortalSetupLink()}
+                onEmailSetupLink={() => void emailPortalSetupLink()}
+                onSetPassword={openPortalPasswordDialog}
+                onEnable={() => void turnOnPortal()}
+                formatDate={formatDate}
+                formatDateTime={formatDateTime}
+              />
 
               <Card>
                 <CardHeader><CardTitle>Original prospect page</CardTitle><CardDescription>The pre-client prospect page remains separate from active delivery.</CardDescription></CardHeader>

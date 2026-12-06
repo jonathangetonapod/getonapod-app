@@ -5,7 +5,20 @@ const edge = readFileSync('supabase/functions/workspace-clients/index.ts', 'utf8
 // Billing recovery can still read the client list for settings/checklists,
 // while the service-role mutation RPC must be preceded by entitlement checks.
 assert.match(edge, /if \(action === 'list'\) \{[\s\S]{0,300}?await requireWorkspaceFeatureAccess\(authContext, workspaceId, \{ billingRecovery: true \}\)/u)
-assert.match(edge, /await requireWorkspaceFeatureAccess\(authContext, workspaceId\)\s+const \{ data, error \} = await admin\.rpc\('workspace_client_operation_v2'/u)
+// The entitlement check precedes the write; only the pre-update email read
+// (which decides whether an edit re-provisions the portal) sits between them.
+assert.match(edge, /await requireWorkspaceFeatureAccess\(authContext, workspaceId\)\s+(?:\/\/[^\n]*\s+)*let previousEmail: string \| null = null\s+if \(action === 'update'\) \{\s+const \{ data: before \} = await admin\s+\.from\('clients'\)\s+\.select\('email'\)\s+\.eq\('id', clientId!\)\s+\.eq\('workspace_id', workspaceId\)\s+\.maybeSingle\(\)\s+previousEmail = [^\n]*\n\s+\}\s+const \{ data, error \} = await admin\.rpc\('workspace_client_operation_v2'/u)
+// A client with an email gets a passwordless portal on create, and again when
+// an edit changes the email; a refusal is reported, never thrown.
+assert.match(edge, /\(action === 'create' \|\| emailChanged\)[\s\S]*?enableClientPortalAccess\(admin, workspaceId, saved\.id\)/u)
+assert.match(edge, /\.\.\.\(portal \? \{ portal \} : \{\}\)/u)
+const portalAccessShared = readFileSync('supabase/functions/_shared/clientPortalAccess.ts', 'utf8')
+assert.match(portalAccessShared, /\.update\(\{ portal_access_enabled: true \}\)/u)
+assert.doesNotMatch(portalAccessShared, /client_portal_credentials|password_verifier|hashPortalPassword/u)
+assert.match(portalAccessShared, /code === '23505'\) return 'email_in_use'/u)
+// Staff identity behind a password stays server-side.
+assert.match(edge, /password_set_source: client\.password_set_at/u)
+assert.match(edge, /\.\.\.clientWithoutSetter\(client\)/u)
 const exportEdge = readFileSync('supabase/functions/export-to-google-sheets/index.ts', 'utf8')
 const shortlistEdge = readFileSync('supabase/functions/workspace-client-shortlist/index.ts', 'utf8')
 const researchBatchAuth = readFileSync('supabase/functions/_shared/researchBatchAuth.ts', 'utf8')
@@ -13,6 +26,10 @@ const publicDashboardEdge = readFileSync('supabase/functions/public-client-dashb
 const portalBrandingShared = readFileSync('supabase/functions/_shared/portalBranding.ts', 'utf8')
 const clientPodcastsEdge = readFileSync('supabase/functions/get-client-podcasts/index.ts', 'utf8')
 const portalPasswordEdge = readFileSync('supabase/functions/manage-client-portal-password/index.ts', 'utf8')
+// Setup links, invitations and previews switch a portal on without planting a
+// placeholder password (which made the page report a password nobody chose).
+assert.doesNotMatch(portalPasswordEdge, /const placeholder|placeholderHash/u)
+assert.match(portalPasswordEdge, /if \(action === 'enable'\) \{\s+(?:\/\/[^\n]*\s+)*requireOnlyKeys\(body, \['action', 'workspace_id', 'client_id'\]\)/u)
 const config = readFileSync('supabase/config.toml', 'utf8')
 const migration = readFileSync(
   'supabase/migrations/20260722000100_subagency_workspace_foundation.sql',
