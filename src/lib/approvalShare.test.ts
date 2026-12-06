@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvalShareMessage } from '@/lib/approvalShare'
+import { approvalShareMessage, approvalShareUrl, sharedShowIdsFrom } from '@/lib/approvalShare'
 
 const base = {
   url: 'https://agency.example/client/jane-smith-a1b2c3d4e5',
@@ -30,5 +30,30 @@ describe('approvalShareMessage', () => {
     const message = approvalShareMessage({ ...base, contactPerson: null, agencyName: '', podcastCount: 0 })
     expect(message.startsWith('Hi Jane,')).toBe(true)
     expect(message).toContain('Your podcast shortlist is ready.')
+  })
+
+  it('names the shows when the link is for particular ones', () => {
+    const one = approvalShareMessage({ ...base, showNames: ['The Clear Leader'] })
+    expect(one).toContain('Here is a podcast Acme Media picked for you to look at:\n- The Clear Leader')
+    expect(one).toContain("the show's audience, rating and why it fits you")
+    expect(one.trim().endsWith(base.url)).toBe(true)
+
+    const two = approvalShareMessage({ ...base, agencyName: null, showNames: ['The Clear Leader', 'Founder Signal'] })
+    expect(two).toContain('Here are 2 podcasts for you to look at:\n- The Clear Leader\n- Founder Signal')
+    expect(two).not.toMatch(/—/u)
+  })
+})
+
+describe('approvalShareUrl', () => {
+  it('adds the chosen show ids, once each, and leaves the whole-list link alone otherwise', () => {
+    expect(approvalShareUrl(base.url)).toBe(base.url)
+    expect(approvalShareUrl(base.url, ['a', 'b', 'a', ' '])).toBe(`${base.url}?shows=a%2Cb`)
+    expect(approvalShareUrl('/client/jane?preview=1', ['a'])).toBe('/client/jane?preview=1&shows=a')
+  })
+
+  it('reads the ids back in order and caps how many a link can carry', () => {
+    expect(sharedShowIdsFrom('b, a,,b')).toEqual(['b', 'a'])
+    expect(sharedShowIdsFrom(null)).toEqual([])
+    expect(sharedShowIdsFrom(Array.from({ length: 80 }, (_, i) => `id${i}`).join(','))).toHaveLength(50)
   })
 })

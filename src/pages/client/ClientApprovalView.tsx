@@ -1,5 +1,5 @@
 import { showQualityScore } from '@/lib/showQuality'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardContent } from '@/components/ui/card'
@@ -16,11 +16,13 @@ import {
   Library,
   Play,
   Share2,
+  Inbox,
   ArrowLeft,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import PageSEO from '@/components/seo/PageSEO'
+import { SHARED_SHOWS_PARAM, sharedShowIdsFrom } from '@/lib/approvalShare'
 import { openExternalUrl } from '@/lib/externalUrl'
 import { onboardingWorkspaceInitials } from '@/lib/onboardingBrand'
 import { currentHostname } from '@/lib/workspaceHost'
@@ -82,7 +84,7 @@ interface PodcastFeedback {
   updated_at: string
 }
 
-type DashboardView = 'top' | 'all' | 'picks'
+type DashboardView = 'shared' | 'top' | 'all' | 'picks'
 
 const SHORTLIST_GOAL = 10
 const TOP_MATCH_COUNT = 12
@@ -91,6 +93,7 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 
 const VIEW_LABELS: Record<DashboardView, string> = {
+  shared: 'Sent to you',
   top: 'Top matches',
   all: 'Explore all',
   picks: 'My picks',
@@ -142,12 +145,16 @@ function ClientApprovalViewContent() {
   const isAdminPreview = searchParams.get('preview') === '1'
   // Opened from the portal dashboard, so a way back belongs in the header.
   const fromPortal = searchParams.get('from') === 'portal'
+  // A link sent for particular shows (?shows=id,id) opens on just those. The
+  // slug is still the credential; the ids only narrow this client's own list.
+  const sharedShowIds = sharedShowIdsFrom(searchParams.get(SHARED_SHOWS_PARAM))
+  const sharedShowKey = sharedShowIds.join(',')
   const queryClient = useQueryClient()
 
   // UI state
   const [filters, setFilters] = useState<ReviewFilterState>(EMPTY_REVIEW_FILTERS)
   const debouncedSearch = useDebouncedValue(filters.search)
-  const [dashboardView, setDashboardView] = useState<DashboardView>('top')
+  const [dashboardView, setDashboardView] = useState<DashboardView>(() => (sharedShowIds.length > 0 ? 'shared' : 'top'))
   const [focusedQueue, setFocusedQueue] = useState<ReviewPodcast[] | null>(null)
   const [brandLogoUnavailable, setBrandLogoUnavailable] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
@@ -236,6 +243,10 @@ function ClientApprovalViewContent() {
   // "Choose 10" on a list of six is a goal nobody can reach; the first batch
   // is ten or the whole list, whichever is smaller.
   const shortlistGoal = Math.max(1, Math.min(SHORTLIST_GOAL, new Set(podcasts.map((podcast) => podcast.podcast_id)).size))
+  const podcastsById = new Map(podcasts.map((podcast) => [podcast.podcast_id, podcast]))
+  const sharedPodcasts = sharedShowIds
+    .map((id) => podcastsById.get(id))
+    .filter((podcast): podcast is ReviewPodcast => Boolean(podcast))
   const selectedFeedbackNotes = selectedPodcast
     ? feedbackMap.get(selectedPodcast.podcast_id)?.notes || ''
     : ''
@@ -261,6 +272,22 @@ function ClientApprovalViewContent() {
   useEffect(() => {
     setCurrentPage(1)
   }, [filters, debouncedSearch, dashboardView])
+
+  // Once the list is in: a link whose shows are all gone (archived or
+  // removed since it was sent) falls back to the usual page, and a link for
+  // one show opens straight on that show's full profile.
+  const sharedLinkSettled = useRef(false)
+  useEffect(() => {
+    if (sharedLinkSettled.current || !sharedShowKey || podcastsLoading || podcastsError || !dashboard) return
+    sharedLinkSettled.current = true
+    const ids = sharedShowKey.split(',')
+    const found = ids.filter((id) => podcasts.some((podcast) => podcast.podcast_id === id))
+    if (found.length === 0) {
+      setDashboardView((current) => (current === 'shared' ? 'top' : current))
+      return
+    }
+    if (found.length === 1) setSelectedPodcast(podcasts.find((podcast) => podcast.podcast_id === found[0]) ?? null)
+  }, [sharedShowKey, podcasts, podcastsLoading, podcastsError, dashboard])
 
   useEffect(() => {
     setBrandLogoUnavailable(false)
@@ -453,7 +480,10 @@ function ClientApprovalViewContent() {
   // that is gone by the time anyone wonders what happens next.
   const reviewComplete = uniquePodcasts.length > 0
     && (counts.toReview === 0 || firstBatchApproved >= shortlistGoal)
-  const viewPodcasts = dashboardView === 'top'
+  const sharedDecided = sharedPodcasts.filter((podcast) => Boolean(feedbackMap.get(podcast.podcast_id)?.status)).length
+  const viewPodcasts = dashboardView === 'shared'
+    ? sharedPodcasts
+    : dashboardView === 'top'
     ? topMatches
     : dashboardView === 'picks'
       ? approvedPodcasts
@@ -617,18 +647,35 @@ function ClientApprovalViewContent() {
               {personalizedTagline || `${brandName} matched your expertise with active podcasts whose listeners are likely to care about what you have to say.`}
             </p>
 
-            <div role="group" aria-label="First shortlist goal" className="mt-7 max-w-xl rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-semibold text-white">Choose {shortlistGoal} shows to start</span>
-                <span className="shrink-0 text-white/60">{firstBatchApproved} of {shortlistGoal} chosen</span>
+            {sharedPodcasts.length > 0 ? (
+              <div role="group" aria-label="Shows sent to you" className="mt-7 max-w-xl rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-semibold text-white">
+                    {sharedPodcasts.length === 1 ? '1 show sent to you' : `${sharedPodcasts.length} shows sent to you`}
+                  </span>
+                  <span className="shrink-0 text-white/60">{sharedDecided} of {sharedPodcasts.length} decided</span>
+                </div>
+                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#789486] to-[var(--campaign-accent)] transition-all duration-500"
+                    style={{ width: Math.round((sharedDecided / sharedPodcasts.length) * 100) + '%' }}
+                  />
+                </div>
               </div>
-              <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#789486] to-[var(--campaign-accent)] transition-all duration-500"
-                  style={{ width: shortlistProgress + '%' }}
-                />
+            ) : (
+              <div role="group" aria-label="First shortlist goal" className="mt-7 max-w-xl rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-semibold text-white">Choose {shortlistGoal} shows to start</span>
+                  <span className="shrink-0 text-white/60">{firstBatchApproved} of {shortlistGoal} chosen</span>
+                </div>
+                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#789486] to-[var(--campaign-accent)] transition-all duration-500"
+                    style={{ width: shortlistProgress + '%' }}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               <Button
@@ -668,7 +715,9 @@ function ClientApprovalViewContent() {
         <section aria-labelledby="shortlist-heading">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
             <h2 id="shortlist-heading" className="font-editorial text-3xl tracking-tight text-[#102033] sm:text-4xl">
-              {dashboardView === 'top' ? 'Start with your strongest matches' : dashboardView === 'picks' ? 'Shows you are interested in' : 'Explore every opportunity'}
+              {dashboardView === 'shared'
+                ? (sharedPodcasts.length === 1 ? 'A show picked for you' : 'Shows picked for you')
+                : dashboardView === 'top' ? 'Start with your strongest matches' : dashboardView === 'picks' ? 'Shows you are interested in' : 'Explore every opportunity'}
             </h2>
             <Button
               type="button"
@@ -690,8 +739,9 @@ function ClientApprovalViewContent() {
             />
           ) : null}
 
-          <div className="mt-7 grid grid-cols-3 overflow-hidden rounded-2xl border border-[#d9d0c4] bg-white p-1.5 shadow-sm" role="tablist" aria-label="Podcast views">
+          <div className={cn('mt-7 grid overflow-hidden rounded-2xl border border-[#d9d0c4] bg-white p-1.5 shadow-sm', sharedPodcasts.length > 0 ? 'grid-cols-2 gap-1 sm:grid-cols-4 sm:gap-0' : 'grid-cols-3')} role="tablist" aria-label="Podcast views">
             {[
+              ...(sharedPodcasts.length > 0 ? [{ value: 'shared' as DashboardView, count: sharedPodcasts.length, icon: Inbox }] : []),
               { value: 'top' as DashboardView, count: topMatches.length, icon: Sparkles },
               { value: 'all' as DashboardView, count: uniquePodcasts.length, icon: Library },
               { value: 'picks' as DashboardView, count: counts.interested, icon: ThumbsUp },
@@ -721,7 +771,7 @@ function ClientApprovalViewContent() {
             ))}
           </div>
 
-          {dashboardView !== 'top' ? (
+          {dashboardView === 'all' || dashboardView === 'picks' ? (
             <ReviewFilters
               value={filters}
               onChange={setFilters}

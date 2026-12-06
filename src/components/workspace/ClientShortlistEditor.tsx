@@ -8,6 +8,7 @@ import {
   Eye,
   ExternalLink,
   Library,
+  Link as LinkIcon,
   ListPlus,
   Loader2,
   MailCheck,
@@ -101,6 +102,16 @@ interface ClientShortlistEditorProps {
   /** The workspace has its own Anthropic key, so scoring costs no credits. */
   byoAi?: boolean
   onChanged?: () => void
+  /**
+   * Opens the share dialog for a link that shows the client just these shows.
+   * Absent when the client has no approval page to link to.
+   */
+  onShareShows?: (shows: SharedShow[]) => void
+}
+
+export interface SharedShow {
+  podcast_id: string
+  podcast_name: string
 }
 
 const PAGE_SIZE = 10
@@ -159,6 +170,7 @@ export function ClientShortlistEditor({
   initialFilter,
   byoAi,
   onChanged,
+  onShareShows,
 }: ClientShortlistEditorProps) {
   const queryClient = useQueryClient()
   const [filter, setFilter] = useState<ListFilter>(() => (
@@ -361,6 +373,21 @@ export function ClientShortlistEditor({
     lastToggledId.current = null
   }
   const catalogResults = catalogSearchQuery.data || []
+  // Archived shows are hidden from the client, so a link to one would open on
+  // nothing. They are left out of the share and the operator is told.
+  const shareSelected = () => {
+    if (!onShareShows) return
+    const chosen = podcasts.filter((podcast) => selectedIds.has(podcast.podcast_id))
+    const visible = chosen.filter((podcast) => podcast.visibility !== 'archived')
+    const archived = chosen.length - visible.length
+    if (visible.length === 0) {
+      toast.error('Archived shows are hidden from the client. Restore them before sharing.')
+      return
+    }
+    if (archived > 0) toast.info(`${archived} archived show${archived === 1 ? ' is' : 's are'} hidden from the client and left out of the link.`)
+    onShareShows(visible.map((podcast) => ({ podcast_id: podcast.podcast_id, podcast_name: podcast.podcast_name })))
+  }
+
   const selectedCatalogPodcasts = Array.from(selectedCatalog.values())
 
   const refresh = async () => {
@@ -575,6 +602,7 @@ export function ClientShortlistEditor({
             selectedIds={Array.from(selectedIds)}
             onClear={() => setSelectedIds(new Set())}
             onSaved={refresh}
+            onShare={onShareShows ? shareSelected : undefined}
           />
           {filtered.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground">
@@ -648,6 +676,11 @@ export function ClientShortlistEditor({
               <section className="space-y-2"><label htmlFor="podcast-operator-notes" className="text-sm font-semibold">Internal notes</label><Textarea id="podcast-operator-notes" value={operatorNotes} onChange={(event) => setOperatorNotes(event.target.value)} rows={5} maxLength={2_000} placeholder="Add workspace-only context, follow-up ideas, or research notes…" /><p className="text-xs text-muted-foreground">Only workspace managers can see these notes.</p></section>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button className="flex-1" disabled={isSavingNotes || operatorNotes.trim() === (detailPodcast.operator_notes || '')} onClick={() => void saveOperatorNotes()}>{isSavingNotes && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save internal notes</Button>
+                {onShareShows && detailPodcast.visibility !== 'archived' && (
+                  <Button variant="outline" onClick={() => { const show = { podcast_id: detailPodcast.podcast_id, podcast_name: detailPodcast.podcast_name }; setDetailPodcast(null); onShareShows([show]) }}>
+                    <LinkIcon className="mr-2 h-4 w-4" />Share with client
+                  </Button>
+                )}
                 <PodcastExternalLink url={detailPodcast.podcast_url} name={detailPodcast.podcast_name} />
               </div>
             </div>

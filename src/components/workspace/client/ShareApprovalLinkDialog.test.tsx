@@ -55,4 +55,20 @@ describe('ShareApprovalLinkDialog', () => {
     expect(screen.getByText(/no shows yet/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Open in email/ })).not.toBeInTheDocument()
   })
+
+  it('names the shows, and asks about those shows, when the link is for particular ones', () => {
+    renderDialog({ url: `${url}?shows=a%2Cb`, showNames: ['The Clear Leader', 'Founder Signal'], podcastCount: 0 })
+    expect(screen.getByRole('heading', { name: 'Share 2 shows with Jane Smith' })).toBeInTheDocument()
+    const message = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(message.value).toContain('- The Clear Leader\n- Founder Signal')
+    expect(message.value.trim().endsWith(`${url}?shows=a%2Cb`)).toBe(true)
+    expect(screen.queryByText(/no shows yet/)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Open in email/ }).getAttribute('href')).toContain('subject=2%20podcasts%20for%20you%20to%20review')
+  })
+
+  it('titles a single-show share with the show', () => {
+    renderDialog({ showNames: ['The Clear Leader'] })
+    expect(screen.getByRole('heading', { name: 'Share The Clear Leader with Jane Smith' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Open in email/ }).getAttribute('href')).toContain('subject=A%20podcast%20for%20you%3A%20The%20Clear%20Leader')
+  })
 })

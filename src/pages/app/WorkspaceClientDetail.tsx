@@ -38,7 +38,8 @@ import { activitiesFromBookings } from '@/components/workspace/clientActivity'
 import { ClientInstantlyCampaignsCard } from '@/components/workspace/ClientInstantlyCampaignsCard'
 import { ClientMailboxesCard } from '@/components/workspace/ClientMailboxesCard'
 import { ClientSdrPromptsCard } from '@/components/workspace/ClientSdrPromptsCard'
-import { ClientShortlistEditor } from '@/components/workspace/ClientShortlistEditor'
+import { ClientShortlistEditor, type SharedShow } from '@/components/workspace/ClientShortlistEditor'
+import { approvalShareUrl } from '@/lib/approvalShare'
 import { OpportunityDetailSheet } from '@/components/workspace/OpportunityDetailSheet'
 import { ClientFunnel } from '@/components/workspace/client/ClientFunnel'
 import { ClientHeaderActions } from '@/components/workspace/client/ClientHeaderActions'
@@ -321,6 +322,12 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
   const [portalBusy, setPortalBusy] = useState<ClientPortalBusyAction>(null)
   // A link the clipboard refused, shown so it is never lost.
   const [shareApprovalOpen, setShareApprovalOpen] = useState(false)
+  // Null shares the whole shortlist; a list shares a link to just those shows.
+  const [sharedShows, setSharedShows] = useState<SharedShow[] | null>(null)
+  const openShareApproval = (shows: SharedShow[] | null = null) => {
+    setSharedShows(shows)
+    setShareApprovalOpen(true)
+  }
   const [revealedLink, setRevealedLink] = useState<{ title: string; description: string; url: string } | null>(null)
   const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const [prospectPickerOpen, setProspectPickerOpen] = useState(false)
@@ -897,7 +904,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
               briefReady={briefStatus.ready}
               onOpenPortal={canManageCredentials && client.email ? () => void openPortalPreview() : undefined}
               portalBusy={portalBusy === 'open'}
-              onShareApproval={dashboardHref ? () => setShareApprovalOpen(true) : undefined}
+              onShareApproval={dashboardHref ? () => openShareApproval() : undefined}
             />
           </div>
         </section>
@@ -992,7 +999,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" onClick={() => (dashboardHref ? setShareApprovalOpen(true) : selectClientDetailTab('sharing'))}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>
+                    <Button type="button" onClick={() => (dashboardHref ? openShareApproval() : selectClientDetailTab('sharing'))}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>
                   </div>
                 </div>
               </div>
@@ -1013,6 +1020,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                 billingHref={billingHref}
                 byoAi={hasOwnAiKey(detail.ai_keys)}
                 onChanged={() => void detailQuery.refetch()}
+                onShareShows={dashboardHref ? (shows) => openShareApproval(shows) : undefined}
               />
             )}
           </TabsContent>
@@ -1086,7 +1094,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                   <DetailRow label="Last viewed" value={formatDateTime(dashboard.last_viewed_at)} />
                   <div className="mt-5 space-y-3 rounded-xl border bg-muted/30 p-4">
                     <p className="text-sm leading-6 text-muted-foreground">The link is the credential: anyone holding it can review this shortlist. Generate a new one if it was shared too widely.</p>
-                    {dashboardHref && <Button type="button" className="w-full" onClick={() => setShareApprovalOpen(true)}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>}
+                    {dashboardHref && <Button type="button" className="w-full" onClick={() => openShareApproval()}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>}
                     {dashboardHref && <Button type="button" variant="outline" className="w-full" onClick={() => void copyPublicLink(dashboardHref, 'Dashboard link')}><Copy className="mr-2 h-4 w-4" />Copy link</Button>}
                     {dashboardAdminPreviewHref && <Button asChild variant="outline" className="w-full"><Link to={dashboardAdminPreviewHref}><Eye className="mr-2 h-4 w-4" />Preview as client</Link></Button>}
                     {canManage && dashboardHref && <Button type="button" variant="outline" className="w-full" onClick={() => setSlugRotateOpen(true)}><RefreshCw className="mr-2 h-4 w-4" />New link</Button>}
@@ -1577,14 +1585,15 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
         <ShareApprovalLinkDialog
           open={shareApprovalOpen}
           onOpenChange={setShareApprovalOpen}
-          url={publicUrl(dashboardHref)}
+          url={approvalShareUrl(publicUrl(dashboardHref), sharedShows?.map((show) => show.podcast_id))}
           clientName={client.name}
           contactPerson={client.contact_person}
           clientEmail={client.email}
           agencyName={detail.workspace.name}
           podcastCount={dashboard.podcast_count}
           reviewedCount={dashboard.reviewed_count}
-          previewHref={dashboardAdminPreviewHref}
+          previewHref={dashboardAdminPreviewHref ? approvalShareUrl(dashboardAdminPreviewHref, sharedShows?.map((show) => show.podcast_id)) : null}
+          showNames={sharedShows?.map((show) => show.podcast_name)}
         />
       )}
 

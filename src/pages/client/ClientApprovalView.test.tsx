@@ -90,13 +90,13 @@ function jsonResponse(body: unknown) {
   })
 }
 
-function renderDashboard({ preview = false }: { preview?: boolean } = {}) {
+function renderDashboard({ preview = false, query = '' }: { preview?: boolean; query?: string } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <HelmetProvider>
       <QueryClientProvider client={queryClient}>
         <MemoryRouter
-          initialEntries={['/client/dallas-fontaine-a0fd037530f8577cc03eb87b' + (preview ? '?preview=1' : '')]}
+          initialEntries={['/client/dallas-fontaine-a0fd037530f8577cc03eb87b' + (query ? `?${query}` : preview ? '?preview=1' : '')]}
           future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
         >
           <Routes>
@@ -337,5 +337,46 @@ describe('ClientApprovalView', () => {
     const review = screen.getByRole('dialog', { name: 'Focused review' })
     expect(within(review).getByRole('heading', { name: 'Founder Signal' })).toBeInTheDocument()
     expect(within(review).getByText(/Explore all · Match 1 of 1/iu)).toBeInTheDocument()
+  })
+
+  // A link sent for particular shows opens on those shows, not the whole list.
+  it('opens a link for several shows on just those shows', async () => {
+    renderDashboard({ query: 'shows=show-two,show-one' })
+    await screen.findByRole('heading', { name: 'Founder Signal' })
+
+    expect(screen.getByRole('tab', { name: /Sent to you 2/i })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: 'Shows picked for you' })).toBeInTheDocument()
+    const sent = screen.getByRole('group', { name: 'Shows sent to you' })
+    expect(within(sent).getByText('2 shows sent to you')).toBeInTheDocument()
+    expect(within(sent).getByText('1 of 2 decided')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'First shortlist goal' })).not.toBeInTheDocument()
+    // Listed in the order the link gives, with their stats on the card.
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(titles.slice(0, 2)).toEqual(['Founder Signal', 'The Clear Leader'])
+    expect(screen.getByText('18K est. listeners')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Explore all 2/i }))
+    expect(screen.getByRole('heading', { name: 'Explore every opportunity' })).toBeInTheDocument()
+  })
+
+  it('opens a link for one show on that show\'s full profile', async () => {
+    renderDashboard({ query: 'shows=show-two' })
+
+    const profile = await screen.findByRole('dialog', { name: 'Founder Signal' })
+    expect(within(profile).getByText('Est. listeners')).toBeInTheDocument()
+    expect(within(profile).getByText('Episodes')).toBeInTheDocument()
+    // The sheet is modal, so the page behind it is hidden until it closes.
+    expect(screen.getByRole('tab', { name: /Sent to you 1/i, hidden: true })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('group', { name: 'Shows sent to you', hidden: true })).toHaveTextContent('0 of 1 decided')
+  })
+
+  it('falls back to the usual page when the linked shows are no longer on the list', async () => {
+    renderDashboard({ query: 'shows=removed-show' })
+    await screen.findByRole('heading', { name: 'Founder Signal' })
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Top matches 2/i })).toHaveAttribute('aria-selected', 'true'))
+    expect(screen.queryByRole('tab', { name: /Sent to you/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'First shortlist goal' })).toBeInTheDocument()
   })
 })

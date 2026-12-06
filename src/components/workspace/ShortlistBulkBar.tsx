@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Archive, Loader2, RotateCcw, ThumbsDown, ThumbsUp, Trash2, X } from 'lucide-react'
+import { Archive, Link as LinkIcon, Loader2, RotateCcw, ThumbsDown, ThumbsUp, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { chunk } from '@/lib/shortlistFit'
@@ -17,10 +17,12 @@ interface ShortlistBulkBarProps {
   selectedIds: string[]
   onClear: () => void
   onSaved: () => Promise<void> | void
+  /** Send the client a link that opens on just the selected shows. */
+  onShare?: () => void
 }
 
 /** Approve, pass, archive or delete every selected show in one go. */
-export const ShortlistBulkBar = ({ workspaceId, clientId, selectedIds, onClear, onSaved }: ShortlistBulkBarProps) => {
+export const ShortlistBulkBar = ({ workspaceId, clientId, selectedIds, onClear, onSaved, onShare }: ShortlistBulkBarProps) => {
   // Keyed by action rather than by status, because a cleared decision is
   // itself null and would be indistinguishable from "not saving".
   const [saving, setSaving] = useState<'approved' | 'rejected' | 'to_review' | 'archive' | 'none'>('none')
@@ -71,6 +73,11 @@ export const ShortlistBulkBar = ({ workspaceId, clientId, selectedIds, onClear, 
     <div role="region" aria-label="Bulk actions" className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm font-medium">{shows} selected</p>
       <div className="flex flex-wrap gap-2">
+        {onShare && (
+          <Button size="sm" disabled={saving !== 'none'} onClick={onShare}>
+            <LinkIcon className="mr-2 h-4 w-4" />Share with client
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={saving !== 'none'} onClick={() => void save('approved')}>
           {saving === 'approved' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ThumbsUp className="mr-2 h-4 w-4 text-emerald-600" />}Mark approved
         </Button>

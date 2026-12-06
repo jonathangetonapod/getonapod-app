@@ -65,14 +65,21 @@ vi.mock('@/components/workspace/ClientSdrPromptsCard', () => ({
 vi.mock('@/components/workspace/ClientShortlistEditor', () => ({
   // Surfaces the two hrefs the pitch-prep dialog navigates to, so the page's
   // wiring of them is assertable without driving the dialog itself.
-  ClientShortlistEditor: ({ relationshipsHref, billingHref }: {
+  ClientShortlistEditor: ({ relationshipsHref, billingHref, onShareShows }: {
     relationshipsHref: string
     billingHref: string
+    onShareShows?: (shows: { podcast_id: string; podcast_name: string }[]) => void
   }) => (
     <section id="client-podcast-list">
       Client podcast editor
       <a href={relationshipsHref}>prep relationships</a>
       <a href={billingHref}>prep billing</a>
+      {onShareShows && (
+        <button type="button" onClick={() => onShareShows([
+          { podcast_id: 'pod-a', podcast_name: 'Founder Stories' },
+          { podcast_id: 'pod-b', podcast_name: 'Operator Weekly' },
+        ])}>share two shows</button>
+      )}
     </section>
   ),
 }))
@@ -552,6 +559,27 @@ describe('WorkspaceClientDetail', () => {
     expect(within(dialog).getByLabelText('Link')).toHaveValue('https://pods.agency.example/client/taylor-client-123')
     expect((within(dialog).getByLabelText('Message') as HTMLTextAreaElement).value)
       .toContain('https://pods.agency.example/client/taylor-client-123')
+  })
+
+  it('shares a link to particular shows from the shortlist, and the whole list again from the header', async () => {
+    mockedDetail.mockResolvedValueOnce({ ...detail, public_base_url: 'https://pods.agency.example' })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Taylor Client' })
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Shortlist' }), { button: 0 })
+    fireEvent.click(await screen.findByRole('button', { name: 'share two shows' }))
+
+    let dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Share 2 shows with Taylor Client' })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Link')).toHaveValue('https://pods.agency.example/client/taylor-client-123?shows=pod-a%2Cpod-b')
+    expect((within(dialog).getByLabelText('Message') as HTMLTextAreaElement).value).toContain('- Founder Stories\n- Operator Weekly')
+    expect(within(dialog).getByRole('link', { name: /Preview/ })).toHaveAttribute('href', '/client/taylor-client-123?preview=1&shows=pod-a%2Cpod-b')
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Share shortlist' }))
+    dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Link')).toHaveValue('https://pods.agency.example/client/taylor-client-123')
   })
 
   it('does not offer a deactivated prospect page as a working link', async () => {

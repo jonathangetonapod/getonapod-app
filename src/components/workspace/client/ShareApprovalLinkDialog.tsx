@@ -29,7 +29,11 @@ interface ShareApprovalLinkDialogProps {
   reviewedCount: number
   /** Opens the page without recording anything as the client. */
   previewHref?: string | null
+  /** When the link is for particular shows: their names, in link order. */
+  showNames?: string[]
 }
+
+const EMPTY_SHOWS: string[] = []
 
 /*
  * Everything needed to send a client their approval page in one place: the
@@ -46,15 +50,20 @@ export const ShareApprovalLinkDialog = ({
   podcastCount,
   reviewedCount,
   previewHref,
+  showNames = EMPTY_SHOWS,
 }: ShareApprovalLinkDialogProps) => {
+  const sharingShows = showNames.length > 0
+  const showsKey = showNames.join('\u0000')
   const [message, setMessage] = useState('')
   const [copied, setCopied] = useState<'link' | 'message' | null>(null)
 
   useEffect(() => {
     if (!open) return
-    setMessage(approvalShareMessage({ url, clientName, contactPerson, agencyName, podcastCount, reviewedCount }))
+    setMessage(approvalShareMessage({ url, clientName, contactPerson, agencyName, podcastCount, reviewedCount, showNames }))
     setCopied(null)
-  }, [open, url, clientName, contactPerson, agencyName, podcastCount, reviewedCount])
+    // showsKey stands in for showNames, whose identity changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, url, clientName, contactPerson, agencyName, podcastCount, reviewedCount, showsKey])
 
   const copy = async (text: string, what: 'link' | 'message') => {
     try {
@@ -67,21 +76,34 @@ export const ShareApprovalLinkDialog = ({
     }
   }
 
+  const subject = !sharingShows
+    ? 'Your podcast shortlist'
+    : showNames.length === 1
+      ? `A podcast for you: ${showNames[0]}`
+      : `${showNames.length} podcasts for you to review`
   const mailtoHref = clientEmail
-    ? `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent('Your podcast shortlist')}&body=${encodeURIComponent(message)}`
+    ? `mailto:${encodeURIComponent(clientEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`
     : null
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Share {clientName}&apos;s shortlist</DialogTitle>
+          <DialogTitle>
+            {!sharingShows
+              ? <>Share {clientName}&apos;s shortlist</>
+              : showNames.length === 1
+                ? <>Share {showNames[0]} with {clientName}</>
+                : <>Share {showNames.length} shows with {clientName}</>}
+          </DialogTitle>
           <DialogDescription>
-            They open the link, tap Interested or Not a fit on each show, and you see their choices here. No login needed.
+            {sharingShows
+              ? `The link opens on ${showNames.length === 1 ? 'this show' : 'these shows'} with ${showNames.length === 1 ? 'its' : 'their'} audience, rating and fit. They tap Interested or Not a fit, and you see the choice here. No login needed.`
+              : 'They open the link, tap Interested or Not a fit on each show, and you see their choices here. No login needed.'}
           </DialogDescription>
         </DialogHeader>
 
-        {podcastCount === 0 && (
+        {!sharingShows && podcastCount === 0 && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             The shortlist has no shows yet. Add some before sending the link.
           </p>
@@ -113,7 +135,7 @@ export const ShareApprovalLinkDialog = ({
             rows={9}
             className="text-sm"
           />
-          <p className="text-xs text-muted-foreground">Edit it as you like. Anyone holding the link can review this shortlist, so send it only to the client.</p>
+          <p className="text-xs text-muted-foreground">Edit it as you like. Anyone holding the link can review {clientName}&apos;s whole shortlist, so send it only to the client.</p>
         </div>
 
         <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">

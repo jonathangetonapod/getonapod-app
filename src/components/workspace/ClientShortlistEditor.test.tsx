@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientShortlistEditor } from '@/components/workspace/ClientShortlistEditor'
@@ -108,6 +108,7 @@ function renderEditor(
   // pitch link is built on can be asserted with an address that is nobody's
   // hardcoded fallback.
   hrefs: { campaignHref?: string } = {},
+  extra: { onShareShows?: (shows: { podcast_id: string; podcast_name: string }[]) => void } = {},
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
@@ -122,6 +123,7 @@ function renderEditor(
           databaseHref={`/app/podcast-database?client=${clientId}`}
           finderHref={`/app/podcast-finder?client=${clientId}`}
           campaignHref={hrefs.campaignHref ?? `/app/client-campaigns/${clientId}`}
+          onShareShows={extra.onShareShows}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -713,6 +715,40 @@ describe('ClientShortlistEditor', () => {
         expect.objectContaining({ podcast_id: 'podcast-second' }),
       ],
     ))
+  })
+
+  it('shares a link to just the selected shows with the client', async () => {
+    const onShareShows = vi.fn()
+    renderEditor('owner', {}, { onShareShows })
+    await screen.findByText('Operator Weekly')
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Operator Weekly' }))
+    fireEvent.click(within(screen.getByRole('region', { name: 'Bulk actions' })).getByRole('button', { name: 'Share with client' }))
+    expect(onShareShows).toHaveBeenCalledWith([{ podcast_id: 'podcast-two', podcast_name: 'Operator Weekly' }])
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 2 podcasts in this view' }))
+    fireEvent.click(within(screen.getByRole('region', { name: 'Bulk actions' })).getByRole('button', { name: 'Share with client' }))
+    expect(onShareShows).toHaveBeenLastCalledWith(expect.arrayContaining([
+      { podcast_id: 'podcast-one', podcast_name: 'Founder Stories' },
+      { podcast_id: 'podcast-two', podcast_name: 'Operator Weekly' },
+    ]))
+  })
+
+  it('shares one show from its detail view', async () => {
+    const onShareShows = vi.fn()
+    renderEditor('owner', {}, { onShareShows })
+    await screen.findByRole('heading', { name: 'Shortlist' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'View details for Founder Stories' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Share with client' }))
+    expect(onShareShows).toHaveBeenCalledWith([{ podcast_id: 'podcast-one', podcast_name: 'Founder Stories' }])
+  })
+
+  it('has no share action when the client has no approval page', async () => {
+    renderEditor()
+    await screen.findByText('Operator Weekly')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Operator Weekly' }))
+    expect(within(screen.getByRole('region', { name: 'Bulk actions' })).queryByRole('button', { name: 'Share with client' })).not.toBeInTheDocument()
   })
 
   it('saves workspace-only notes from the podcast detail view', async () => {
