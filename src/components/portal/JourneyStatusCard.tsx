@@ -58,7 +58,7 @@ export const JourneyStatusCard = ({ status, steps }: JourneyStatusCardProps) => 
                 >
                   {step.reached && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                 </span>
-                <span className={cn('truncate text-xs', current ? 'font-semibold text-foreground' : step.reached ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                <span className={cn('text-xs leading-tight', current ? 'font-semibold text-foreground' : step.reached ? 'font-medium text-foreground' : 'text-muted-foreground')}>
                   {step.label}
                 </span>
                 <span className="sr-only">{current ? '(you are here)' : step.reached ? '(done)' : '(to come)'}</span>

@@ -68,16 +68,16 @@ describe('PortalOutreach', () => {
   it('shows outreach stat tiles and the per-podcast activity feed', async () => {
     render(<PortalOutreach />)
 
-    // One count for the page: the per-show record, lifted to the sending
-    // platform's total where that runs ahead. "Meetings booked" was the
-    // platform's own counter, not this client's bookings, and is gone.
-    expect(await screen.findByText('Pitches in queue')).toBeInTheDocument()
-    expect(screen.getByText('Pitches in queue').nextElementSibling).toHaveTextContent('0')
-    expect(screen.getByText('Hosts emailed').nextElementSibling).toHaveTextContent('18')
-    expect(screen.getByText('Replies').nextElementSibling).toHaveTextContent('5')
+    // One count for the page, summed from each show's single stage. The
+    // platform's own totals (18 contacted, 5 replies) no longer override the
+    // per-show record, because they disagreed with the list beneath them.
+    expect(await screen.findByText('Hosts contacted')).toBeInTheDocument()
+    expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('3')
+    expect(screen.getByText('Replies').nextElementSibling).toHaveTextContent('2')
     expect(screen.getByText('Shows secured').nextElementSibling).toHaveTextContent('1')
+    expect(screen.getByText('Episodes live').nextElementSibling).toHaveTextContent('1')
     expect(screen.queryByText('Meetings booked')).not.toBeInTheDocument()
-    expect(screen.getByText('1 show secured, 1 live')).toBeInTheDocument()
+    expect(screen.getByText('1 episode live')).toBeInTheDocument()
     expect(screen.getByText('Founder Stories')).toBeInTheDocument()
     expect(screen.getByText(/Emailed Jul 20, 2026/)).toBeInTheDocument()
     // Appears as both a stage badge and a pipeline row label.
@@ -96,7 +96,7 @@ describe('PortalOutreach', () => {
   it('summarizes the pipeline from outreach stages and booking statuses', async () => {
     render(<PortalOutreach />)
 
-    const pipeline = await screen.findByLabelText('Your pipeline')
+    const pipeline = await screen.findByLabelText('Your shows by stage')
     expect(pipeline).toHaveTextContent('Pitch being written')
     expect(pipeline).toHaveTextContent('Pitch sent')
     expect(pipeline).toHaveTextContent('Host replied')
@@ -134,9 +134,9 @@ describe('PortalOutreach', () => {
 
     render(<PortalOutreach />)
 
-    const pipeline = await screen.findByLabelText('Your pipeline')
+    const pipeline = await screen.findByLabelText('Your shows by stage')
     expect(pipeline).toHaveTextContent('Pitch scheduled')
-    expect(screen.getByText(/Pitch written and scheduled to send · Added to outreach Nov 16, 2026/)).toBeInTheDocument()
+    expect(screen.getByText(/Pitch written and scheduled to send · Added Nov 16, 2026/)).toBeInTheDocument()
     expect(screen.queryByText('Your personalized pitch is being written')).not.toBeInTheDocument()
     expect(screen.queryByText(/Latest activity/)).not.toBeInTheDocument()
   })
@@ -145,7 +145,10 @@ describe('PortalOutreach', () => {
     render(<PortalOutreach />)
 
     const filters = await screen.findByRole('group', { name: 'Filter shows by stage' })
-    expect(within(filters).getByRole('button', { name: /All 3/ })).toHaveAttribute('aria-pressed', 'true')
+    // "All" is every show, the live booking included: the same total the
+    // stage chart above it reports.
+    expect(within(filters).getByRole('button', { name: /All 4/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('4 shows in total.')).toBeInTheDocument()
     fireEvent.click(within(filters).getByRole('button', { name: /Host replied 1/ }))
 
     expect(screen.getByText('Operator Weekly')).toBeInTheDocument()
@@ -171,9 +174,9 @@ describe('PortalOutreach', () => {
 
     render(<PortalOutreach />)
 
-    expect((await screen.findByText('Pitches in queue')).nextElementSibling).toHaveTextContent('240')
+    expect((await screen.findByText('Pitches scheduled')).nextElementSibling).toHaveTextContent('240')
     expect(screen.getByText('Your pitch has reached 10 hosts')).toBeInTheDocument()
-    expect(screen.getByText('Showing the 1 show furthest along, of 250 in outreach.')).toBeInTheDocument()
+    expect(screen.getByText('Showing the 1 show furthest along, of 250.')).toBeInTheDocument()
     // No month has anything to chart, so the two charts stay out of the way.
     expect(screen.queryByText('Pitches emailed by month')).not.toBeInTheDocument()
   })
@@ -188,6 +191,60 @@ describe('PortalOutreach', () => {
     render(<PortalOutreach />)
 
     expect(await screen.findByText(/Outreach activity appears here once your team starts contacting/)).toBeInTheDocument()
-    expect(screen.getByText(/Your pipeline fills in as soon as/)).toBeInTheDocument()
+    expect(screen.getByText(/This fills in as soon as/)).toBeInTheDocument()
+  })
+
+  /*
+   * The bug a live account showed: filter chips said "Pitch scheduled 161"
+   * while the stage chart said "Pitch sent 161, Pitch scheduled 0", and the
+   * tiles, "All" and the chart summed to 181, 184 and 188. Every number on the
+   * page now comes from the same stages.
+   */
+  it('shows the same count for every stage in the chart, the chips and the tiles', async () => {
+    mockedUseExperience.mockReturnValue({
+      data: {
+        outreach: { emails_sent: 400, podcasts_contacted: 181, replies: 9, meetings_booked: 0, in_outreach_count: 0, replied_count: 0, completed_count: 0 },
+        outreach_pipeline: { preparing: 0, queued: 0, contacted: 161, replied: 20, completed: 3 },
+        outreach_targets: [
+          { id: 's1', podcast_name: 'Sent Show', podcast_image_url: null, stage: 'contacted', first_message_at: null, last_activity_at: null, opens: 0, replies: 0 },
+          { id: 'r1', podcast_name: 'Replied Show', podcast_image_url: null, stage: 'replied', first_message_at: null, last_activity_at: null, opens: 0, replies: 1 },
+        ],
+        bookings: [
+          { id: 'b1', podcast_name: 'Lisa Show', status: 'conversation_started', recording_date: '2099-12-17', scheduled_date: null, publish_date: null, episode_url: null, podcast_url: null, host_name: 'Lisa Virtue', podcast_image_url: null, podcast_description: null, audience_size: null, itunes_rating: null, episode_count: null },
+          { id: 'b2', podcast_name: 'HEARTset', status: 'in_progress', recording_date: null, scheduled_date: '2099-02-04', publish_date: null, episode_url: null, podcast_url: null, host_name: null, podcast_image_url: null, podcast_description: null, audience_size: null, itunes_rating: null, episode_count: null },
+          { id: 'b3', podcast_name: 'Talk A', status: 'conversation_started', recording_date: null, scheduled_date: null, publish_date: null, episode_url: null, podcast_url: null, host_name: null, podcast_image_url: null, podcast_description: null, audience_size: null, itunes_rating: null, episode_count: null },
+          { id: 'b4', podcast_name: 'Talk B', status: 'in_progress', recording_date: null, scheduled_date: null, publish_date: null, episode_url: null, podcast_url: null, host_name: null, podcast_image_url: null, podcast_description: null, audience_size: null, itunes_rating: null, episode_count: null },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    } as never)
+
+    render(<PortalOutreach />)
+
+    const chart = await screen.findByLabelText('Your shows by stage')
+    const chartCount = (label: string) => {
+      const row = within(chart).getByText(label).closest('li') as HTMLElement
+      return Number(row.lastElementChild?.textContent)
+    }
+    const chips = screen.getByRole('group', { name: 'Filter shows by stage' })
+    const chipCount = (label: string) => {
+      const chip = within(chips).getByRole('button', { name: new RegExp(`^${label} \\d+$`) })
+      return Number(chip.textContent?.replace(label, '').trim())
+    }
+
+    for (const label of ['Pitch sent', 'Host replied', 'Conversation closed', 'Talking to the host', 'Recording planned']) {
+      expect(chipCount(label)).toBe(chartCount(label))
+    }
+    expect(within(chips).queryByRole('button', { name: /Pitch scheduled/ })).not.toBeInTheDocument()
+    expect(chartCount('Pitch scheduled')).toBe(0)
+
+    const stageSum = Array.from(chart.querySelectorAll('li')).reduce((total, row) => total + Number(row.lastElementChild?.textContent), 0)
+    expect(stageSum).toBe(188)
+    expect(chipCount('All')).toBe(188)
+    expect(screen.getByText('188 shows in total.')).toBeInTheDocument()
+    expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('188')
+    expect(screen.getByText('Shows secured').nextElementSibling).toHaveTextContent('2')
+    expect(screen.getByText('2 recordings planned, 2 more hosts in conversation')).toBeInTheDocument()
   })
 })
