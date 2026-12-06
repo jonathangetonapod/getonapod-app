@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
+import { usePortalReadOnly } from '@/hooks/usePortalReadOnly'
+import { guardPreviewClick } from '@/components/portal/portalActions'
 import { googleCalendarUrl, icsDownloadHref, icsFileName } from '@/lib/calendarLinks'
 import { safeExternalUrl } from '@/lib/externalUrl'
 import { PLACEMENT_STATUS_LABELS, PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
@@ -84,6 +86,7 @@ interface BookingDetailDialogProps {
 
 export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: BookingDetailDialogProps) {
   const { client } = useClientPortal()
+  const readOnly = usePortalReadOnly()
   const [confirmingRemove, setConfirmingRemove] = useState(false)
   /*
    * Disarmed whenever the booking on screen changes, including to nothing.
@@ -181,7 +184,11 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
                   size="sm"
                   variant={confirmingRemove ? 'destructive' : 'ghost'}
                   disabled={removeMutation.isPending}
-                  onClick={() => (confirmingRemove ? removeMutation.mutate() : setConfirmingRemove(true))}
+                  onClick={(event) => {
+                    if (guardPreviewClick(readOnly, event)) return
+                    if (confirmingRemove) removeMutation.mutate()
+                    else setConfirmingRemove(true)
+                  }}
                 >
                   {removeMutation.isPending ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-2 h-3.5 w-3.5" />}
                   {confirmingRemove ? 'Confirm remove' : 'Remove'}
