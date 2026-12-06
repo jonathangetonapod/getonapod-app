@@ -246,8 +246,10 @@ describe('PortalDashboardMvp', () => {
     expect(screen.getByRole('link', { name: /review shortlist/i }))
       .toHaveAttribute('href', '/client/taylor-ab12cd34ef?from=portal')
     expect(screen.getByText(/Mark the shows you are interested in/)).toHaveTextContent('You have picked 2 so far.')
-    expect(screen.getByText('Podcasts contacted').nextElementSibling).toHaveTextContent('18')
-    expect(screen.getByText('Replies').nextElementSibling).toHaveTextContent('5')
+    // Counted from the shows themselves, the same count the outreach page
+    // reads; the platform's own totals (18, 5) no longer override it.
+    expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('2')
+    expect(screen.getByText('Replies').nextElementSibling).toHaveTextContent('2')
     expect(screen.getByText('Your podcast tour at a glance.')).toBeInTheDocument()
     expect(mockedGetExperience).toHaveBeenCalledWith(clientId)
   })
@@ -360,7 +362,8 @@ describe('PortalDashboardMvp', () => {
       id: 'b-convo',
       podcast_name: 'Convo Only',
       status: 'conversation_started',
-      scheduled_date: localDay(-5),
+      // No date yet: still a conversation, so not yet reach.
+      scheduled_date: null,
       recording_date: null,
       audience_size: 50_000,
     })
@@ -368,7 +371,7 @@ describe('PortalDashboardMvp', () => {
 
     renderPage()
 
-    expect(await screen.findByText('Podcasts contacted')).toBeInTheDocument()
+    expect(await screen.findByText('Hosts contacted')).toBeInTheDocument()
     expect(screen.queryByText('Combined audience')).not.toBeInTheDocument()
   })
 
@@ -522,6 +525,14 @@ describe('PortalDashboardMvp', () => {
       id: 'b-convo',
       podcast_name: 'Early Talks',
       status: 'in_progress',
+      scheduled_date: null,
+      recording_date: null,
+    })
+    data.bookings.push({
+      ...data.bookings[0],
+      id: 'b-planned',
+      podcast_name: 'Dated Talks',
+      status: 'conversation_started',
       scheduled_date: localDay(20),
       recording_date: null,
     })
@@ -531,6 +542,9 @@ describe('PortalDashboardMvp', () => {
 
     expect(await screen.findByText('Your shows')).toBeInTheDocument()
     expect(screen.getByText('Talking to the host')).toBeInTheDocument()
+    // A conversation with a date is a planned recording, and a secured show.
+    expect(screen.getAllByText('Recording planned').some((node) => node.closest('.divide-y'))).toBe(true)
+    expect(screen.getByText('Shows secured').nextElementSibling).toHaveTextContent('3')
     expect(screen.queryByText('In progress')).not.toBeInTheDocument()
     expect(screen.queryByText(/placements/i)).not.toBeInTheDocument()
   })
@@ -545,31 +559,31 @@ describe('PortalDashboardMvp', () => {
     mockedGetExperience.mockResolvedValue({
       ...overview(),
       bookings: [],
-      // The sending platform has emailed 15; only 5 rows carry a send record
-      // yet. Every number on the page follows the platform's total.
+      // The server has already moved scheduled shows to sent up to the
+      // sending platform's total; the page reads the stages as they are.
       outreach: { ...overview().outreach!, podcasts_contacted: 15, replies: 0 },
-      outreach_pipeline: { preparing: 0, queued: 94, contacted: 5, replied: 0, completed: 0 },
+      outreach_pipeline: { preparing: 0, queued: 84, contacted: 15, replied: 0, completed: 0 },
     })
     renderPage()
 
     expect(await screen.findByText('Your pitch has reached 15 hosts')).toBeInTheDocument()
-    expect(screen.getByText('Pitches in queue').nextElementSibling).toHaveTextContent('84')
-    expect(screen.getByText('Podcasts contacted').nextElementSibling).toHaveTextContent('15')
+    expect(screen.getByText('Pitches scheduled').nextElementSibling).toHaveTextContent('84')
+    expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('15')
     expect(screen.getByText(/84 more pitches are scheduled/)).toBeInTheDocument()
     for (const link of screen.getAllByRole('link', { name: /See outreach/ })) expect(link).toHaveAttribute('href', '/portal/outreach')
     expect(screen.getByText(/99 shows are in outreach right now/)).toBeInTheDocument()
   })
 
-  // The tile and the outreach page read one count: never fewer contacted than
-  // the per-show record proves.
-  it('never reports fewer podcasts contacted than the shows emailed', async () => {
+  // The tile and the outreach page read one count: every show from "pitch
+  // sent" on, the two placements included.
+  it('counts hosts contacted from the same stages as the outreach page', async () => {
     mockedGetExperience.mockResolvedValue({
       ...overview(),
       outreach_pipeline: { preparing: 0, queued: 0, contacted: 30, replied: 0, completed: 0 },
     })
     renderPage()
 
-    expect((await screen.findByText('Podcasts contacted')).nextElementSibling).toHaveTextContent('30')
+    expect((await screen.findByText('Hosts contacted')).nextElementSibling).toHaveTextContent('32')
   })
 
   it('shows one preparing card instead of zero tiles before the shortlist exists', async () => {
@@ -582,7 +596,7 @@ describe('PortalDashboardMvp', () => {
 
     expect(await screen.findByText('Your shortlist is being prepared')).toBeInTheDocument()
     expect(screen.getByText(/the Resources tab has prep material/)).toBeInTheDocument()
-    expect(screen.queryByText('Podcasts contacted')).not.toBeInTheDocument()
+    expect(screen.queryByText('Hosts contacted')).not.toBeInTheDocument()
     expect(screen.queryByText('Your shows')).not.toBeInTheDocument()
   })
 })

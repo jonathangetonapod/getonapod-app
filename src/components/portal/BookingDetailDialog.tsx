@@ -16,7 +16,8 @@ import {
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { googleCalendarUrl, icsDownloadHref, icsFileName } from '@/lib/calendarLinks'
 import { safeExternalUrl } from '@/lib/externalUrl'
-import { PLACEMENT_STATUS_LABELS } from '@/lib/placementStatus'
+import { PLACEMENT_STATUS_LABELS, PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
+import { bookingStage } from '@/lib/portalJourney'
 import { removePortalCalendarEvent, type PortalExperienceBooking } from '@/services/clientPortal'
 
 const displayDate = (value: string | null | undefined) => {
@@ -42,6 +43,13 @@ const timelineSteps = (booking: PortalExperienceBooking): TimelineStep[] => {
       label: PLACEMENT_STATUS_LABELS.conversation_started,
       date: null,
       done: reached(['conversation_started', 'in_progress', 'booked', 'recorded', 'published']),
+    },
+    // A date agreed in conversation is progress worth showing before the
+    // final confirmation, as it is everywhere else in the portal.
+    {
+      label: PORTAL_SHOW_STAGE_LABELS.planned,
+      date: null,
+      done: reached(['booked', 'recorded', 'published']) || bookingStage(booking) === 'planned',
     },
     { label: PLACEMENT_STATUS_LABELS.booked, date: booking.scheduled_date, done: reached(['booked', 'recorded', 'published']) },
     { label: 'Recording', date: booking.recording_date, done: reached(['recorded', 'published']) },
@@ -151,6 +159,8 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
                         {displayDate(step.date)
                           ?? (step.label === FIRST_STEP
                             ? (step.done ? 'Your team is talking with this show' : 'Not started yet')
+                            : step.label === PORTAL_SHOW_STAGE_LABELS.planned
+                            ? (step.done ? 'A recording date is agreed' : 'Date coming soon')
                             : step.done ? 'Date not noted' : 'Date coming soon')}
                       </p>
                     </div>
