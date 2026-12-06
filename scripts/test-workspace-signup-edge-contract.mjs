@@ -12,6 +12,7 @@ const stripSqlComments = (source) => source.replace(/(^|\s)--[^\n]*/gu, '$1')
 const fn = stripComments(readFileSync('supabase/functions/workspace-self-signup/index.ts', 'utf8'))
 const rateLimitSql = stripSqlComments(readFileSync('supabase/migrations/20261206000100_self_serve_workspace_signup.sql', 'utf8'))
 const sql = stripSqlComments(readFileSync('supabase/migrations/20261206000200_self_serve_signup_email_confirmation.sql', 'utf8'))
+const resendSql = stripSqlComments(readFileSync('supabase/migrations/20261206000300_self_serve_signup_resend_hardening.sql', 'utf8'))
 const config = readFileSync('supabase/config.toml', 'utf8')
 const service = stripComments(readFileSync('src/services/workspaceSignup.ts', 'utf8'))
 const page = stripComments(readFileSync('src/pages/account/SignUp.tsx', 'utf8'))
@@ -35,6 +36,11 @@ assert.doesNotMatch(fn, /email_confirm/u)
 assert.doesNotMatch(fn, /auth\.admin\.createUser\(/u)
 assert.match(fn, /auth\.admin\.inviteUserByEmail\(email,/u)
 assert.match(fn, /signup_flow: 'self_signup'/u)
+// Nothing the unauthenticated caller typed goes into the email.
+const inviteData = fn.slice(fn.indexOf('auth.admin.inviteUserByEmail('), fn.indexOf("signup_flow: 'self_signup'"))
+assert.doesNotMatch(inviteData, /full_name|workspace_name|fullName|workspaceName/u)
+// A throttled resend sends nothing and answers like a send.
+assert.ok(fn.indexOf("signup.outcome === 'throttled'") > 0 && fn.indexOf("signup.outcome === 'throttled'") < fn.indexOf('auth.admin.inviteUserByEmail('))
 assert.match(fn, /redirectTo = inviteRedirectUrl\(\)/u)
 
 // Rate limit, then the database row, then the email, in that order; a sign-up
@@ -61,6 +67,12 @@ assert.match(sql, /workspace_invite_delivery_claims/u)
 assert.match(sql, /is_platform_admin_email\(normalized_email\)/u)
 assert.match(sql, /pg_advisory_xact_lock\(hashtextextended\('workspace_self_signup:'/u)
 assert.match(sql, /'outcome', 'resent'/u)
+// The current definition: a resend edits no names and is rate limited.
+const resendPath = resendSql.slice(resendSql.indexOf('IF FOUND THEN'), resendSql.indexOf("'outcome', 'resent'"))
+assert.doesNotMatch(resendPath, /full_name =|SET name =/u)
+assert.match(resendPath, /last_sent_at > now\(\) - interval '5 minutes'/u)
+assert.match(resendSql, /REVOKE ALL ON FUNCTION public\.begin_self_serve_workspace_signup_v1\(TEXT, TEXT, TEXT, TEXT\) FROM PUBLIC, anon, authenticated/u)
+assert.match(resendSql, /GRANT EXECUTE ON FUNCTION public\.begin_self_serve_workspace_signup_v1\(TEXT, TEXT, TEXT, TEXT\) TO service_role/u)
 
 // Payment is the gate: no trial, billing suspended until Stripe says active.
 assert.match(sql, /'standard',\s*'suspended',/u)

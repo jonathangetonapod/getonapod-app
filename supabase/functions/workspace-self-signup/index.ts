@@ -108,18 +108,28 @@ serve(async (req) => {
     }
     const created = signup.outcome === 'created'
 
+    // A link went to this address in the last few minutes. Sending another
+    // would only replace it, so nothing is sent, and the answer is the same
+    // as a send so the caller learns nothing about the address.
+    if (signup.outcome === 'throttled') {
+      return jsonResponse(req, METHODS, 202, { success: true, email_sent: true })
+    }
+
     // Auth creates the user unconfirmed (or reuses the unconfirmed one from an
     // earlier sign-up) and emails the link. It refuses an already confirmed
     // account, which therefore never receives a link from here.
     const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
       redirectTo,
+      // No names. This email goes to an address nobody has proven yet, so
+      // nothing typed by the unauthenticated caller may appear in it; and Auth
+      // keeps the first sign-up's metadata on later sends, so whoever reached
+      // an address first would otherwise write every email it receives. The
+      // acceptance page reads the names from the database instead.
       data: {
-        full_name: fullName,
         workspace_id: signup.workspace_id,
         workspace_membership_id: signup.membership_id,
-        workspace_name: typeof signup.workspace_name === 'string' ? signup.workspace_name : workspaceName,
-        // Lets the auth email workflow word this as a sign-up rather than an
-        // invitation, and the acceptance page continue to checkout.
+        // Lets the auth email workflow use its generic sign-up wording rather
+        // than an invitation, and the acceptance page continue to checkout.
         signup_flow: 'self_signup',
       },
     })
