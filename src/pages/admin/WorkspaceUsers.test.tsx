@@ -411,6 +411,14 @@ describe('Agencies page', () => {
     expect(screen.queryByText(/delivery-incident@example.com/)).not.toBeInTheDocument()
   })
 
+  it('opens each workspace\'s platform page from its name', async () => {
+    mockedList.mockResolvedValue([manualUser])
+    renderPage()
+
+    expect(await screen.findByRole('link', { name: 'Acme Workspace' }))
+      .toHaveAttribute('href', '/app/platform/workspaces/22222222-2222-4222-8222-222222222222')
+  })
+
   // Closing a workspace marks it deleted but leaves the owner's membership
   // active; the row belongs on the Closed tab, not here as "Active".
   it('leaves closed workspaces out of the Workspaces tab', async () => {

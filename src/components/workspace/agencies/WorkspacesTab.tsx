@@ -14,7 +14,7 @@ import { SetupChecklist } from '@/components/workspace/SetupChecklist'
 import { formatDate } from '@/lib/dates'
 import { plural } from '@/lib/plural'
 import { cn } from '@/lib/utils'
-import { selectedWorkspaceBaseHref, workspaceModuleHref } from '@/lib/workspaceRoutes'
+import { platformWorkspaceHref, selectedWorkspaceBaseHref, workspaceModuleHref } from '@/lib/workspaceRoutes'
 import { deleteWorkspace } from '@/services/workspaceDeletion'
 import type { WorkspaceDomain } from '@/services/workspaceDomains'
 import { resetWorkspaceStaffTemporaryPassword } from '@/services/workspaceStaff'
@@ -369,7 +369,15 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
                 return (
                   <TableRow key={user.id} ref={highlighted ? highlightRef : undefined} data-highlighted={highlighted || undefined} className={cn(highlighted && 'bg-primary/5')}>
                     <TableCell>
-                      <p className="font-semibold">{workspaceLabel(user)}</p>
+                      {user.workspace?.id ? (
+                        <Link
+                          to={platformWorkspaceHref(user.workspace.id)}
+                          state={{ from: 'agencies' }}
+                          className="font-semibold hover:underline hover:underline-offset-4"
+                        >
+                          {workspaceLabel(user)}
+                        </Link>
+                      ) : <p className="font-semibold">{workspaceLabel(user)}</p>}
                       <p className="text-xs text-muted-foreground">{user.full_name ? `${user.full_name} · ${user.email}` : user.email}</p>
                     </TableCell>
                     <TableCell>

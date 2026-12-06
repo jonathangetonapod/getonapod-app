@@ -322,7 +322,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceSubscriptionOverview).mockResolvedValue({ billing_status: 'past_due' } as never)
     renderChecklist(true, { review: true, baseHref: `/app/workspaces/${workspaceId}` })
     expect(await screen.findByText('Next: Activate your workspace subscription')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open this step' })).toHaveAttribute('href', `/app/platform/billing/workspaces/${workspaceId}`)
+    expect(screen.getByRole('link', { name: 'Open this step' })).toHaveAttribute('href', `/app/platform/workspaces/${workspaceId}?tab=billing`)
     fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
     expect(screen.getByText('Invite your team')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Dismiss/ })).not.toBeInTheDocument()

@@ -52,6 +52,7 @@ const WorkspaceOnboarding = lazyRoute(() => import("./pages/app/WorkspaceOnboard
 const MyWorkspaceSettings = lazyRoute(() => import("./pages/app/MyWorkspaceSettings"));
 const PlatformBilling = lazyRoute(() => import("./pages/app/PlatformBilling"));
 const PlatformBillingWorkspace = lazyRoute(() => import("./pages/app/PlatformBillingWorkspace"));
+const PlatformWorkspace = lazyRoute(() => import("./pages/app/PlatformWorkspace"));
 const ManageWorkspaces = lazyRoute(() => import("./pages/app/ManageWorkspaces"));
 const WorkspaceBilling = lazyRoute(() => import("./pages/app/WorkspaceBilling"));
 const WorkspaceCampaignDetail = lazyRoute(() => import("./pages/app/WorkspaceCampaignDetail"));
@@ -184,6 +185,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <PlatformBilling />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/platform/workspaces/:workspaceId"
+              element={
+                <ProtectedRoute>
+                  <PlatformWorkspace />
                 </ProtectedRoute>
               }
             />

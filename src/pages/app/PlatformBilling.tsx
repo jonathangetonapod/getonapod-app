@@ -9,7 +9,7 @@ import { BillingPortfolio } from '@/components/workspace/BillingPortfolio'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { PlatformPlanPricing } from '@/components/workspace/PlatformPlanPricing'
 import { platformBillingWorkspaceHref } from '@/lib/workspaceRoutes'
-import type { PlatformBillingListState } from '@/pages/app/PlatformBillingWorkspace'
+import type { PlatformWorkspaceListState } from '@/pages/app/PlatformWorkspace'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
@@ -39,7 +39,7 @@ const PlatformBilling = () => {
   }
 
   const openWorkspace = (workspaceId: string) => {
-    const state: PlatformBillingListState = { listSearch: location.search }
+    const state: PlatformWorkspaceListState = { from: 'billing', listSearch: location.search }
     navigate(platformBillingWorkspaceHref(workspaceId), { state })
   }
 

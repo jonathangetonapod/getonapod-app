@@ -68,7 +68,7 @@ import {
   writeWorkingClient,
 } from '@/lib/workingClient'
 import { memberAvatarUrl, workspaceLogoUrl } from '@/lib/workspaceLogo'
-import { platformBillingWorkspaceHref } from '@/lib/workspaceRoutes'
+import { platformWorkspaceHref } from '@/lib/workspaceRoutes'
 import { listPodcastResearchWorkspaces } from '@/services/adminWorkspaces'
 
 interface WorkspaceNavItem {
@@ -1161,6 +1161,9 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
                 {' '}<strong className="font-bold">Changes are live</strong> for their team.
               </span>
             </span>
+            <Link to={platformWorkspaceHref(platformWorkspace.workspaceId)} className="font-semibold underline underline-offset-4 hover:text-black">
+              Workspace details
+            </Link>
             <Link to="/app/manage-workspaces" className="font-semibold underline underline-offset-4 hover:text-black">
               Back to Manage workspaces
             </Link>

@@ -5,6 +5,8 @@ import {
   selectedWorkspaceBaseHref,
   workspaceModuleFromPath,
   workspaceModuleHref,
+  platformBillingWorkspaceHref,
+  platformWorkspaceHref,
 } from '@/lib/workspaceRoutes'
 
 describe('workspace routes', () => {
@@ -84,5 +86,15 @@ describe('workspace routes', () => {
     expect(clientShortlistHref('/app', clientId)).toBe(`/app/clients/${clientId}?tab=shortlist`)
     // Deep inside a client, the sidebar still highlights Clients.
     expect(workspaceModuleFromPath(`/app/clients/${clientId}/podcasts/${podcastId}/pitch`)).toBe('clients')
+  })
+})
+
+describe('platformWorkspaceHref', () => {
+  const id = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'
+  it('addresses one workspace from the platform side, with the tab in the query', () => {
+    expect(platformWorkspaceHref(id)).toBe('/app/platform/workspaces/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+    expect(platformWorkspaceHref(id, 'team')).toBe('/app/platform/workspaces/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?tab=team')
+    // Every billing link lands on that page's billing tab.
+    expect(platformBillingWorkspaceHref(id)).toBe('/app/platform/workspaces/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa?tab=billing')
   })
 })

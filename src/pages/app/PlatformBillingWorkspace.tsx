@@ -1,92 +1,15 @@
-import { LegacyCreditReview } from '@/components/workspace/LegacyCreditReview'
-import { useMemo } from 'react'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Loader2 } from 'lucide-react'
+import { Navigate, useLocation, useParams } from 'react-router-dom'
 
-import { Button } from '@/components/ui/button'
-import { useAuth } from '@/contexts/AuthContext'
-import { PlatformWorkspaceBillingHeader } from '@/components/workspace/PlatformWorkspaceBillingHeader'
-import { WorkspaceCreditLedger } from '@/components/workspace/WorkspaceCreditLedger'
-import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
-import { WorkspaceSubscriptionStatus } from '@/components/workspace/WorkspaceSubscriptionStatus'
-import { listWorkspaceStaff } from '@/services/workspaceStaff'
-
-/** What the list hands over so its back link returns to the same search and filter. */
-export interface PlatformBillingListState {
-  listSearch?: string
-}
+import { platformBillingWorkspaceHref } from '@/lib/workspaceRoutes'
 
 /**
- * One workspace's money, from the platform side: its credits, its monthly
- * allowance, corrections, and its subscription.
- *
- * These sat under the workspace list, picked from a dropdown that repeated
- * the table above it. A page of their own gives each workspace an address an
- * admin can bookmark or be linked to, and the list keeps its place.
+ * The old address of one workspace's billing page. Billing is now a tab of the
+ * workspace's platform page; links and bookmarks to this one land there.
  */
 const PlatformBillingWorkspace = () => {
-  const { isPlatformAdmin } = useAuth()
   const { workspaceId = '' } = useParams()
   const location = useLocation()
-  const listSearch = (location.state as PlatformBillingListState | null)?.listSearch ?? ''
-  const backHref = `/app/platform/billing${listSearch.startsWith('?') ? listSearch : ''}`
-
-  // The owner's name and email come from the roster, rather than a second
-  // source that could disagree with it. A workspace without one is still
-  // creditable, so this only decides what is displayed.
-  const staffQuery = useQuery({
-    queryKey: ['platform-billing-workspace', workspaceId, 'staff'],
-    queryFn: () => listWorkspaceStaff(workspaceId),
-    enabled: isPlatformAdmin && Boolean(workspaceId),
-    retry: false,
-  })
-  const owner = useMemo(
-    () => staffQuery.data?.members.find((member) => member.role === 'owner' && member.status !== 'revoked'),
-    [staffQuery.data],
-  )
-
-  if (!isPlatformAdmin) return <Navigate to="/app/clients" replace />
-
-  const workspaceName = staffQuery.data?.workspace.name || 'Workspace'
-  const ownerName = owner ? owner.full_name || owner.email : null
-
-  return (
-    <WorkspaceLayout>
-      <div className="billing-admin mx-auto w-full max-w-5xl space-y-6 pb-12">
-        <Button asChild variant="ghost" size="sm" className="-ml-3 w-fit">
-          <Link to={backHref}><ArrowLeft className="mr-2 h-4 w-4" />All workspaces</Link>
-        </Button>
-
-        {staffQuery.isLoading ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />Loading workspace…
-          </p>
-        ) : staffQuery.isError || !staffQuery.data ? (
-          <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground" role="alert">
-            This workspace could not be loaded. It may have been archived, or the link is wrong.
-          </div>
-        ) : (
-          // Keyed, so moving straight to another workspace starts every form
-          // empty instead of carrying a half-typed grant across.
-          <div key={workspaceId} className="space-y-6">
-            <header className="border-b border-border/70 pb-6">
-              <PlatformWorkspaceBillingHeader
-                workspaceId={workspaceId}
-                workspaceName={workspaceName}
-                ownerName={ownerName}
-                ownerEmail={owner?.email ?? null}
-              />
-            </header>
-            <p className="text-sm text-muted-foreground">Flat subscription with customer-owned Claude, OpenAI or OpenRouter and sending-platform (Instantly, Email Bison or ReachInbox) accounts. Other services are platform-managed. The ledger below is historical and retained for reconciliation.</p>
-            <LegacyCreditReview key={workspaceId} workspaceId={workspaceId} admin />
-            <WorkspaceCreditLedger workspaceId={workspaceId} />
-            <WorkspaceSubscriptionStatus workspaceId={workspaceId} workspaceName={workspaceName} ownerEmail={owner?.email ?? null} />
-          </div>
-        )}
-      </div>
-    </WorkspaceLayout>
-  )
+  return <Navigate to={platformBillingWorkspaceHref(workspaceId)} replace state={location.state} />
 }
 
 export default PlatformBillingWorkspace

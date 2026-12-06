@@ -38,7 +38,7 @@ function renderPage(initialEntry = '/app/platform/billing') {
       <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/app/platform/billing" element={<PlatformBilling />} />
-          <Route path="/app/platform/billing/workspaces/:workspaceId" element={<Location />} />
+          <Route path="/app/platform/workspaces/:workspaceId" element={<Location />} />
           <Route path="/app/clients" element={<Location />} />
         </Routes>
       </MemoryRouter>
@@ -93,7 +93,7 @@ describe('PlatformBilling', () => {
 
     fireEvent.click(await screen.findByText('Northwind Agency'))
     expect(screen.getByTestId('location')).toHaveTextContent(
-      `/app/platform/billing/workspaces/${northwindId}|{"listSearch":"?filter=trialing&q=north"}`,
+      `/app/platform/workspaces/${northwindId}?tab=billing|{"from":"billing","listSearch":"?filter=trialing&q=north"}`,
     )
   })
 
@@ -103,7 +103,7 @@ describe('PlatformBilling', () => {
     asAdmin()
     renderPage(`/app/platform/billing?workspace=${northwindId.toUpperCase()}`)
 
-    expect(screen.getByTestId('location')).toHaveTextContent(`/app/platform/billing/workspaces/${northwindId}`)
+    expect(screen.getByTestId('location')).toHaveTextContent(`/app/platform/workspaces/${northwindId}?tab=billing`)
   })
 
   it('ignores a workspace parameter that is not an id', async () => {

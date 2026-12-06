@@ -65,7 +65,19 @@ export function workspaceModuleFromPath(pathname: string): WorkspaceModule {
     : 'clients'
 }
 
-/** One workspace's page under platform billing administration. */
+export type PlatformWorkspaceTab = 'overview' | 'team' | 'billing'
+
+/**
+ * One workspace from the platform side: who owns it, its team, its money.
+ * Overview is the bare address; the other tabs ride in the query string so a
+ * link or a refresh lands on the same tab.
+ */
+export function platformWorkspaceHref(workspaceId: string, tab: PlatformWorkspaceTab = 'overview'): string {
+  const base = `/app/platform/workspaces/${encodeURIComponent(workspaceId.toLowerCase())}`
+  return tab === 'overview' ? base : `${base}?tab=${tab}`
+}
+
+/** That workspace's billing tab, which is where every billing link lands. */
 export function platformBillingWorkspaceHref(workspaceId: string): string {
-  return `/app/platform/billing/workspaces/${encodeURIComponent(workspaceId.toLowerCase())}`
+  return platformWorkspaceHref(workspaceId, 'billing')
 }
