@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 interface JourneyStatusCardProps {
   status: PortalJourneyStatus
   steps: PortalJourneyStep[]
+  /** How long the next step usually takes, from config. Hidden when unset. */
+  timing?: string | null
 }
 
 /**
@@ -18,7 +20,7 @@ interface JourneyStatusCardProps {
  * weeks, which reads as nothing happening at the point the most work is being
  * done. This says what is happening, and points at the page with the detail.
  */
-export const JourneyStatusCard = ({ status, steps }: JourneyStatusCardProps) => {
+export const JourneyStatusCard = ({ status, steps, timing }: JourneyStatusCardProps) => {
   // The furthest step reached is where the client is now.
   const currentIndex = steps.reduce((latest, step, index) => (step.reached ? index : latest), -1)
   return (
@@ -67,6 +69,9 @@ export const JourneyStatusCard = ({ status, steps }: JourneyStatusCardProps) => 
           )
         })}
       </ol>
+      {timing && (
+        <p className="border-t border-primary/10 bg-card/60 px-6 py-3 text-sm text-muted-foreground">{timing}</p>
+      )}
     </section>
   )
 }

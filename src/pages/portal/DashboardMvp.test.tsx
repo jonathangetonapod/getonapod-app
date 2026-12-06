@@ -178,7 +178,7 @@ describe('PortalDashboardMvp', () => {
     // The shared hook retries once with backoff before erroring.
     expect(await screen.findByText(/could not load your shows/i, {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.queryByText('Shows in progress')).not.toBeInTheDocument()
-    expect(screen.queryByText('Combined audience')).not.toBeInTheDocument()
+    expect(screen.queryByText(/combined audience/i)).not.toBeInTheDocument()
   })
 
   // Entered ahead of its air date, an episode is awaiting release — not "Live"
@@ -222,7 +222,7 @@ describe('PortalDashboardMvp', () => {
   it('says the page could not refresh instead of contradicting itself over stale data', async () => {
     vi.mocked(setPortalNotifications).mockResolvedValue(true as never)
     renderPage()
-    expect(await screen.findByText('Combined audience')).toBeInTheDocument()
+    expect(await screen.findByText('12.4K combined audience')).toBeInTheDocument()
 
     // The next read fails — a revoked session mid-view — and the notifications
     // toggle invalidates the overview, which is a real path to a background
@@ -230,22 +230,22 @@ describe('PortalDashboardMvp', () => {
     mockedGetExperience.mockRejectedValue(new Error('revoked'))
     fireEvent.click(screen.getByRole('switch', { name: 'Email updates' }))
 
-    expect(await screen.findByText(/could not refresh — you are looking at earlier data/i, {}, { timeout: 5000 }))
+    expect(await screen.findByText(/could not refresh, so you are looking at earlier data/i, {}, { timeout: 5000 }))
       .toBeInTheDocument()
     // The stale data stays on screen, owned by the banner — not by a
     // session-expired card contradicting it below.
-    expect(screen.getByText('Combined audience')).toBeInTheDocument()
+    expect(screen.getByText('12.4K combined audience')).toBeInTheDocument()
     expect(screen.queryByText(/could not load your shows/i)).not.toBeInTheDocument()
   })
 
   it('renders the review call-to-action with live counts and the journey stats', async () => {
     renderPage()
 
-    expect(await screen.findByText('4 podcasts are waiting for your review')).toBeInTheDocument()
+    // Shortlist review is a next step now, not a card of its own.
+    expect(await screen.findByText('Review 4 new shows')).toBeInTheDocument()
     // The review page reads ?from=portal and offers a way back.
     expect(screen.getByRole('link', { name: /review shortlist/i }))
       .toHaveAttribute('href', '/client/taylor-ab12cd34ef?from=portal')
-    expect(screen.getByText(/Mark the shows you are interested in/)).toHaveTextContent('You have picked 2 so far.')
     // Counted from the shows themselves, the same count the outreach page
     // reads; the platform's own totals (18, 5) no longer override it.
     expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('2')
@@ -279,8 +279,9 @@ describe('PortalDashboardMvp', () => {
   it('sums the combined audience of secured shows into the stats row', async () => {
     renderPage()
 
-    expect(await screen.findByText('Combined audience')).toBeInTheDocument()
-    expect(screen.getByText('Combined audience').nextElementSibling).toHaveTextContent('12.4K')
+    // It rides on the secured tile rather than taking a tile of its own.
+    expect(await screen.findByText('12.4K combined audience')).toBeInTheDocument()
+    expect(screen.getByText('12.4K combined audience').closest('.rounded-xl')).toHaveTextContent('Shows secured')
   })
 
   it('celebrates an episode that went live this week, with a link to send on', async () => {
@@ -372,7 +373,7 @@ describe('PortalDashboardMvp', () => {
     renderPage()
 
     expect(await screen.findByText('Hosts contacted')).toBeInTheDocument()
-    expect(screen.queryByText('Combined audience')).not.toBeInTheDocument()
+    expect(screen.queryByText(/combined audience/i)).not.toBeInTheDocument()
   })
 
   // Some hosts announce before the episode link exists: the card still
@@ -567,7 +568,9 @@ describe('PortalDashboardMvp', () => {
     renderPage()
 
     expect(await screen.findByText('Your pitch has reached 15 hosts')).toBeInTheDocument()
-    expect(screen.getByText('Pitches scheduled').nextElementSibling).toHaveTextContent('84')
+    // Scheduled pitches live on the outreach page; the dashboard counts
+    // outcomes only.
+    expect(screen.queryByText('Pitches scheduled')).not.toBeInTheDocument()
     expect(screen.getByText('Hosts contacted').nextElementSibling).toHaveTextContent('15')
     expect(screen.getByText(/84 more pitches are scheduled/)).toBeInTheDocument()
     for (const link of screen.getAllByRole('link', { name: /See outreach/ })) expect(link).toHaveAttribute('href', '/portal/outreach')
