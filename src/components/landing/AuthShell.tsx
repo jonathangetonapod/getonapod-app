@@ -16,7 +16,42 @@ interface AuthShellProps {
   footer: ReactNode
   /** Signed-in-but-stuck states render in a narrower column. */
   tone?: 'form' | 'notice'
+  /** Shown above the heading, e.g. a step indicator. */
+  lead?: ReactNode
+  /**
+   * Replaces the panel's default screenshot. A custom panel also stays on a
+   * narrow screen, under the form, because it carries content (what you are
+   * buying), not just decoration.
+   */
+  panel?: ReactNode
 }
+
+/**
+ * The workspace you are signing in to. A notice screen has just told someone
+ * they cannot get in, and selling them the workspace underneath it reads as
+ * tone deafness, so it says less.
+ */
+const DefaultPanel = ({ tone }: { tone: 'form' | 'notice' }) => (
+  <>
+    <p className="gp-eyebrow gp-eyebrow-onband">
+      {tone === 'notice' ? 'Get On A Pod' : 'Your workspace'}
+    </p>
+    <h2>
+      {tone === 'notice'
+        ? 'Podcast placement, from the first pitch to the booked show.'
+        : 'Everything you sent, everyone who replied, every show booked.'}
+    </h2>
+    <div className="gp-frame gp-frame-dark">
+      <Chrome url="podcasts.yourbrand.com" />
+      <Shot
+        src="/shots/hero.png"
+        alt="The workspace client list: five agency clients, each with their contact, outreach setup progress, and status."
+        placeholder="shots/hero.png — main workspace"
+        ratio="16 / 10"
+      />
+    </div>
+  </>
+)
 
 /**
  * The frame every auth page sits in.
@@ -39,8 +74,10 @@ export const AuthShell = ({
   children,
   footer,
   tone = 'form',
+  lead,
+  panel,
 }: AuthShellProps) => (
-  <div className="gp-page gp-auth-split">
+  <div className={panel ? 'gp-page gp-auth-split gp-auth-split-panel' : 'gp-page gp-auth-split'}>
     <PageSEO
       title={title}
       description={description}
@@ -57,6 +94,7 @@ export const AuthShell = ({
       </Link>
 
       <main className={tone === 'notice' ? 'gp-auth-main gp-auth-narrow' : 'gp-auth-main'}>
+        {lead}
         <h1>{heading}</h1>
         {standfirst && <p className="gp-auth-standfirst">{standfirst}</p>}
         {children}
@@ -78,25 +116,7 @@ export const AuthShell = ({
     <aside className="gp-auth-aside">
       <div className="gp-auth-glow" aria-hidden="true" />
       <div className="gp-auth-aside-in">
-        {/* A notice screen has just told someone they cannot get in. Selling
-            them the workspace underneath it reads as tone deafness. */}
-        <p className="gp-eyebrow gp-eyebrow-onband">
-          {tone === 'notice' ? 'Get On A Pod' : 'Your workspace'}
-        </p>
-        <h2>
-          {tone === 'notice'
-            ? 'Podcast placement, from the first pitch to the booked show.'
-            : 'Everything you sent, everyone who replied, every show booked.'}
-        </h2>
-        <div className="gp-frame gp-frame-dark">
-          <Chrome url="podcasts.yourbrand.com" />
-          <Shot
-            src="/shots/hero.png"
-            alt="The workspace client list: five agency clients, each with their contact, outreach setup progress, and status."
-            placeholder="shots/hero.png — main workspace"
-            ratio="16 / 10"
-          />
-        </div>
+        {panel ?? <DefaultPanel tone={tone} />}
       </div>
     </aside>
   </div>

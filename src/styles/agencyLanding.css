@@ -385,10 +385,10 @@
 .gp-auth-main { margin: auto 0; align-self: center; width: 100%; max-width: 24.5rem; padding-block: 3rem; }
 .gp-auth-narrow { max-width: 22rem; }
 .gp-auth-main h1 { font-size: clamp(1.9rem, 3vw, 2.4rem); line-height: 1.08; letter-spacing: -0.035em; }
-.gp-auth-standfirst { margin-top: 1rem; color: var(--muted); font-size: 0.98rem; max-width: 52ch; }
+.gp-page .gp-auth-standfirst { margin-top: 0.7rem; color: var(--muted); font-size: 0.98rem; max-width: 52ch; }
 /* A line that sends someone to a different door, above the form they are
    about to fill in by mistake. */
-.gp-auth-aside-note { margin-top: 1.4rem; font-size: 0.9rem; color: var(--muted); }
+.gp-page .gp-auth-aside-note { margin-top: 1.4rem; font-size: 0.9rem; color: var(--muted); }
 .gp-auth-aside-note a { color: var(--accent-ink); font-weight: 500; text-decoration: none; }
 .gp-auth-aside-note a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .gp-auth-main .gp-form { margin-top: 2rem; gap: 1rem; }
@@ -426,11 +426,11 @@
 }
 .gp-auth-status a { color: inherit; font-weight: 500; }
 /* The same box in the page's own greys: a signpost, not a warning. */
-.gp-auth-status-quiet { margin-top: 1.4rem; background: var(--tint); border-color: var(--line-strong); color: var(--muted); }
+.gp-page .gp-auth-status-quiet { margin-top: 1.4rem; background: var(--tint); border-color: var(--line-strong); color: var(--muted); }
 .gp-auth-status-quiet a { color: var(--accent-ink); text-decoration: none; }
 .gp-auth-status-quiet a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.gp-auth-reason { margin-top: 1.2rem; color: var(--ink); }
-.gp-auth-note { margin-top: 0.9rem; color: var(--muted); font-size: 0.86rem; }
+.gp-page .gp-auth-reason { margin-top: 1.2rem; color: var(--ink); }
+.gp-page .gp-auth-note { margin-top: 0.9rem; color: var(--muted); font-size: 0.86rem; }
 .gp-auth-actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 1.4rem; }
 .gp-auth-alt { margin-top: 1.8rem; }
 .gp-auth-rule {
@@ -439,13 +439,13 @@
   text-transform: uppercase; color: var(--faint);
 }
 .gp-auth-rule::before, .gp-auth-rule::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.gp-auth-foot {
+.gp-page .gp-auth-foot {
   margin-top: 1.8rem; padding-top: 1.4rem; border-top: 1px solid var(--line);
   font-size: 0.88rem; color: var(--muted);
 }
 .gp-auth-foot a { color: var(--accent-ink); font-weight: 500; text-decoration: none; }
 .gp-auth-foot a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.gp-auth-help { margin-top: 0.6rem; font-size: 0.82rem; color: var(--faint); }
+.gp-page .gp-auth-help { margin-top: 0.6rem; font-size: 0.82rem; color: var(--faint); }
 .gp-auth-help a { color: var(--accent-ink); text-decoration: none; }
 .gp-auth-help a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -484,12 +484,83 @@
 .gp-auth-solo .gp-auth-main { margin-inline: auto; }
 .gp-auth-logo { height: 32px; width: auto; max-width: 160px; object-fit: contain; border-radius: 8px; }
 
+/* ---------- sign-up ---------- */
+/* Where you are in sign up → confirm → pay. Words under each bar, so the
+   current step is never told by colour alone. */
+.gp-steps {
+  list-style: none; margin: 0 0 1.6rem; padding: 0;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem;
+}
+.gp-step { display: grid; gap: 0.45rem; font-size: 0.75rem; color: var(--muted); }
+.gp-step-bar { height: 3px; border-radius: 3px; background: var(--line); }
+.gp-step-done .gp-step-bar, .gp-step-current .gp-step-bar { background: var(--ink); }
+.gp-step-current { color: var(--ink); font-weight: 600; }
+
+/* The sign-up form is the page's one job, so its fields read as fields: white
+   on paper, a clear label, and a focus ring rather than a colour shift. */
+.gp-signup-form.gp-form { gap: 1.1rem; margin-top: 1.8rem; }
+.gp-signup-form .gp-field > label { font-size: 0.86rem; color: var(--ink); font-weight: 500; }
+.gp-signup-form .gp-field input {
+  height: 3rem; padding: 0 0.95rem; border-radius: 10px; background: #fff;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.gp-signup-form .gp-field input:hover { border-color: #5f5953; }
+.gp-signup-form .gp-field input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(18, 18, 18, 0.12); }
+.gp-signup-form .gp-field input[aria-invalid="true"] { border-color: #AE4229; box-shadow: 0 0 0 3px rgba(174, 66, 41, 0.12); }
+.gp-signup-form .gp-field input::placeholder { color: #a39c95; }
+.gp-signup-submit { height: 3rem; margin-top: 0.3rem; font-size: 1rem; }
+.gp-signup-form .gp-signup-plan {
+  padding: 0; border: 0; background: none; text-align: center;
+  font-size: 0.86rem; color: var(--muted);
+}
+.gp-signup-terms { text-align: center; font-size: 0.8rem; margin-top: -0.4rem; }
+.gp-signup-form + .gp-auth-foot { margin-top: 1.6rem; }
+.gp-mail-open .gp-btn { flex: 1 1 9rem; }
+.gp-inline-link { font-size: inherit; padding: 0; margin: 0; text-decoration: underline; text-underline-offset: 3px; }
+.gp-page .gp-sent-again { margin-top: 0.8rem; }
+
+/* What the $99 buys, on the dark panel. */
+.gp-signup-panel { max-width: 27rem; }
+.gp-page .gp-signup-price {
+  margin-top: 0.9rem; font-family: var(--display); font-weight: 500;
+  font-size: clamp(2.8rem, 4.4vw, 3.6rem); line-height: 1; letter-spacing: -0.045em; color: var(--band-fg);
+}
+.gp-signup-price span { font-family: var(--sans); font-size: 1rem; letter-spacing: 0; color: var(--band-soft); }
+.gp-page .gp-signup-who { margin-top: 0.9rem; color: var(--band-soft); font-size: 0.95rem; }
+.gp-signup-included {
+  list-style: none; margin: 1.8rem 0 0; padding: 1.6rem 0 0; border-top: 1px solid var(--band-line);
+  display: grid; gap: 0.8rem; font-size: 0.95rem;
+}
+.gp-signup-included li { display: grid; grid-template-columns: 1.1rem 1fr; gap: 0.7rem; align-items: start; }
+.gp-plan-check { width: 1.1rem; height: 1.1rem; margin-top: 0.22rem; color: var(--band-fg); }
+.gp-page .gp-signup-how-head {
+  margin-top: 2.2rem; padding-top: 1.6rem; border-top: 1px solid var(--band-line);
+  font-family: var(--mono); font-size: 0.72rem; font-weight: 400; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--band-soft); max-width: none;
+}
+.gp-signup-how { list-style: none; counter-reset: how; margin: 1rem 0 0; padding: 0; display: grid; gap: 1rem; }
+.gp-signup-how li {
+  counter-increment: how; display: grid; grid-template-columns: 1.7rem 1fr; column-gap: 0.75rem;
+  font-size: 0.9rem;
+}
+.gp-signup-how li::before {
+  content: counter(how); grid-row: span 2;
+  width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 1px solid var(--band-line);
+  display: grid; place-items: center; font-size: 0.78rem; color: var(--band-fg);
+}
+.gp-signup-how strong { font-weight: 500; color: var(--band-fg); }
+.gp-signup-how span { color: var(--band-soft); }
+.gp-page .gp-signup-fine { margin-top: 2rem; font-size: 0.8rem; color: var(--band-soft); }
+
 /* The panel is context, not content. Below this it goes and the form gets the
-   whole screen. */
+   whole screen — unless it carries content of its own (sign-up's plan), in
+   which case it follows the form. */
 @media (max-width: 900px) {
   .gp-auth-split { grid-template-columns: 1fr; }
   .gp-auth-aside { display: none; }
   .gp-auth-main { margin-inline: auto; }
+  .gp-auth-split-panel .gp-auth-aside { display: flex; }
+  .gp-auth-split-panel .gp-auth-aside-in { width: 100%; max-width: 24.5rem; margin-inline: auto; }
 }
 
 .gp-auth-loading { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; color: var(--muted); }

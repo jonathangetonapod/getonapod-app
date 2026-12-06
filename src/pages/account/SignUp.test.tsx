@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import SignUp from './SignUp'
-import { signUpProblem } from '@/lib/signUpForm'
+import { inboxLinks, signUpProblem } from '@/lib/signUpForm'
 import { signUpWorkspace } from '@/services/workspaceSignup'
 
 const auth = {
@@ -41,13 +41,17 @@ const fill = (overrides: Partial<Record<'name' | 'workspace' | 'email', string>>
   fireEvent.change(screen.getByLabelText('Work email'), { target: { value: overrides.email ?? 'Dana@Example.com' } })
 }
 
-const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
+const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
 
 describe('SignUp', () => {
   beforeEach(() => {
     auth.user = null
     auth.accountState = 'signed_out'
     signUp.mockReset().mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   // The address has to be proven before anyone can set its password, so the
@@ -67,14 +71,46 @@ describe('SignUp', () => {
     expect(screen.getByText('dana@example.com')).toBeInTheDocument()
   })
 
-  it('sends the link again on request', async () => {
+  // The server drops a second link inside five minutes, so the page must not
+  // offer one (and then claim it was sent) before then.
+  it('offers the link again only once the server would send it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     renderPage()
     fill()
     submit()
-    fireEvent.click(await screen.findByRole('button', { name: 'Send the link again' }))
 
-    expect(await screen.findByText('Sent again.')).toBeInTheDocument()
+    expect(await screen.findByText(/You can ask for a new link from/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'send the link again' })).not.toBeInTheDocument()
+
+    await act(async () => { vi.advanceTimersByTime(5 * 60 * 1000 + 10_000) })
+    fireEvent.click(await screen.findByRole('button', { name: 'send the link again' }))
+
+    expect(await screen.findByText(/Sent again/)).toBeInTheDocument()
     expect(signUp).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the inbox the link went to', async () => {
+    renderPage()
+    fill({ email: 'dana@gmail.com' })
+    submit()
+
+    expect(await screen.findByRole('link', { name: 'Open Gmail' })).toHaveAttribute('href', expect.stringContaining('mail.google.com'))
+    expect(screen.queryByRole('link', { name: 'Open Outlook' })).not.toBeInTheDocument()
+  })
+
+  it('checks a field when the person leaves it, not before', () => {
+    renderPage()
+    const emailField = screen.getByLabelText('Work email')
+    fireEvent.blur(emailField)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    fireEvent.change(emailField, { target: { value: 'dana@' } })
+    fireEvent.blur(emailField)
+    expect(screen.getByRole('alert')).toHaveTextContent('valid email')
+    expect(emailField).toHaveAttribute('aria-invalid', 'true')
+
+    fireEvent.change(emailField, { target: { value: 'dana@example.com' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('marks and focuses the field that needs fixing, and states the price before payment', async () => {
@@ -108,7 +144,7 @@ describe('SignUp', () => {
     submit()
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not send'))
-    expect(screen.getByRole('button', { name: 'Email me a link' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Create workspace' })).toBeEnabled()
   })
 
   it('sends an already signed-in member to their workspace', () => {
@@ -117,6 +153,17 @@ describe('SignUp', () => {
     renderPage()
 
     expect(screen.getByTestId('landed')).toHaveTextContent('/app/clients')
+  })
+})
+
+describe('inboxLinks', () => {
+  it.each([
+    ['a@gmail.com', ['Open Gmail']],
+    ['a@hotmail.com', ['Open Outlook']],
+    ['a@icloud.com', []],
+    ['a@youragency.com', ['Open Gmail', 'Open Outlook']],
+  ])('%s gets %o', (email, labels) => {
+    expect(inboxLinks(email).map((link) => link.label)).toEqual(labels)
   })
 })
 
