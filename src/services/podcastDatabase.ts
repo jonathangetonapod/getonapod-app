@@ -116,9 +116,10 @@ export async function getPodcasts({
 
   // Apply filters
   if (filters.search) {
-    // Search across name, host, publisher, and description
+    // Search across name, host, publisher, description, and every address
+    // the show lists (podscan_email holds them all, comma-separated)
     const term = postgrestLiteral(`%${filters.search}%`)
-    query = query.or(`podcast_name.ilike.${term},host_name.ilike.${term},publisher_name.ilike.${term},podcast_description.ilike.${term}`)
+    query = query.or(`podcast_name.ilike.${term},host_name.ilike.${term},publisher_name.ilike.${term},podcast_description.ilike.${term},podscan_email.ilike.${term}`)
   }
 
   // Category filtering (supports both single and multi-select)

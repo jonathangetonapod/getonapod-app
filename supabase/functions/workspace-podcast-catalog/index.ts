@@ -15,6 +15,7 @@ import {
 } from '../_shared/workspaceAuth.ts'
 import {
   generatePodcastSearchEmbedding,
+  isAddressSearch,
   isSemanticSearchEnabled,
   normalizedSearchText,
   rememberedSearchEmbedding,
@@ -162,7 +163,11 @@ serve(async (req) => {
     // Browsing needs no embedding, so the remembered embeddings are only read
     // for a search. That read holds nothing belonging to a workspace (one
     // embedding per search text), so it runs alongside the workspace check.
-    const wantsEmbedding = Boolean(search && search.length >= 3 && isSemanticSearchEnabled())
+    // An address or domain is looked up among the shows' emails; shows that
+    // merely sound like it would bury the one it belongs to.
+    const wantsEmbedding = Boolean(
+      search && search.length >= 3 && !isAddressSearch(search) && isSemanticSearchEnabled(),
+    )
     const [access, rememberedEmbedding] = await Promise.all([
       requireWorkspaceFeatureAccess(context, workspaceId),
       wantsEmbedding ? rememberedSearchEmbedding(context.admin, search as string) : Promise.resolve(null),

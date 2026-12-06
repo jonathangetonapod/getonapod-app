@@ -129,7 +129,7 @@ export const PodcastCatalogSearchPanel = ({
               maxLength={120}
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder='Search shows, hosts, or topics. Try "founders" or "true crime"'
+              placeholder='Search shows, hosts, emails, or topics. Try "founders" or "true crime"'
               className="pl-9 pr-9"
             />
             {searching && input.trim() && (

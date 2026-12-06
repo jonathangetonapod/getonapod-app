@@ -15,6 +15,7 @@ const verifiedContactMigration = readFileSync('supabase/migrations/2026103000020
 const hiddenRowsMigration = readFileSync('supabase/migrations/20261030000700_podcast_hidden_rows.sql', 'utf8')
 const professionalFitMigration = readFileSync('supabase/migrations/20261030000800_podcast_best_fit_professional.sql', 'utf8')
 const jevFilterMigration = readFileSync('supabase/migrations/20261104000400_podcast_catalog_jev_filters.sql', 'utf8')
+const emailSearchMigration = readFileSync('supabase/migrations/20261206000600_podcast_catalog_email_search.sql', 'utf8')
 const excludeMigration = readFileSync('supabase/migrations/20261104000200_podcast_catalog_exclude_filters.sql', 'utf8')
 const config = readFileSync('supabase/config.toml', 'utf8')
 const service = readFileSync('src/services/workspacePodcastCatalog.ts', 'utf8')
@@ -204,7 +205,7 @@ assert.match(edge, /const searchEmbedding = embeddingAllowed\s+\? await generate
 // A search seen before reuses its embedding (no OpenAI call, cost or rate
 // slot); browsing reads neither the AI key nor the embedding store; the
 // workspace check runs alongside those reads but before any OpenAI spend.
-assert.match(edge, /const wantsEmbedding = Boolean\(search && search\.length >= 3 && isSemanticSearchEnabled\(\)\)/u)
+assert.match(edge, /const wantsEmbedding = Boolean\(\s+search && search\.length >= 3 && !isAddressSearch\(search\) && isSemanticSearchEnabled\(\),\s+\)/u)
 assert.match(edge, /const \[access, rememberedEmbedding\] = await Promise\.all\(\[\s+requireWorkspaceFeatureAccess\(context, workspaceId\),/u)
 // The workspace's stored AI key is read only after the access check, and only
 // when no remembered embedding exists.
@@ -239,5 +240,15 @@ assert.match(jevFilterMigration, /WHEN podcast\.jev_takes_guests IS NOT NULL THE
 assert.match(jevFilterMigration, /normalized_junk = 'show' OR jev_junk IS NULL OR jev_junk < 0\.8/u)
 assert.match(jevFilterMigration, /audience_filter IS NULL OR jev_audiences && audience_filter/u)
 assert.match(jevFilterMigration, /WHEN jev_b2b_fit >= 3\.5 THEN 3/u)
+
+// A search finds a show by any address it lists or its verified direct
+// contact's email or host; whole addresses go through the GIN index, and the
+// per-address scan runs only for address- or domain-shaped searches.
+assert.match(emailSearchMigration, /podcast\.email_addresses @> ARRAY\[search_email\]/u)
+assert.match(emailSearchMigration, /WHERE email_fragment IS NOT NULL[\s\S]{0,200}unnest\(podcast\.email_addresses\)/u)
+assert.match(emailSearchMigration, /contact\.verification_status = 'verified'[\s\S]{0,300}contact\.normalized_email = search_email/u)
+assert.match(emailSearchMigration, /OR words_match\s+OR email_match\s+OR COALESCE\(semantic_similarity, 0\) >= 0\.22/u)
+assert.match(emailSearchMigration, /GRANT EXECUTE ON FUNCTION public\.workspace_podcast_catalog_page_v3\([^)]*TEXT, TEXT, TEXT, TEXT\s*\) TO service_role/u)
+assert.match(emailSearchMigration, /TRUNCATE public\.podcast_catalog_page_cache;/u)
 
 console.log('workspace podcast catalog Edge contract passed')

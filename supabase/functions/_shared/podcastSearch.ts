@@ -71,6 +71,18 @@ export function normalizedSearchText(search: string): string {
   return search.toLowerCase().replace(/\s+/gu, ' ').trim()
 }
 
+/**
+ * An email address, part of one ("@acme.com", "jane@") or a bare domain
+ * ("acme.com"). The catalogue matches these against the addresses a show
+ * lists; meaning-based results for them are noise, so they skip the embedding.
+ * Mirrors search_email / email_fragment in workspace_podcast_catalog_page_v3.
+ */
+export function isAddressSearch(search: string): boolean {
+  const text = search.trim().toLowerCase()
+  if (text.length < 3) return false
+  return /^[^\s@]*@[^\s@]*$/u.test(text) || /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.[a-z]{2,}$/u.test(text)
+}
+
 async function searchEmbeddingKey(normalizedText: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',

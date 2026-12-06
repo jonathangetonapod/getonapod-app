@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1'
 
-import { normalizedSearchText, rememberedSearchEmbedding, rememberSearchEmbedding } from './podcastSearch.ts'
+import { isAddressSearch, normalizedSearchText, rememberedSearchEmbedding, rememberSearchEmbedding } from './podcastSearch.ts'
 
 const vector = Array.from({ length: 1536 }, (_, index) => index / 1536)
 
@@ -51,4 +51,13 @@ Deno.test('a broken store only means a slower search, never an error', async () 
   const admin = fakeAdmin(true)
   assertEquals(await rememberedSearchEmbedding(admin, 'sales'), null)
   await rememberSearchEmbedding(admin, 'sales', vector)
+})
+
+Deno.test('isAddressSearch spots emails, parts of them and domains, not topics', () => {
+  for (const text of ['jane@acme.com', ' JANE@Acme.com ', '@acme.com', 'jane@', 'acme.com', 'growthtalk.fm', 'mail.acme.co.uk']) {
+    assertEquals(isAddressSearch(text), true, text)
+  }
+  for (const text of ['founders', 'true crime', 'a@', 'dr. phil', 'web3', 'acme', 'a.b']) {
+    assertEquals(isAddressSearch(text), false, text)
+  }
 })
