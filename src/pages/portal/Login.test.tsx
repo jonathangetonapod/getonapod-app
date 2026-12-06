@@ -52,6 +52,14 @@ describe('PortalLogin white-label', () => {
     expect(document.querySelector('meta[name="application-name"]')?.getAttribute('content')).toBe('Client portal')
   })
 
+  it('fills in the email a sign-in link carries, and ignores anything that is not one', async () => {
+    const { unmount } = renderAt('/portal/login?email=taylor%40example.com')
+    expect(await screen.findByLabelText('Email')).toHaveValue('taylor@example.com')
+    unmount()
+    renderAt('/portal/login?email=%3Cscript%3E')
+    expect(await screen.findByLabelText('Email')).toHaveValue('')
+  })
+
   it('wears the agency resolved from ?b= and remembers it for the tab', async () => {
     mockedInvoke.mockResolvedValue({
       data: { metadata: { workspace: { name: 'Northstar Advisory', logo_url: 'https://cdn.example.com/logo.png', primary_color: '#16324F' } } },

@@ -79,7 +79,6 @@ import {
   getWorkspaceClientDetail,
   generatePassword,
   rotateWorkspaceClientDashboardSlug,
-  createWorkspaceClientPortalPreview,
   createWorkspaceClientPortalSetupLink,
   enableWorkspaceClientPortal,
   sendWorkspaceClientPortalInvite,
@@ -94,6 +93,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { clientBriefStatus } from '@/lib/clientSdrProfile'
 import { possessive } from '@/lib/clientName'
 import { getWorkspaceCampaign } from '@/services/workspaceCampaigns'
+import { openClientPortalPreview, PORTAL_POPUP_BLOCKED_MESSAGE } from '@/lib/clientPortalPreview'
 import { ClientPortalAccessCard, type ClientPortalBusyAction } from '@/components/workspace/client/ClientPortalAccessCard'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -677,26 +677,11 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
   const openPortalPreview = async () => {
     if (portalBusy) return
     setPortalBusy('open')
-    // Opened now, inside the click: a window opened after the request returns
-    // is a popup the browser blocks. It is pointed at the preview once the
-    // session exists, and closed if it never does.
-    const previewWindow = window.open('', '_blank')
     try {
-      const preview = await createWorkspaceClientPortalPreview(workspaceId, canonicalClientId)
-      // UTF-8-safe base64: btoa alone throws on any character outside Latin-1
-      // (accented, CJK, emoji), so a client named e.g. "Nguyễn" broke the
-      // whole preview. Encode the bytes, not the code units.
-      const clientPayload = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(preview.client))))
-      const hash = `#session=${encodeURIComponent(preview.session_token)}&expires=${encodeURIComponent(preview.expires_at)}&client=${encodeURIComponent(clientPayload)}`
-      const previewUrl = new URL(`/portal/preview${hash}`, window.location.origin).toString()
-      if (previewWindow && !previewWindow.closed) {
-        previewWindow.opener = null
-        previewWindow.location.href = previewUrl
-      } else if (!window.open(previewUrl, '_blank', 'noopener')) {
-        toast.error('Your browser blocked the preview window. Allow pop-ups for this site and try again.')
+      if (!(await openClientPortalPreview(workspaceId, canonicalClientId))) {
+        toast.error(PORTAL_POPUP_BLOCKED_MESSAGE)
       }
     } catch (error) {
-      previewWindow?.close()
       toast.error(error instanceof Error ? error.message : 'The portal preview could not be started.')
     } finally {
       setPortalBusy(null)
@@ -717,6 +702,44 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
       toast.error(error instanceof Error ? error.message : 'The dashboard link could not be regenerated.')
     } finally {
       setSlugRotateBusy(false)
+    }
+  }
+
+  // The sign-in link a client is sent: the agency's own domain and branding
+  // (white-label agencies must never send a platform address), with the
+  // client's email filled in so they only type the password.
+  const portalSignInUrl = () => {
+    const origin = detail?.public_base_url || import.meta.env.VITE_APP_URL || window.location.origin
+    const url = new URL('/portal/login', origin)
+    if (client.dashboard_slug) url.searchParams.set('b', client.dashboard_slug)
+    if (client.email) url.searchParams.set('email', client.email)
+    return url.toString()
+  }
+  // A ready-to-send note in the agency's name, never the platform's.
+  const portalSignInMessage = () => {
+    const firstName = (client.contact_person || client.name).trim().split(/\s+/u)[0] || 'there'
+    const agency = detail?.workspace.name?.trim() || 'our team'
+    return [
+      `Hi ${firstName},`,
+      '',
+      `Your client portal with ${agency} is ready. You can follow your podcast bookings, outreach and resources there.`,
+      '',
+      `Sign in: ${portalSignInUrl()}`,
+      `Email: ${client.email}`,
+      `Password: ${portalPassword}`,
+      '',
+      'You can change your password any time from the sign-in page.',
+    ].join('\n')
+  }
+  const copyPortalSignInMessage = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(portalSignInMessage())
+      setPortalPasswordCopied(true)
+      setPortalPasswordError(null)
+      toast.success('Sign-in message copied. Paste it to the client.')
+    } catch {
+      setPortalPasswordError('Copy failed. Select the message and copy it manually.')
     }
   }
 
@@ -1281,11 +1304,11 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
           }}
         >
           <DialogHeader>
-            <DialogTitle>{portalPasswordCommitted ? 'Save the client portal password' : client.password_set_at ? 'Change portal password' : 'Set portal password'}</DialogTitle>
+            <DialogTitle>{portalPasswordCommitted ? `Send ${client.name} their sign-in` : client.password_set_at ? 'Change portal password' : `Set up login for ${client.name}`}</DialogTitle>
             <DialogDescription>
               {portalPasswordCommitted
-                ? `This password is shown once. Share it with ${client.email} through a secure channel.`
-                : 'Choose the password this client will use with their email. Saving it enables portal access and signs out any existing portal sessions.'}
+                ? 'Their portal is ready. Copy the message below and send it to them. The password is shown only this once.'
+                : 'We generated a strong password, or type your own. Saving it turns the portal on and signs out any existing portal sessions. Next you get a message to send them.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -1323,6 +1346,21 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                   </Button>
                 </div>
               </div>
+              <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
+                <Label htmlFor="client-portal-signin-message">Message to send {client.name}</Label>
+                <Textarea
+                  id="client-portal-signin-message"
+                  readOnly
+                  rows={9}
+                  value={portalSignInMessage()}
+                  className="resize-none bg-background font-mono text-xs"
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <Button type="button" className="w-full" onClick={() => void copyPortalSignInMessage()}>
+                  <Copy className="mr-2 h-4 w-4" />Copy sign-in message
+                </Button>
+                <p className="text-xs text-muted-foreground">The link opens their portal sign-in with their email filled in. Send it however you usually reach them.</p>
+              </div>
               <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
                 Once this window closes, the existing password cannot be retrieved. You can always set a new one here.
               </p>
@@ -1334,7 +1372,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                   onCheckedChange={(checked) => setPortalPasswordSaved(checked === true)}
                 />
                 <Label htmlFor="client-portal-password-saved" className="font-normal leading-5">
-                  I saved this password in a secure place.
+                  I sent it to the client or saved it somewhere secure.
                 </Label>
               </div>
               <DialogFooter>
@@ -1411,7 +1449,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                 <Button type="button" variant="outline" disabled={portalPasswordBusy} onClick={clearPortalPasswordDialog}>Cancel</Button>
                 <Button type="submit" disabled={!portalPasswordValid || portalPasswordBusy}>
                   {portalPasswordBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  {client.password_set_at ? 'Save new password' : 'Enable password login'}
+                  {client.password_set_at ? 'Save new password' : 'Save and turn on portal'}
                 </Button>
               </DialogFooter>
             </form>

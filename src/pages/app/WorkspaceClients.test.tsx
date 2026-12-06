@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkspaceClients from '@/pages/app/WorkspaceClients'
 import { useAuth } from '@/contexts/AuthContext'
+import { openClientPortalPreview } from '@/lib/clientPortalPreview'
 import { getAdminWorkspaceView } from '@/services/adminWorkspaces'
 import {
   createWorkspaceClient,
@@ -23,6 +24,10 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 // The checklist has its own tests and its own service reads.
 vi.mock('@/components/workspace/SetupChecklist', () => ({ SetupChecklist: () => null }))
 vi.mock('@/services/adminWorkspaces', () => ({ getAdminWorkspaceView: vi.fn(), listPodcastResearchWorkspaces: vi.fn(async () => []) }))
+vi.mock('@/lib/clientPortalPreview', () => ({
+  openClientPortalPreview: vi.fn(async () => true),
+  PORTAL_POPUP_BLOCKED_MESSAGE: 'blocked',
+}))
 vi.mock('@/services/clients', () => ({
   createWorkspaceClient: vi.fn(),
   deleteWorkspaceClient: vi.fn(),
@@ -106,6 +111,9 @@ describe('WorkspaceClients tenant mode', () => {
     expect(screen.getByRole('button', { name: /add client/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Edit Tenant Client' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'More actions for Tenant Client' })).toBeEnabled()
+    // The owner opens a client's portal straight from the list.
+    fireEvent.click(screen.getByRole('button', { name: "Open Tenant Client's portal" }))
+    await waitFor(() => expect(openClientPortalPreview).toHaveBeenCalledWith(workspaceId, client.id))
     expect(screen.getByRole('link', { name: 'Open Tenant Client' })).toHaveAttribute(
       'href',
       `/app/clients/${client.id}`,
@@ -141,6 +149,7 @@ describe('WorkspaceClients tenant mode', () => {
     expect(screen.queryByRole('button', { name: /add client/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit Tenant Client' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'More actions for Tenant Client' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: "Open Tenant Client's portal" })).not.toBeInTheDocument()
   })
 
   it('uses the same workspace client list as the Podcast Finder entry point', async () => {

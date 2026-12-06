@@ -48,8 +48,16 @@ interface LoginBranding {
  * for the tab (portalBrandMemory), so the sign-in after a session ends keeps
  * the same brand. The auth itself is the portal's own session, not Supabase Auth.
  */
+// A sign-in link the agency sends (?email=) arrives with the address filled
+// in. Only a plausible address is taken; anything else leaves the field empty.
+function emailFromLink(value: string | null): string {
+  const trimmed = (value || '').trim()
+  return trimmed.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(trimmed) ? trimmed : ''
+}
+
 export default function PortalLogin() {
-  const [email, setEmail] = useState('')
+  const [linkParams] = useSearchParams()
+  const [email, setEmail] = useState(() => emailFromLink(linkParams.get('email')))
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)

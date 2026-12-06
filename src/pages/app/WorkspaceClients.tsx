@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowUpRight, Bot, Loader2, Pencil, Plus, Search, Trash2, Users } from 'lucide-react'
+import { ArrowUpRight, Bot, Eye, Loader2, Pencil, Plus, Search, Trash2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/AuthContext'
 import { SetupChecklist } from '@/components/workspace/SetupChecklist'
@@ -29,6 +29,7 @@ import {
 } from '@/services/clients'
 import { getAdminWorkspaceView, type AdminWorkspaceView } from '@/services/adminWorkspaces'
 import { workspaceLogoUrl } from '@/lib/workspaceLogo'
+import { openClientPortalPreview, PORTAL_POPUP_BLOCKED_MESSAGE } from '@/lib/clientPortalPreview'
 import { MY_WORKSPACE_BASE_HREF, selectedWorkspaceBaseHref } from '@/lib/workspaceRoutes'
 
 const DUPLICATE_SUBMIT = 'Already saving.'
@@ -81,7 +82,7 @@ const portalStatusNote = (status: ClientPortalEnableStatus | undefined, edited: 
 }
 
 const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceClientsProps) => {
-  const { canWriteClients, user, workspace } = useAuth()
+  const { canWriteClients, isPlatformAdmin, membership, user, workspace } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -144,6 +145,21 @@ const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceCli
   const refetchClients = isPlatformWorkspace ? platformQuery.refetch : tenantClientsQuery.refetch
   const activeQueryKey = isPlatformWorkspace ? platformQueryKey : tenantQueryKey
   const managementEnabled = isPlatformWorkspace || canWriteClients
+  // Opening a client's portal is owner-only on the server (owner or platform
+  // admin); the row button follows the same rule rather than offering a refusal.
+  const canOpenPortals = mode === 'manage' && (isPlatformWorkspace || isPlatformAdmin || membership?.role === 'owner')
+  const [portalOpeningId, setPortalOpeningId] = useState<string | null>(null)
+  const openPortal = async (client: WorkspaceClient) => {
+    if (portalOpeningId || !workspaceId) return
+    setPortalOpeningId(client.id)
+    try {
+      if (!(await openClientPortalPreview(workspaceId, client.id))) toast.error(PORTAL_POPUP_BLOCKED_MESSAGE)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The portal could not be opened.')
+    } finally {
+      setPortalOpeningId(null)
+    }
+  }
   // A client edit is also what the pipeline and the client record show, so
   // both are refreshed with the list rather than left serving the old name or
   // status until their own cache expires.
@@ -417,6 +433,18 @@ const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceCli
                         <TableCell><Badge variant={client.status === 'active' ? 'default' : 'secondary'} className="capitalize">{client.status}</Badge></TableCell>
                         <TableCell className="text-right" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
+                            {canOpenPortals && client.email && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => void openPortal(client)}
+                                aria-label={`Open ${client.name}'s portal`}
+                                title="Open their portal as they see it"
+                                disabled={portalOpeningId !== null}
+                              >
+                                {portalOpeningId === client.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}
+                              </Button>
+                            )}
                             {showManagementControls && (
                               <>
                               <Button

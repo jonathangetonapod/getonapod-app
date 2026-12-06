@@ -124,23 +124,36 @@ export const ClientPortalAccessCard = ({
                 Open portal as client
               </Button>
             )}
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button type="button" variant="outline" disabled={anyBusy} onClick={onCopySetupLink}>
-                {busy === 'copy' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LinkIcon className="mr-2 h-4 w-4" />}
-                Copy setup link
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {client.password_set_at ? 'Sign-in' : 'Get them in'}
+              </p>
+              <Button type="button" variant="outline" className="w-full" disabled={anyBusy} onClick={onSetPassword}>
+                <KeyRound className="mr-2 h-4 w-4" />
+                {client.password_set_at ? 'Change portal password' : 'Set up login for them'}
               </Button>
-              <Button type="button" variant="outline" disabled={anyBusy} onClick={onEmailSetupLink}>
-                {busy === 'email' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
-                Email setup link
-              </Button>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {client.password_set_at
+                  ? 'Sets a new password and gives you a sign-in message to send. Their current password stops working.'
+                  : 'You set the password, then copy one message with their sign-in link, email and password.'}
+              </p>
             </div>
-            <Button type="button" variant="ghost" className="w-full" disabled={anyBusy} onClick={onSetPassword}>
-              <KeyRound className="mr-2 h-4 w-4" />
-              {client.password_set_at ? 'Change portal password' : 'Set portal password'}
-            </Button>
-            <p className="text-xs leading-5 text-muted-foreground">
-              A setup link lets {client.name} choose their own password and lasts 7 days. A new link cancels the previous one. Passwords can't be viewed after they are saved.
-            </p>
+            <div className="space-y-2 border-t pt-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Or let them choose a password</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Button type="button" variant="outline" disabled={anyBusy} onClick={onCopySetupLink}>
+                  {busy === 'copy' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LinkIcon className="mr-2 h-4 w-4" />}
+                  Copy setup link
+                </Button>
+                <Button type="button" variant="outline" disabled={anyBusy} onClick={onEmailSetupLink}>
+                  {busy === 'email' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
+                  Email setup link
+                </Button>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                The link lasts 7 days and a new one cancels the last. Passwords can't be viewed after they are saved.
+              </p>
+            </div>
           </div>
         )}
       </CardContent>

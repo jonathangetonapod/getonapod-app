@@ -955,12 +955,34 @@ describe('WorkspaceClientDetail', () => {
       clientId,
       'Generated-Portal-42!',
     ))
-    const receipt = await screen.findByRole('dialog', { name: 'Save the client portal password' })
+    const receipt = await screen.findByRole('dialog', { name: 'Send Taylor Client their sign-in' })
     expect(within(receipt).getByLabelText('Portal password')).toHaveValue('Generated-Portal-42!')
     expect(within(receipt).getByRole('button', { name: 'Done' })).toBeDisabled()
-    fireEvent.click(within(receipt).getByLabelText('I saved this password in a secure place.'))
+    fireEvent.click(within(receipt).getByLabelText('I sent it to the client or saved it somewhere secure.'))
     fireEvent.click(within(receipt).getByRole('button', { name: 'Done' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Save the client portal password' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Taylor Client their sign-in' })).not.toBeInTheDocument())
+  })
+
+  it('sets up a login for the client and hands over one white-label message to send', async () => {
+    mockedDetail.mockResolvedValue({
+      ...detail,
+      public_base_url: 'https://pods.agency.example',
+      client: { ...detail.client, password_set_at: null, portal_last_login_at: null },
+    })
+    renderPageWithHandle(`/app/clients/${clientId}?tab=sharing`)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up login for them' }))
+    const editor = screen.getByRole('dialog', { name: 'Set up login for Taylor Client' })
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save and turn on portal' }))
+
+    const receipt = await screen.findByRole('dialog', { name: 'Send Taylor Client their sign-in' })
+    const message = (within(receipt).getByLabelText('Message to send Taylor Client') as HTMLTextAreaElement).value
+    // The agency's own domain and branding, the client's email filled in.
+    expect(message).toContain('Sign in: https://pods.agency.example/portal/login?b=taylor-client-123&email=taylor%40example.com')
+    expect(message).toContain('Email: taylor@example.com')
+    expect(message).toContain('Password: Generated-Portal-42!')
+    expect(message).toContain('Hi Taylor,')
+    expect(message).toContain(`with ${detail.workspace.name}`)
+    expect(message).not.toMatch(/Get On A Pod|getonapod/iu)
   })
 
   it('keeps client portal password controls owner-only', async () => {
@@ -988,7 +1010,7 @@ describe('WorkspaceClientDetail', () => {
     expect(screen.getByText('Waiting for client')).toBeInTheDocument()
     expect(screen.getByText('Not set yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open portal as client' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Set portal password' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set up login for them' })).toBeInTheDocument()
 
     vi.mocked(sendWorkspaceClientPortalInvite).mockResolvedValue('sent')
     fireEvent.click(screen.getByRole('button', { name: 'Email setup link' }))
