@@ -42,6 +42,7 @@ import { ClientShortlistEditor } from '@/components/workspace/ClientShortlistEdi
 import { OpportunityDetailSheet } from '@/components/workspace/OpportunityDetailSheet'
 import { ClientFunnel } from '@/components/workspace/client/ClientFunnel'
 import { ClientHeaderActions } from '@/components/workspace/client/ClientHeaderActions'
+import { ShareApprovalLinkDialog } from '@/components/workspace/client/ShareApprovalLinkDialog'
 import { ClientHostBriefCard } from '@/components/workspace/client/ClientHostBriefCard'
 import { ClientSourceProfileCard } from '@/components/workspace/client/ClientSourceProfileCard'
 import { ClientSetupCard } from '@/components/workspace/client/ClientSetupCard'
@@ -319,6 +320,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
   // One portal action at a time: opening, copying or emailing a link, turning it on.
   const [portalBusy, setPortalBusy] = useState<ClientPortalBusyAction>(null)
   // A link the clipboard refused, shown so it is never lost.
+  const [shareApprovalOpen, setShareApprovalOpen] = useState(false)
   const [revealedLink, setRevealedLink] = useState<{ title: string; description: string; url: string } | null>(null)
   const [profileEditorOpen, setProfileEditorOpen] = useState(false)
   const [prospectPickerOpen, setProspectPickerOpen] = useState(false)
@@ -743,12 +745,14 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
     }
   }
 
+  // Built on the agency's own domain when one is serving, the same origin
+  // the client's emails use, so a white-label client never gets a platform
+  // address. The app URL is only the fallback for an older function build.
+  const publicUrl = (path: string) =>
+    new URL(path, detail?.public_base_url || import.meta.env.VITE_APP_URL || window.location.origin).toString()
+
   const copyPublicLink = async (path: string, label: string) => {
-    // Built on the agency's own domain when one is serving, the same origin
-    // the client's emails use, so a white-label client never gets a platform
-    // address. The app URL is only the fallback for an older function build.
-    const shareOrigin = detail?.public_base_url || import.meta.env.VITE_APP_URL || window.location.origin
-    const url = new URL(path, shareOrigin).toString()
+    const url = publicUrl(path)
     if (await copyTextWhenReady(Promise.resolve(url))) {
       toast.success(`${label} copied.`)
     } else {
@@ -893,6 +897,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
               briefReady={briefStatus.ready}
               onOpenPortal={canManageCredentials && client.email ? () => void openPortalPreview() : undefined}
               portalBusy={portalBusy === 'open'}
+              onShareApproval={dashboardHref ? () => setShareApprovalOpen(true) : undefined}
             />
           </div>
         </section>
@@ -987,7 +992,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button type="button" onClick={() => selectClientDetailTab('sharing')}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>
+                    <Button type="button" onClick={() => (dashboardHref ? setShareApprovalOpen(true) : selectClientDetailTab('sharing'))}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>
                   </div>
                 </div>
               </div>
@@ -1081,7 +1086,8 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                   <DetailRow label="Last viewed" value={formatDateTime(dashboard.last_viewed_at)} />
                   <div className="mt-5 space-y-3 rounded-xl border bg-muted/30 p-4">
                     <p className="text-sm leading-6 text-muted-foreground">The link is the credential: anyone holding it can review this shortlist. Generate a new one if it was shared too widely.</p>
-                    {dashboardHref && <Button type="button" className="w-full" onClick={() => void copyPublicLink(dashboardHref, 'Dashboard link')}><Copy className="mr-2 h-4 w-4" />Copy link</Button>}
+                    {dashboardHref && <Button type="button" className="w-full" onClick={() => setShareApprovalOpen(true)}><LinkIcon className="mr-2 h-4 w-4" />Share with client</Button>}
+                    {dashboardHref && <Button type="button" variant="outline" className="w-full" onClick={() => void copyPublicLink(dashboardHref, 'Dashboard link')}><Copy className="mr-2 h-4 w-4" />Copy link</Button>}
                     {dashboardAdminPreviewHref && <Button asChild variant="outline" className="w-full"><Link to={dashboardAdminPreviewHref}><Eye className="mr-2 h-4 w-4" />Preview as client</Link></Button>}
                     {canManage && dashboardHref && <Button type="button" variant="outline" className="w-full" onClick={() => setSlugRotateOpen(true)}><RefreshCw className="mr-2 h-4 w-4" />New link</Button>}
                     <Button type="button" variant="ghost" className="w-full" onClick={() => selectClientDetailTab('shortlist')}>Edit the shortlist<ArrowRight className="ml-2 h-4 w-4" /></Button>
@@ -1567,6 +1573,21 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {dashboardHref && (
+        <ShareApprovalLinkDialog
+          open={shareApprovalOpen}
+          onOpenChange={setShareApprovalOpen}
+          url={publicUrl(dashboardHref)}
+          clientName={client.name}
+          contactPerson={client.contact_person}
+          clientEmail={client.email}
+          agencyName={detail.workspace.name}
+          podcastCount={dashboard.podcast_count}
+          reviewedCount={dashboard.reviewed_count}
+          previewHref={dashboardAdminPreviewHref}
+        />
+      )}
+
       <Dialog open={revealedLink !== null} onOpenChange={(open) => { if (!open) setRevealedLink(null) }}>
         <DialogContent>
           <DialogHeader>

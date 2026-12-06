@@ -541,6 +541,19 @@ describe('WorkspaceClientDetail', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://pods.agency.example/client/taylor-client-123'))
   })
 
+  it('opens the share dialog from the header with the agency-domain link and a ready message', async () => {
+    mockedDetail.mockResolvedValueOnce({ ...detail, public_base_url: 'https://pods.agency.example' })
+    renderPage()
+    await screen.findByRole('heading', { name: 'Taylor Client' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share shortlist' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Link')).toHaveValue('https://pods.agency.example/client/taylor-client-123')
+    expect((within(dialog).getByLabelText('Message') as HTMLTextAreaElement).value)
+      .toContain('https://pods.agency.example/client/taylor-client-123')
+  })
+
   it('does not offer a deactivated prospect page as a working link', async () => {
     mockedDetail.mockResolvedValueOnce({ ...detail, client: { ...detail.client, prospect_dashboard_slug: 'prospect-old' }, prospect_page_live: false })
     renderPage()

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Activity, BookOpenCheck, Eye, Loader2, Megaphone, MoreHorizontal, Search } from 'lucide-react'
+import { Activity, BookOpenCheck, Eye, Link as LinkIcon, Loader2, Megaphone, MoreHorizontal, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -30,6 +30,8 @@ interface ClientHeaderActionsProps {
   /** Opens the client's portal as the client sees it; absent when the viewer cannot. */
   onOpenPortal?: () => void
   portalBusy?: boolean
+  /** Opens the share dialog for the client's approval page; absent when there is no page. */
+  onShareApproval?: () => void
 }
 
 /*
@@ -47,6 +49,7 @@ export const ClientHeaderActions = ({
   briefReady,
   onOpenPortal,
   portalBusy = false,
+  onShareApproval,
 }: ClientHeaderActionsProps) => {
   const links: ClientHeaderLink[] = [
     { label: 'Onboarding', href: onboardingHref, icon: BookOpenCheck },
@@ -60,7 +63,7 @@ export const ClientHeaderActions = ({
   const briefPending = nextStep.action === 'build_shortlist' && !briefReady
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       {briefPending ? (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -70,6 +73,12 @@ export const ClientHeaderActions = ({
         </Tooltip>
       ) : (
         <Button asChild><Link to={nextStepHref}>{nextStep.label}</Link></Button>
+      )}
+      {onShareApproval && (
+        <Button type="button" variant="outline" onClick={onShareApproval}>
+          <LinkIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+          Share shortlist
+        </Button>
       )}
       {onOpenPortal && (
         <Button type="button" variant="outline" disabled={portalBusy} onClick={onOpenPortal}>
