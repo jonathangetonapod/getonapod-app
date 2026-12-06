@@ -143,6 +143,9 @@ assert.match(edge, /admin\.rpc\('portal_target_reply_outcomes_v1', \{ p_client_i
 const migration = readFileSync('supabase/migrations/20261206000400_portal_reply_outcomes.sql', 'utf8')
 assert.match(migration, /RETURNS TABLE \(target_id UUID, interest_value INTEGER\)/u)
 assert.match(migration, /WHERE target\.client_id = p_client_id/u)
+// Interest is per workspace and address; an address shared with another
+// client's target must never surface that client's outcome.
+assert.match(migration, /AND NOT EXISTS \([\s\S]*?other\.workspace_id = target\.workspace_id[\s\S]*?other\.normalized_contact_email = target\.normalized_contact_email[\s\S]*?other\.client_id <> target\.client_id/u)
 assert.match(migration, /REVOKE ALL ON FUNCTION public\.portal_target_reply_outcomes_v1\(UUID\) FROM PUBLIC, anon, authenticated;/u)
 
 console.log('Portal Experience Edge contract checks passed')

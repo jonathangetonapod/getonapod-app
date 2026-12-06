@@ -9,6 +9,11 @@
 -- the column name outright), so the join happens here and only the target id
 -- and the status leave the database. Read-only, scoped to one client, and
 -- callable by the service role alone.
+--
+-- Interest is stored per workspace and address, not per client. The same host
+-- can be pitched for two clients of one workspace, and a status set on that
+-- conversation could belong to either pitch. Such an address is left out: the
+-- client sees no outcome rather than how the host answered someone else.
 
 CREATE OR REPLACE FUNCTION public.portal_target_reply_outcomes_v1(p_client_id UUID)
 RETURNS TABLE (target_id UUID, interest_value INTEGER)
@@ -24,6 +29,13 @@ AS $$
    AND interest.contact_email = target.normalized_contact_email
   WHERE target.client_id = p_client_id
     AND interest.interest_value IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.workspace_client_campaign_targets AS other
+      WHERE other.workspace_id = target.workspace_id
+        AND other.normalized_contact_email = target.normalized_contact_email
+        AND other.client_id <> target.client_id
+    )
 $$;
 
 REVOKE ALL ON FUNCTION public.portal_target_reply_outcomes_v1(UUID) FROM PUBLIC, anon, authenticated;
