@@ -257,6 +257,9 @@ export interface PortalOutreachTarget {
   reply_outcome?: PortalReplyOutcome | null
 }
 
+export type PortalEmailKind = 'shortlist_ready' | 'booking_confirmed' | 'episode_published' | 'weekly_digest'
+export type PortalEmailPreferences = Record<PortalEmailKind, boolean>
+
 export interface PortalExperienceOverview {
   profile: {
     name: string
@@ -266,6 +269,8 @@ export interface PortalExperienceOverview {
     calendar_link: string | null
     dashboard_tagline: string | null
     notifications_enabled?: boolean
+    /** One switch per kind of email. Absent from older responses. */
+    notification_preferences?: PortalEmailPreferences
   }
   review: {
     dashboard_slug: string | null
@@ -384,6 +389,21 @@ export async function setPortalNotifications(clientId: string, enabled: boolean)
   if (error) throw await toFunctionError(error, 'That setting could not be saved — try again.')
   if (!data?.success) throw new Error('That setting could not be saved — try again.')
   return data.notifications_enabled !== false
+}
+
+/** Turn one or more kinds of email on or off; returns every switch as saved. */
+export async function setPortalEmailPreferences(
+  clientId: string,
+  changes: Partial<PortalEmailPreferences>,
+): Promise<PortalEmailPreferences> {
+  const { data, error } = await supabase.functions.invoke('portal-experience', {
+    body: portalRequestBody(clientId, { notification_preferences: changes }),
+  })
+  if (error) throw await toFunctionError(error, 'That setting could not be saved. Try again.')
+  if (!data?.success || !data.notification_preferences || typeof data.notification_preferences !== 'object') {
+    throw new Error('That setting could not be saved. Try again.')
+  }
+  return data.notification_preferences as PortalEmailPreferences
 }
 
 /**

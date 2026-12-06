@@ -118,7 +118,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // test, for self-serve workspace sign-up (2026-12-06).
   // 250: _shared/clientPortalAccess.ts and its Deno test, so a client's portal
   // is switched on, without a password, when the client is created (2026-12-06).
-  edgeTypeScriptFiles: 250,
+  // 251: _shared/clientNotify.test.ts, for per-kind client email
+  // preferences (2026-12-06).
+  edgeTypeScriptFiles: 251,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

@@ -7,6 +7,7 @@ import {
   logout,
   requestPortalPasswordReset,
   sessionStorage,
+  setPortalEmailPreferences,
   setPortalNotifications,
   validateSession,
 } from '@/services/clientPortal'
@@ -276,6 +277,36 @@ describe('setPortalNotifications', () => {
     await expect(setPortalNotifications('77777777-7777-4777-8777-777777777777', true))
       .rejects.toThrow('Portal session does not match the requested client.')
     expect(mockedInvoke).not.toHaveBeenCalled()
+  })
+})
+
+describe('portal email preferences', () => {
+  const client = { id: '55555555-5555-4555-8555-555555555555', name: 'Taylor', email: 't@example.com' }
+  const session = {
+    session_token: '66666666-6666-4666-8666-666666666666',
+    expires_at: '2099-01-01T00:00:00.000Z',
+    client_id: client.id,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    sessionStorage.save(session as never, client as never)
+  })
+
+  it('sends only the changed switch and returns every switch as saved', async () => {
+    const saved = { shortlist_ready: true, booking_confirmed: false, episode_published: true, weekly_digest: false }
+    mockedInvoke.mockResolvedValue({ data: { success: true, notification_preferences: saved }, error: null } as never)
+
+    await expect(setPortalEmailPreferences(client.id, { booking_confirmed: false })).resolves.toEqual(saved)
+    expect(mockedInvoke).toHaveBeenCalledWith('portal-experience', {
+      body: { clientId: client.id, sessionToken: session.session_token, notification_preferences: { booking_confirmed: false } },
+    })
+  })
+
+  it('treats a response without the saved switches as a failure', async () => {
+    mockedInvoke.mockResolvedValue({ data: { success: true }, error: null } as never)
+    await expect(setPortalEmailPreferences(client.id, { shortlist_ready: false })).rejects.toThrow('That setting could not be saved')
   })
 })
 

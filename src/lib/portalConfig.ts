@@ -89,3 +89,12 @@ export const RECORDING_TECH_CHECKLIST: string[] = [
   'Turn off notifications on your computer and phone',
   'Join five minutes early to test sound with the host',
 ]
+
+/*
+ * The weekly digest switch is stored with the other email preferences, but
+ * nothing sends a digest yet: it needs a scheduled sender and an n8n email
+ * template. Keep this false until both exist, so the portal never offers an
+ * email that will not arrive.
+ */
+export const PORTAL_WEEKLY_DIGEST_AVAILABLE = false
+

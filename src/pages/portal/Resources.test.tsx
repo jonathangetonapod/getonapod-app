@@ -11,6 +11,12 @@ vi.mock('@/components/portal/PortalLayout', () => ({ PortalLayout: ({ children }
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('@/contexts/ClientPortalContext', () => ({ useClientPortal: vi.fn() }))
 vi.mock('@/services/guestResources', () => ({ getPortalGuestResources: vi.fn() }))
+// The overview only picks the recommendations; most tests have none.
+const overviewState = vi.hoisted(() => ({ data: null as unknown }))
+vi.mock('@/hooks/usePortalExperience', () => ({
+  isPortalAuthError: () => false,
+  usePortalExperience: () => ({ data: overviewState.data }),
+}))
 
 const mockedUseAuth = vi.mocked(useAuth)
 const mockedUseClientPortal = vi.mocked(useClientPortal)
@@ -73,6 +79,39 @@ describe('PortalResources', () => {
       sessionToken: 'first-real-session',
       platformAdminImpersonation: false,
     })
+  })
+
+  it('shows a one-line summary without its "Description:" label, the read time and the category', async () => {
+    mockedGetResources.mockResolvedValue([{
+      ...portalResource('55555555-5555-4555-8555-555555555555', 'Prep guide'),
+      category: 'preparation',
+      description: 'Description: Get ready the week before. Then rest the day of.',
+      content: `<p>${'word '.repeat(660)}</p>`,
+    }])
+    renderPage()
+    expect(await screen.findByText('Get ready the week before.')).toBeInTheDocument()
+    expect(screen.queryByText(/Description:/)).not.toBeInTheDocument()
+    expect(screen.getByText('3 min read')).toBeInTheDocument()
+    expect(screen.getAllByText('Preparation').length).toBeGreaterThan(0)
+  })
+
+  it('recommends prep guides when a recording is coming up', async () => {
+    const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+    overviewState.data = {
+      bookings: [{ id: 'b1', podcast_name: 'Founder Stories', status: 'booked', scheduled_date: soon, recording_date: null, publish_date: null }],
+    }
+    mockedGetResources.mockResolvedValue([
+      { ...portalResource('55555555-5555-4555-8555-555555555555', 'Prep guide'), category: 'preparation' },
+      { ...portalResource('66666666-6666-4666-8666-666666666666', 'Promo guide'), category: 'promotion' },
+      { ...portalResource('77777777-7777-4777-8777-777777777777', 'Promo two'), category: 'promotion' },
+      { ...portalResource('88888888-8888-4888-8888-888888888888', 'Template'), category: 'templates' },
+    ])
+    renderPage()
+    const section = await screen.findByRole('region', { name: 'Recommended for you now' })
+    expect(section).toHaveTextContent('To prepare for Founder Stories')
+    expect(section).toHaveTextContent('Prep guide')
+    expect(section).not.toHaveTextContent('Promo guide')
+    overviewState.data = null
   })
 
   it('opens a guide linked by id, as the prep kit links them', async () => {

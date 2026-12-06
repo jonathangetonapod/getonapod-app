@@ -14,7 +14,7 @@ const portalService = readFileSync('src/services/clientPortal.ts', 'utf8')
 // origin allowlist before answering with the shared CORS handling.
 assert.match(edge, /if \(req\.method === 'OPTIONS'\) \{[\s\S]{0,400}?ensureWorkspaceOriginAllowed\(createAdminClient\(\), req\)[\s\S]{0,100}?return optionsResponse\(req, METHODS\)/u)
 assert.match(edge, /ensureWorkspaceOriginAllowed\(admin, req\)/u)
-assert.match(edge, /requireOnlyKeys\(body, \['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled'\]\)/u)
+assert.match(edge, /requireOnlyKeys\(body, \['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences'\]\)/u)
 // Add-on requests are recorded before any notification is attempted, and the
 // notification failure never fails the request.
 assert.match(edge, /from\('client_portal_activity_log'\)[\s\S]*?action: 'addon_request'/u)
@@ -147,5 +147,16 @@ assert.match(migration, /WHERE target\.client_id = p_client_id/u)
 // client's target must never surface that client's outcome.
 assert.match(migration, /AND NOT EXISTS \([\s\S]*?other\.workspace_id = target\.workspace_id[\s\S]*?other\.normalized_contact_email = target\.normalized_contact_email[\s\S]*?other\.client_id <> target\.client_id/u)
 assert.match(migration, /REVOKE ALL ON FUNCTION public\.portal_target_reply_outcomes_v1\(UUID\) FROM PUBLIC, anon, authenticated;/u)
+
+// Email preferences: preview sessions cannot change them, only known kinds
+// are accepted, and a change merges into what is stored.
+assert.match(edge, /const wantsChange = \[[^\]]*'notification_preferences'\]/u)
+assert.match(edge, /NOTIFICATION_PREFERENCE_KEYS\.includes\(key\) \|\| typeof changes\[key\] !== 'boolean'/u)
+assert.match(edge, /const merged = \{ \.\.\.notificationPreferences\(current\.notification_preferences\), \.\.\.changes \}/u)
+const notify = readFileSync('supabase/functions/_shared/clientNotify.ts', 'utf8')
+assert.match(notify, /if \(!clientWantsKind\(client\.notification_preferences, kind\)\) return null/u)
+for (const kind of ['shortlist_ready', 'booking_confirmed', 'episode_published']) {
+  assert.ok(notify.includes(`resolveRecipient(admin, input.workspaceId, input.clientId, '${kind}')`), `${kind} must honour its preference`)
+}
 
 console.log('Portal Experience Edge contract checks passed')

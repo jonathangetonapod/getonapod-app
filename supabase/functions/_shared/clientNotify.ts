@@ -66,19 +66,30 @@ function formatDate(value: string | null | undefined): string | null {
   })
 }
 
+/*
+ * A client can turn off one kind of email and keep the rest. Absent means
+ * the default, which is on for every milestone this module sends.
+ */
+export function clientWantsKind(preferences: unknown, kind: ClientNotificationKind): boolean {
+  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return true
+  return (preferences as Record<string, unknown>)[kind] !== false
+}
+
 async function resolveRecipient(
   admin: AdminClient,
   workspaceId: string,
   clientId: string,
+  kind: ClientNotificationKind,
 ): Promise<Recipient | null> {
   const { data: client } = await admin
     .from('clients')
-    .select('id,workspace_id,name,email,contact_person,dashboard_slug,dashboard_enabled,portal_access_enabled,password_set_at,notifications_enabled')
+    .select('id,workspace_id,name,email,contact_person,dashboard_slug,dashboard_enabled,portal_access_enabled,password_set_at,notifications_enabled,notification_preferences')
     .eq('id', clientId)
     .eq('workspace_id', workspaceId)
     .maybeSingle()
   if (!client || client.workspace_id !== workspaceId) return null
   if (client.notifications_enabled === false) return null
+  if (!clientWantsKind(client.notification_preferences, kind)) return null
 
   const email = typeof client.email === 'string' ? client.email.trim() : ''
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/u.test(email)) return null
@@ -227,7 +238,7 @@ export async function notifyShortlistReady(
   admin: AdminClient,
   input: { workspaceId: string; clientId: string; day: string },
 ): Promise<ClientNotificationResult> {
-  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId)
+  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId, 'shortlist_ready')
   if (!recipient) return { status: 'skipped', reason: 'no_recipient' }
   const url = recipient.reviewUrl || recipient.portalUrl
   if (!url) return { status: 'skipped', reason: 'no_review_surface' }
@@ -284,7 +295,7 @@ export async function notifyBookingConfirmed(
     recordingDate?: string | null
   },
 ): Promise<ClientNotificationResult> {
-  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId)
+  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId, 'booking_confirmed')
   if (!recipient) return { status: 'skipped', reason: 'no_recipient' }
 
   const show = input.podcastName?.trim() || 'a podcast'
@@ -322,7 +333,7 @@ export async function notifyEpisodePublished(
     episodeUrl?: string | null
   },
 ): Promise<ClientNotificationResult> {
-  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId)
+  const recipient = await resolveRecipient(admin, input.workspaceId, input.clientId, 'episode_published')
   if (!recipient) return { status: 'skipped', reason: 'no_recipient' }
 
   const show = input.podcastName?.trim() || 'your podcast'

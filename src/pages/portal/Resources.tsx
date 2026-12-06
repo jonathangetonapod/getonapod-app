@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
-import { isPortalAuthError } from '@/hooks/usePortalExperience'
+import { isPortalAuthError, usePortalExperience } from '@/hooks/usePortalExperience'
 import { usePortalGuestResources } from '@/hooks/usePortalGuestResources'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -32,6 +32,7 @@ import {
 import { type PortalGuestResource, type ResourceCategory } from '@/services/guestResources'
 import { openExternalUrl } from '@/lib/externalUrl'
 import { sanitizePortalResourceContent } from '@/lib/portalResourceContent'
+import { recommendedResources, resourceReadTime, resourceSummary, stripDescriptionLabel } from '@/lib/portalResources'
 
 const categoryInfo = {
   preparation: {
@@ -113,19 +114,24 @@ const ResourceCard = ({ resource, onAction }: ResourceItemProps) => {
                 </Badge>
               )}
             </div>
-            <CardTitle className="text-lg line-clamp-2">{resource.title}</CardTitle>
+            <CardTitle className="text-lg line-clamp-2" title={resource.title}>{resource.title}</CardTitle>
           </div>
           <TypeIcon className="h-5 w-5 text-muted-foreground flex-shrink-0" />
         </div>
       </CardHeader>
       <CardContent className="flex-1 flex flex-col">
-        <CardDescription className="line-clamp-3 flex-1">
-          {resource.description}
-        </CardDescription>
+        {/* The clamp sits inside the stretching box: a stretched clamped
+            element shows a second line under its own ellipsis. */}
+        <div className="flex-1">
+          <CardDescription className="line-clamp-1" title={resourceSummary(resource.description)}>
+            {resourceSummary(resource.description)}
+          </CardDescription>
+        </div>
         <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
-            <Clock className="h-3 w-3" />
-            {new Date(resource.published_at).toLocaleDateString()}
+            {resourceReadTime(resource) && (
+              <><Clock className="h-3 w-3" aria-hidden="true" />{resourceReadTime(resource)}</>
+            )}
           </span>
           <span className="font-medium text-primary">
             {resource.type === 'article' ? 'Read More' :
@@ -175,8 +181,13 @@ const ResourceListItem = ({ resource, onAction }: ResourceItemProps) => {
                 </Badge>
               )}
             </div>
-            <h3 className="font-semibold text-base mb-1">{resource.title}</h3>
-            <p className="text-sm text-muted-foreground line-clamp-2">{resource.description}</p>
+            <h3 className="font-semibold text-base mb-1 line-clamp-2" title={resource.title}>{resource.title}</h3>
+            <p className="text-sm text-muted-foreground line-clamp-1">{resourceSummary(resource.description)}</p>
+            {resourceReadTime(resource) && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                <Clock className="h-3 w-3" aria-hidden="true" />{resourceReadTime(resource)}
+              </p>
+            )}
           </div>
           <div className="flex-shrink-0 text-sm text-primary font-medium">
             {resource.type === 'article' ? 'Read' :
@@ -198,6 +209,8 @@ export default function PortalResources() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [searchParams, setSearchParams] = useSearchParams()
   const { data: resources, isLoading, error, refetch, sessionIdentity } = usePortalGuestResources()
+  // Already cached from the dashboard; it only decides which guides to suggest.
+  const { data: overview } = usePortalExperience()
 
   useEffect(() => {
     setViewingResource(null)
@@ -231,6 +244,8 @@ export default function PortalResources() {
 
     return matchesSearch && matchesCategory
   })
+
+  const recommendation = recommendedResources(resources, overview)
 
   // Separate featured and regular resources
   const featuredResources = filteredResources.filter(r => r.featured)
@@ -286,6 +301,18 @@ export default function PortalResources() {
             Everything you need to be a successful podcast guest
           </p>
         </div>
+
+        {recommendation && (
+          <section aria-labelledby="recommended-heading" className="rounded-2xl border border-primary/30 bg-primary/5 p-5">
+            <h2 id="recommended-heading" className="text-lg font-semibold">Recommended for you now</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{recommendation.reason}</p>
+            <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {recommendation.resources.map((resource) => (
+                <ResourceCard key={resource.id} resource={resource} onAction={handleResourceAction} />
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Search and Filters */}
         <Card>
@@ -425,7 +452,7 @@ export default function PortalResources() {
                   )}
                 </div>
                 <DialogDescription className="text-muted-foreground">
-                  {viewingResource?.description}
+                  {viewingResource ? stripDescriptionLabel(viewingResource.description) : null}
                 </DialogDescription>
               </div>
             </div>

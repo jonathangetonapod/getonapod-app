@@ -17,6 +17,7 @@ import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { usePortalReadOnly } from '@/hooks/usePortalReadOnly'
 import { guardPreviewClick } from '@/components/portal/portalActions'
 import { PrepKit } from '@/components/portal/PrepKit'
+import { ShareKit } from '@/components/portal/ShareKit'
 import { googleCalendarUrl, icsDownloadHref, icsFileName } from '@/lib/calendarLinks'
 import { safeExternalUrl } from '@/lib/externalUrl'
 import { PLACEMENT_STATUS_LABELS, PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
@@ -176,6 +177,10 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved, talkingP
                   </li>
                 ))}
               </ol>
+            )}
+
+            {stage === 'published' && episodeUrl && (
+              <ShareKit booking={booking} episodeUrl={episodeUrl} />
             )}
 
             {prepStage ? (

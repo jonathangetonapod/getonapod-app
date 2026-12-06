@@ -79,6 +79,21 @@ function stringList(value: unknown, maxItems: number, maxLength: number): string
     .map((item) => item.slice(0, maxLength))
 }
 
+/*
+ * The client's email switches, every kind present. Milestones default on;
+ * the weekly digest defaults off. Mirrors clientWantsKind in clientNotify.
+ */
+const NOTIFICATION_PREFERENCE_KEYS = ['shortlist_ready', 'booking_confirmed', 'episode_published', 'weekly_digest']
+function notificationPreferences(value: unknown): Record<string, boolean> {
+  const stored = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  return {
+    shortlist_ready: stored.shortlist_ready !== false,
+    booking_confirmed: stored.booking_confirmed !== false,
+    episode_published: stored.episode_published !== false,
+    weekly_digest: stored.weekly_digest === true,
+  }
+}
+
 // Lookups by id go out in chunks: a few hundred ids in one .in() filter make
 // a request URL long enough for the gateway to refuse.
 const ID_CHUNK = 100
@@ -154,7 +169,7 @@ serve(async (req) => {
     }
 
     const body = await parseJsonObject(req, 4_096)
-    requireOnlyKeys(body, ['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled'])
+    requireOnlyKeys(body, ['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences'])
     const clientId = requireUuid(body.clientId, 'clientId')
     const sessionToken = body.sessionToken === undefined
       ? null
@@ -189,7 +204,7 @@ serve(async (req) => {
       // looking only: it must never change the client's settings or calendar.
       const isPreviewSession = typeof session.user_agent === 'string'
         && session.user_agent.startsWith('workspace-preview:')
-      const wantsChange = ['addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled']
+      const wantsChange = ['addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences']
         .some((key) => body[key] !== undefined)
       if (isPreviewSession && wantsChange) {
         throw new HttpError(403, 'PORTAL_PREVIEW_READ_ONLY', 'This is a preview. Changes are turned off so the client’s portal stays as they left it')
@@ -197,6 +212,37 @@ serve(async (req) => {
     } else {
       // No portal token means this is the explicit operator impersonation path.
       await requirePlatformAdmin(req)
+    }
+
+    if (body.notification_preferences !== undefined) {
+      // One switch per kind of email. Only known kinds, only true or false,
+      // merged into what is stored so one toggle never resets the others.
+      const raw = body.notification_preferences
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new HttpError(400, 'INVALID_FIELD', 'notification_preferences must be an object')
+      }
+      const changes = raw as Record<string, unknown>
+      const keys = Object.keys(changes)
+      if (keys.length === 0 || keys.some((key) => !NOTIFICATION_PREFERENCE_KEYS.includes(key) || typeof changes[key] !== 'boolean')) {
+        throw new HttpError(400, 'INVALID_FIELD', 'notification_preferences takes known email kinds set to true or false')
+      }
+      const { data: current, error: readError } = await admin
+        .from('clients')
+        .select('notification_preferences')
+        .eq('id', clientId)
+        .maybeSingle()
+      if (readError || !current) {
+        throw new HttpError(503, 'PREFERENCE_SAVE_FAILED', 'That setting could not be saved. Try again')
+      }
+      const merged = { ...notificationPreferences(current.notification_preferences), ...changes }
+      const { error: prefsError } = await admin
+        .from('clients')
+        .update({ notification_preferences: merged })
+        .eq('id', clientId)
+      if (prefsError) {
+        throw new HttpError(503, 'PREFERENCE_SAVE_FAILED', 'That setting could not be saved. Try again')
+      }
+      return jsonResponse(req, METHODS, 200, { success: true, notification_preferences: merged })
     }
 
     if (body.notifications_enabled !== undefined) {
@@ -397,7 +443,7 @@ serve(async (req) => {
     ] = await Promise.all([
       admin
         .from('clients')
-        .select('id,name,photo_url,bio,media_kit_url,calendar_link,dashboard_slug,dashboard_tagline,notifications_enabled')
+        .select('id,name,photo_url,bio,media_kit_url,calendar_link,dashboard_slug,dashboard_tagline,notifications_enabled,notification_preferences')
         .eq('id', clientId)
         .maybeSingle(),
       admin
@@ -773,6 +819,7 @@ serve(async (req) => {
         calendar_link: clampText(clientRow.calendar_link, 2_000),
         dashboard_tagline: clampText(clientRow.dashboard_tagline, 400),
         notifications_enabled: clientRow.notifications_enabled !== false,
+        notification_preferences: notificationPreferences(clientRow.notification_preferences),
       },
       review: {
         dashboard_slug: clampText(clientRow.dashboard_slug, 200),

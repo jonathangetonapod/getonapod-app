@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   CheckCircle2,
@@ -16,6 +15,7 @@ import {
 import { Link } from 'react-router-dom'
 
 import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
+import { EmailPreferencesCard } from '@/components/portal/EmailPreferencesCard'
 import { JourneyStatusCard } from '@/components/portal/JourneyStatusCard'
 import { NextStepCard } from '@/components/portal/NextStepCard'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
@@ -27,7 +27,6 @@ import { PortalLayout } from '@/components/portal/PortalLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Switch } from '@/components/ui/switch'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { usePortalExperience } from '@/hooks/usePortalExperience'
 import { usePortalReadOnly } from '@/hooks/usePortalReadOnly'
@@ -39,7 +38,7 @@ import { compactNumber } from '@/lib/compactNumber'
 import { PORTAL_SHOW_STAGE_LABELS, placementStatusLabel } from '@/lib/placementStatus'
 import { plural } from '@/lib/plural'
 import { bookingStage, portalJourney, portalJourneyStatus, portalJourneySteps } from '@/lib/portalJourney'
-import { setPortalNotifications, type PortalExperienceBooking } from '@/services/clientPortal'
+import type { PortalExperienceBooking } from '@/services/clientPortal'
 
 // The words come from the shared table; only the colours live here.
 const statusClassName: Record<string, string> = {
@@ -114,28 +113,7 @@ export default function PortalDashboardMvp() {
   const brandName = branding?.name?.trim() || 'Your team'
   const overviewQuery = usePortalExperience()
   const readOnly = usePortalReadOnly()
-  const queryClient = useQueryClient()
   const [detailBooking, setDetailBooking] = useState<PortalExperienceBooking | null>(null)
-  // Optimistic so the switch answers immediately; the refetch is the truth.
-  const [emailUpdatesOverride, setEmailUpdatesOverride] = useState<boolean | null>(null)
-
-  const notificationsMutation = useMutation({
-    mutationFn: (enabled: boolean) => setPortalNotifications(client!.id, enabled),
-    onMutate: (enabled) => setEmailUpdatesOverride(enabled),
-    onSuccess: (enabled) => {
-      toast.success(enabled ? 'Email updates are on.' : 'Email updates are off.')
-      // Drop the optimistic override so the refetched server value becomes the
-      // source of truth; leaving it set made the switch keep showing this
-      // session's local choice even after the real value changed.
-      setEmailUpdatesOverride(null)
-      queryClient.invalidateQueries({ queryKey: ['portal-experience', client?.id] })
-    },
-    onError: (error) => {
-      setEmailUpdatesOverride(null)
-      toast.error(error instanceof Error ? error.message : 'That setting could not be saved.')
-    },
-  })
-
   const overview = overviewQuery.data ?? null
   const bookings = overview?.bookings ?? []
   const sortedBookings = [...bookings].sort((a, b) => {
@@ -174,11 +152,6 @@ export default function PortalDashboardMvp() {
     .filter((booking) => !booking.publish_date || isUpcoming(booking.publish_date))
     .sort((a, b) => String(a.publish_date || '9999').localeCompare(String(b.publish_date || '9999')))
     .slice(0, 4)
-
-  // Undefined until the overview loads — the switch must not assert ON for a
-  // client whose notifications are actually off during the load window.
-  const emailUpdates = emailUpdatesOverride
-    ?? (overview ? overview.profile.notifications_enabled !== false : false)
 
   const review = overview?.review ?? null
   const pitchProfile = overview?.pitch_profile ?? null
@@ -361,7 +334,9 @@ export default function PortalDashboardMvp() {
                     </Button>
                   </>
                 )}
-                <Button variant="ghost" size="sm" onClick={() => setDetailBooking(latestLive)}>Details</Button>
+                <Button variant="ghost" size="sm" onClick={() => setDetailBooking(latestLive)}>
+                  {latestLiveEpisodeUrl ? 'Share kit' : 'Details'}
+                </Button>
               </div>
             </CardContent>
           </Card>
@@ -610,22 +585,14 @@ export default function PortalDashboardMvp() {
             </CardContent>
           </Card>
         )}
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
-            <div>
-              <p className="text-sm font-medium">Email updates</p>
-              <p className="text-sm text-muted-foreground">
-                We email you when new shows are ready to review, a recording is booked, and an episode goes live.
-              </p>
-            </div>
-            <Switch
-              checked={emailUpdates}
-              disabled={readOnly || notificationsMutation.isPending || !client?.id || !overview}
-              onCheckedChange={(next) => notificationsMutation.mutate(next)}
-              aria-label="Email updates"
-            />
-          </CardContent>
-        </Card>
+        <EmailPreferencesCard
+          clientId={client?.id}
+          // Off until the overview loads: never assert ON for a client who opted out.
+          enabled={overview ? overview.profile.notifications_enabled !== false : false}
+          preferences={overview?.profile.notification_preferences}
+          readOnly={readOnly}
+          ready={Boolean(overview)}
+        />
       </div>
       {/* onRemoved, as the Calendar page already does: without the refetch a
           removed event stayed on screen for the staleTime window, reopenable
