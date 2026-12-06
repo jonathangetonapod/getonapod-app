@@ -3,14 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   ArrowRight,
-  CalendarClock,
-  CalendarDays,
   CheckCircle2,
   Download,
   ExternalLink,
   Headphones,
   Loader2,
-  MessageSquare,
   Mic2,
   Radio,
   RefreshCw,
@@ -24,6 +21,7 @@ import { Link } from 'react-router-dom'
 import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
 import { JourneyStatusCard } from '@/components/portal/JourneyStatusCard'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
+import { portalStatTiles } from '@/components/portal/portalStatTiles'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,25 +31,28 @@ import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { usePortalExperience } from '@/hooks/usePortalExperience'
 import { safeExternalUrl } from '@/lib/externalUrl'
 import { compactNumber } from '@/lib/compactNumber'
-import { placementStatusLabel } from '@/lib/placementStatus'
+import { PORTAL_SHOW_STAGE_LABELS, placementStatusLabel } from '@/lib/placementStatus'
 import { plural } from '@/lib/plural'
-import { portalJourneyCounts, portalJourneyStatus, portalJourneySteps } from '@/lib/portalJourney'
+import { bookingStage, portalJourney, portalJourneyStatus, portalJourneySteps } from '@/lib/portalJourney'
 import { setPortalNotifications, type PortalExperienceBooking } from '@/services/clientPortal'
 
 // The words come from the shared table; only the colours live here.
 const statusClassName: Record<string, string> = {
-  conversation_started: 'bg-sky-50 text-sky-700 border-sky-200',
-  in_progress: 'bg-sky-50 text-sky-700 border-sky-200',
+  talking: 'bg-sky-50 text-sky-700 border-sky-200',
+  planned: 'bg-amber-50 text-amber-800 border-amber-200',
   booked: 'bg-amber-50 text-amber-800 border-amber-200',
   recorded: 'bg-violet-50 text-violet-700 border-violet-200',
   published: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   cancelled: 'bg-muted text-muted-foreground',
 }
 
-const bookingStatus = (status: string) => ({
-  label: placementStatusLabel(status),
-  className: statusClassName[status] ?? 'bg-muted text-muted-foreground',
-})
+// Cancelled is the one status with no stage; it keeps its own word.
+const bookingStatus = (booking: PortalExperienceBooking) => {
+  const stage = bookingStage(booking)
+  return stage
+    ? { label: PORTAL_SHOW_STAGE_LABELS[stage], className: statusClassName[stage] }
+    : { label: placementStatusLabel(booking.status), className: statusClassName.cancelled }
+}
 
 const displayDate = (value: string | null | undefined) => {
   if (!value) return null
@@ -93,14 +94,15 @@ const isRecentlyLive = (value: string | null): boolean => {
  * whose scheduled date is months old under conversations that started
  * yesterday — the opposite of how a client scans this list.
  */
-const STATUS_ORDER: Record<string, number> = {
+const STAGE_ORDER: Record<string, number> = {
   published: 0,
   recorded: 1,
   booked: 2,
-  in_progress: 3,
-  conversation_started: 4,
+  planned: 3,
+  talking: 4,
   cancelled: 5,
 }
+const stageRank = (booking: PortalExperienceBooking) => STAGE_ORDER[bookingStage(booking) ?? 'cancelled']
 
 interface JourneyStat {
   label: string
@@ -137,13 +139,13 @@ export default function PortalDashboardMvp() {
   const overview = overviewQuery.data ?? null
   const bookings = overview?.bookings ?? []
   const sortedBookings = [...bookings].sort((a, b) => {
-    const rank = (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4)
+    const rank = stageRank(a) - stageRank(b)
     if (rank !== 0) return rank
     // Newest movement first within a stage; date-less rows sink.
     return String(bookingDate(b) || '0000').localeCompare(String(bookingDate(a) || '0000'))
   })
   const activeBookings = bookings.filter((booking) => booking.status !== 'cancelled')
-  const published = activeBookings.filter((booking) => booking.status === 'published')
+  const published = activeBookings.filter((booking) => bookingStage(booking) === 'published')
   /*
    * A confirmed booking without a date yet is the most reassuring thing this
    * panel can show, and requiring an upcoming date dropped exactly those rows.
@@ -200,7 +202,7 @@ export default function PortalDashboardMvp() {
    * what it was worth, and it is the number a client repeats to other people.
    * Confirmed shows only — a conversation is not yet reach.
    */
-  const securedBookings = activeBookings.filter((booking) => !['conversation_started', 'in_progress'].includes(booking.status))
+  const securedBookings = activeBookings.filter((booking) => bookingStage(booking) !== 'talking')
   const combinedAudience = compactNumber(
     securedBookings.reduce((total, booking) => total + (
       typeof booking.audience_size === 'number' && Number.isFinite(booking.audience_size) && booking.audience_size > 0
@@ -211,7 +213,7 @@ export default function PortalDashboardMvp() {
 
   // The same count the Outreach page draws from, so "hosts emailed" here and
   // "pitch sent" there can never be two different numbers.
-  const journeyCounts = portalJourneyCounts(overview)
+  const journeyCounts = portalJourney(overview).counts
   const journeyStatus = portalJourneyStatus(journeyCounts)
   const journeySteps = portalJourneySteps(journeyCounts, review?.approved_count ?? 0)
 
@@ -221,23 +223,7 @@ export default function PortalDashboardMvp() {
   const latestLiveEpisodeUrl = latestLive?.episode_url ? safeExternalUrl(latestLive.episode_url) : null
 
   const journeyStats: JourneyStat[] = [
-    ...(outreach
-      ? [
-        // The queue first while there is one: during outreach it is the
-        // number that says how much is still to come.
-        ...(journeyCounts.queued > 0
-          ? [{ label: 'Pitches in queue', value: String(journeyCounts.queued), icon: CalendarClock }]
-          : []),
-        { label: 'Podcasts contacted', value: String(Math.max(outreach.podcasts_contacted, journeyCounts.emailed)), icon: Send },
-        { label: 'Replies', value: String(Math.max(outreach.replies, journeyCounts.replied)), icon: MessageSquare },
-        { label: 'Shows secured', value: String(securedBookings.length), icon: Mic2 },
-        { label: 'Published episodes', value: String(published.length), icon: Radio },
-      ]
-      : [
-        { label: 'Shows in progress', value: String(activeBookings.length), icon: Mic2 },
-        { label: 'Upcoming / in progress', value: String(activeBookings.length - published.length), icon: CalendarDays },
-        { label: 'Published episodes', value: String(published.length), icon: Radio },
-      ]),
+    ...portalStatTiles(journeyCounts).map((tile) => ({ label: tile.label, value: String(tile.value), icon: tile.icon })),
     ...(combinedAudience
       ? [{ label: 'Combined audience', value: combinedAudience, icon: Headphones }]
       : []),
@@ -523,7 +509,7 @@ export default function PortalDashboardMvp() {
                     && isUpcoming(booking.publish_date)
                   const status = goesLiveSoon
                     ? { label: 'Goes live soon', className: 'bg-violet-50 text-violet-700 border-violet-200' }
-                    : bookingStatus(booking.status)
+                    : bookingStatus(booking)
                   const podcastUrl = booking.podcast_url ? safeExternalUrl(booking.podcast_url) : null
                   const episodeUrl = booking.episode_url ? safeExternalUrl(booking.episode_url) : null
                   const audience = compactNumber(booking.audience_size)

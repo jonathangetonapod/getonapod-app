@@ -536,9 +536,36 @@ serve(async (req) => {
      * thrown away. */
     const positiveNumber = (value: unknown): number | null =>
       typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+    const journeys = new Map<Record<string, unknown>, { stage: string; sentAt: string | null; queuedAt: string | null } | null>()
+    for (const row of (targetsResult.data ?? []) as Array<Record<string, unknown>>) journeys.set(row, targetJourney(row))
+    /*
+     * A show counts as emailed on its own send record, which only a sync fills
+     * in. The sending platform's total is current, so between syncs it runs
+     * ahead. The difference can only be shows still marked scheduled, so that
+     * many of them (oldest in the campaign first, which is the order a
+     * campaign sends in) move to sent here, on the rows themselves. The page
+     * used to make this move in its counts only, so its pipeline said "Pitch
+     * sent 161" while the same rows in the list still said "Pitch scheduled".
+     * Both sides of the subtraction include shows that later became bookings.
+     */
+    const platformContacted = campaignResult.data
+      ? clampCount(((campaignResult.data.analytics ?? {}) as Record<string, unknown>).contacted_count)
+      : 0
+    let recordedEmailed = 0
+    const scheduled: Array<{ stage: string; sentAt: string | null; queuedAt: string | null }> = []
+    for (const journey of journeys.values()) {
+      if (!journey) continue
+      if (['contacted', 'replied', 'completed'].includes(journey.stage)) recordedEmailed += 1
+      else if (journey.stage === 'queued') scheduled.push(journey)
+    }
+    const toMove = Math.min(scheduled.length, Math.max(0, platformContacted - recordedEmailed))
+    scheduled
+      .sort((a, b) => String(a.queuedAt ?? '').localeCompare(String(b.queuedAt ?? '')))
+      .slice(0, toMove)
+      .forEach((journey) => { journey.stage = 'contacted' })
     const outreachTargets = ((targetsResult.data ?? []) as Array<Record<string, unknown>>)
       .flatMap((row) => {
-        const journey = targetJourney(row)
+        const journey = journeys.get(row) ?? null
         const shortlist = typeof row.shortlist_podcast_id === 'string'
           ? shortlistById.get(row.shortlist_podcast_id)
           : null

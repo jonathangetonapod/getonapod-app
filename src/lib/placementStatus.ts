@@ -8,6 +8,7 @@
 
 import type { WorkspaceClientBooking } from '@/services/clients'
 import type { PortalOutreachTarget } from '@/services/clientPortal'
+import type { PortalShowStage } from '@/lib/portalJourney'
 
 export type PlacementStatus = WorkspaceClientBooking['status']
 export type OutreachStage = PortalOutreachTarget['stage']
@@ -27,6 +28,20 @@ export const OUTREACH_STAGE_LABELS: Record<OutreachStage, string> = {
   contacted: 'Pitch sent',
   replied: 'Host replied',
   completed: 'Conversation closed',
+}
+
+/**
+ * Every stage a client can see a show at, one word set for every portal page.
+ * "Recording planned" is a conversation that already has a recording date but
+ * no final confirmation: real progress, and counted as a secured show.
+ */
+export const PORTAL_SHOW_STAGE_LABELS: Record<PortalShowStage, string> = {
+  ...OUTREACH_STAGE_LABELS,
+  talking: 'Talking to the host',
+  planned: 'Recording planned',
+  booked: 'Booked',
+  recorded: 'Recorded',
+  published: 'Live',
 }
 
 /**

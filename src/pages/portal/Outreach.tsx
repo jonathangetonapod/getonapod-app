@@ -8,16 +8,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { CalendarClock, Loader2, MessageSquare, Mic2, RefreshCw, Send } from 'lucide-react'
+import { Loader2, RefreshCw } from 'lucide-react'
 
 import { OutreachActivityList } from '@/components/portal/OutreachActivityList'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
+import { portalStatTiles } from '@/components/portal/portalStatTiles'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { usePortalExperience } from '@/hooks/usePortalExperience'
-import { OUTREACH_STAGE_LABELS, PLACEMENT_STATUS_LABELS } from '@/lib/placementStatus'
-import { outreachStageCounts, portalJourneyCounts, portalJourneyStatus } from '@/lib/portalJourney'
+import { PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
+import { plural } from '@/lib/plural'
+import { PORTAL_SHOW_STAGES, bookingStage, portalJourney, portalJourneyStatus, portalShowRows } from '@/lib/portalJourney'
 
 // Pitches take the portal's theme colour, so the chart wears the agency's
 // brand; episodes keep a green validated against a light surface.
@@ -68,8 +70,9 @@ export default function PortalOutreach() {
   const overview = overviewQuery.data ?? null
   const targets = useMemo(() => overview?.outreach_targets ?? [], [overview])
   const summary = overview?.outreach ?? null
-  const bookings = useMemo(
-    () => (overview?.bookings ?? []).filter((booking) => booking.status !== 'cancelled'),
+  // Live by the same rule the counts use: an episode dated ahead has not aired.
+  const liveBookings = useMemo(
+    () => (overview?.bookings ?? []).filter((booking) => bookingStage(booking) === 'published'),
     [overview],
   )
 
@@ -79,48 +82,34 @@ export default function PortalOutreach() {
   )
   const episodesByMonth = useMemo(
     () => bucketByMonth(
-      bookings.filter((booking) => booking.status === 'published').map((booking) => booking.publish_date),
+      liveBookings.map((booking) => booking.publish_date),
       6,
     ),
-    [bookings],
+    [liveBookings],
   )
   const hasMessageData = messagesByMonth.some((bucket) => bucket.count > 0)
   const hasEpisodeData = episodesByMonth.some((bucket) => bucket.count > 0)
 
   /*
-   * One count for the whole page. The tiles used to quote the sending
-   * platform's totals while the pipeline counted rows, and the two disagreed
-   * a few centimetres apart.
+   * One count for the whole page, and the same one the dashboard reads. The
+   * pipeline, the tiles, the filter chips and the list are all sums over each
+   * show's single stage, so they add up to one total.
    */
-  const stages = useMemo(() => outreachStageCounts(overview), [overview])
-  const counts = useMemo(() => portalJourneyCounts(overview), [overview])
+  const journey = useMemo(() => portalJourney(overview), [overview])
+  const rows = useMemo(() => portalShowRows(overview), [overview])
+  const counts = journey.counts
   const status = portalJourneyStatus(counts)
-  const totalTargets = stages.preparing + stages.queued + stages.contacted + stages.replied + stages.completed
 
-  const pipeline: PipelineRow[] = useMemo(() => {
-    const bookingCount = (statuses: string[]) => bookings.filter((booking) => statuses.includes(booking.status)).length
-    return [
-      { label: OUTREACH_STAGE_LABELS.preparing, count: stages.preparing },
-      { label: OUTREACH_STAGE_LABELS.queued, count: stages.queued },
-      { label: OUTREACH_STAGE_LABELS.contacted, count: stages.contacted },
-      { label: OUTREACH_STAGE_LABELS.replied, count: stages.replied + stages.completed },
-      { label: PLACEMENT_STATUS_LABELS.conversation_started, count: bookingCount(['conversation_started', 'in_progress']) },
-      { label: PLACEMENT_STATUS_LABELS.booked, count: bookingCount(['booked']) },
-      { label: PLACEMENT_STATUS_LABELS.recorded, count: bookingCount(['recorded']) },
-      { label: PLACEMENT_STATUS_LABELS.published, count: bookingCount(['published']) },
-    ]
-  }, [stages, bookings])
+  const pipeline: PipelineRow[] = PORTAL_SHOW_STAGES
+    // "Conversation closed" is the one stage most clients never reach; a row
+    // of nothing there only adds a word to explain.
+    .filter((stage) => stage !== 'completed' || journey.stages.completed > 0)
+    .map((stage) => ({ label: PORTAL_SHOW_STAGE_LABELS[stage], count: journey.stages[stage] }))
   const pipelineMax = Math.max(1, ...pipeline.map((row) => row.count))
-  const pipelineHasData = pipeline.some((row) => row.count > 0)
+  const pipelineHasData = journey.total > 0
 
-  // The platform's own totals where they run ahead of the per-show record.
-  const tiles = [
-    { label: 'Pitches in queue', hint: 'Written and scheduled to send', value: counts.queued, icon: CalendarClock },
-    { label: 'Hosts emailed', hint: 'Your pitch has gone out', value: Math.max(counts.emailed, summary?.podcasts_contacted ?? 0), icon: Send },
-    { label: 'Replies', hint: 'Hosts who wrote back', value: Math.max(counts.replied, summary?.replies ?? 0), icon: MessageSquare },
-    { label: 'Shows secured', hint: 'Booked, recorded or live', value: counts.secured, icon: Mic2 },
-  ]
-  const hasOutreach = Boolean(summary) || totalTargets > 0
+  const tiles = portalStatTiles(counts)
+  const hasOutreach = Boolean(summary) || journey.total > 0
 
   return (
     <PortalLayout>
@@ -156,7 +145,7 @@ export default function PortalOutreach() {
             <Card>
               <CardHeader>
                 <CardTitle>Where everything stands</CardTitle>
-                <CardDescription>Your pipeline right now, from first pitch to live episode.</CardDescription>
+                <CardDescription>Every show, from first pitch to live episode.</CardDescription>
               </CardHeader>
               <CardContent>
                 {status && (
@@ -167,10 +156,11 @@ export default function PortalOutreach() {
                 )}
                 {!pipelineHasData ? (
                   <p className="text-sm text-muted-foreground">
-                    Your pipeline fills in as soon as your team starts outreach for the shows you picked.
+                    This fills in as soon as your team starts outreach for the shows you picked.
                   </p>
                 ) : (
-                  <ul className="space-y-2.5" aria-label="Your pipeline">
+                  <>
+                  <ul className="space-y-2.5" aria-label="Your shows by stage">
                     {pipeline.map((row) => (
                       <li key={row.label} className="grid grid-cols-[7.5rem,1fr,2rem] items-center gap-2 sm:grid-cols-[9.5rem,1fr,2.5rem] sm:gap-3">
                         <span className={`text-xs sm:text-sm ${row.count > 0 ? 'font-medium' : 'text-muted-foreground'}`}>{row.label}</span>
@@ -184,6 +174,8 @@ export default function PortalOutreach() {
                       </li>
                     ))}
                   </ul>
+                  <p className="mt-4 text-sm text-muted-foreground">{plural(journey.total, 'show')} in total.</p>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -243,12 +235,12 @@ export default function PortalOutreach() {
                 <CardDescription>Show by show: when the pitch went out and what happened next.</CardDescription>
               </CardHeader>
               <CardContent>
-                {targets.length === 0 ? (
+                {rows.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
                     Outreach activity appears here once your team starts contacting the shows you picked.
                   </p>
                 ) : (
-                  <OutreachActivityList targets={targets} total={totalTargets} />
+                  <OutreachActivityList rows={rows} stages={journey.stages} total={journey.total} />
                 )}
               </CardContent>
             </Card>
