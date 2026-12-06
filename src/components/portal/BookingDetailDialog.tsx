@@ -161,10 +161,14 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved, talkingP
                 {timelineSteps(booking).map((step) => (
                   <li key={step.label} className="flex items-start gap-3">
                     {step.done
-                      ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                      : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/40" />}
+                      ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                      : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground/40" aria-hidden="true" />}
                     <div>
-                      <p className={`text-sm font-medium ${step.done ? '' : 'text-muted-foreground'}`}>{step.label}</p>
+                      <p className={`text-sm font-medium ${step.done ? '' : 'text-muted-foreground'}`}>
+                        {step.label}
+                        {/* The icon and its colour say done or not; say it in words too. */}
+                        <span className="sr-only">{step.done ? ' (done)' : ' (not yet)'}</span>
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {displayDate(step.date)
                           ?? (step.label === FIRST_STEP

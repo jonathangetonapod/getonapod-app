@@ -205,17 +205,40 @@ describe('PortalOutreach', () => {
     expect(screen.queryByText('Pitches emailed by month')).not.toBeInTheDocument()
   })
 
-  it('renders friendly empty states without outreach data', async () => {
+  it('before any outreach, shows one card that says nothing is needed', async () => {
     mockedUseExperience.mockReturnValue({
-      data: { outreach: null, outreach_targets: [], bookings: [] },
+      data: { outreach: null, outreach_targets: [], bookings: [], review: { awaiting_count: 0, dashboard_slug: 'taylor' } },
       isLoading: false,
       error: null,
     } as never)
 
     render(<PortalOutreach />)
 
-    expect(await screen.findByText(/Outreach activity appears here once your team starts contacting/)).toBeInTheDocument()
-    expect(screen.getByText(/This fills in as soon as/)).toBeInTheDocument()
+    expect(await screen.findByText('No outreach yet')).toBeInTheDocument()
+    expect(screen.getByText(/Nothing needed from you right now/)).toBeInTheDocument()
+    // One card, not an empty chart above an empty list.
+    expect(screen.queryByText('Where everything stands')).not.toBeInTheDocument()
+    expect(screen.queryByText('Outreach activity')).not.toBeInTheDocument()
+  })
+
+  it('before any outreach, sends the client to the shortlist when picks are waiting', async () => {
+    mockedUseExperience.mockReturnValue({
+      data: { outreach: null, outreach_targets: [], bookings: [], review: { awaiting_count: 4, dashboard_slug: 'taylor' } },
+      isLoading: false,
+      error: null,
+    } as never)
+
+    render(<PortalOutreach />)
+
+    expect(await screen.findByRole('link', { name: 'Review 4 new shows' })).toHaveAttribute('href', '/client/taylor?from=portal')
+  })
+
+  it('while loading, shows a placeholder that screen readers announce once', () => {
+    mockedUseExperience.mockReturnValue({ data: undefined, isLoading: true, error: null } as never)
+    render(<PortalOutreach />)
+    const status = screen.getByRole('status')
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status).toHaveTextContent('Loading your outreach')
   })
 
   /*

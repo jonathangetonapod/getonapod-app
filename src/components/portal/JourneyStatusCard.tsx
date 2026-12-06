@@ -41,7 +41,9 @@ export const JourneyStatusCard = ({ status, steps, timing }: JourneyStatusCardPr
           </Link>
         </Button>
       </div>
-      <ol className="grid grid-cols-3 gap-x-2 gap-y-4 border-t border-primary/10 bg-card/60 px-6 py-4 sm:grid-cols-6">
+      <ol
+        aria-label={currentIndex >= 0 ? `Progress: step ${currentIndex + 1} of ${steps.length}, ${steps[currentIndex].label}` : `Progress: not started, ${steps.length} steps`}
+        className="grid grid-cols-3 gap-x-2 gap-y-4 border-t border-primary/10 bg-card/60 px-6 py-4 sm:grid-cols-6">
         {steps.map((step, index) => {
           const current = index === currentIndex
           return (

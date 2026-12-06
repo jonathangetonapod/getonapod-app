@@ -424,6 +424,8 @@ describe('PortalDashboardMvp', () => {
       const data = overview()
       data.bookings[1] = { ...data.bookings[1], publish_date: publishDate }
       mockedGetExperience.mockResolvedValue(data)
+      // Each render stands alone: no cached overview from the previous one.
+      window.sessionStorage.removeItem('client_portal_overview')
       return renderPage()
     }
 

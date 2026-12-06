@@ -5,7 +5,6 @@ import {
   Download,
   ExternalLink,
   Headphones,
-  Loader2,
   Mic2,
   Radio,
   RefreshCw,
@@ -24,6 +23,7 @@ import { RecentActivityCard } from '@/components/portal/RecentActivityCard'
 import { ShowFacts } from '@/components/portal/ShowFacts'
 import { TeamContactCard } from '@/components/portal/TeamContactCard'
 import { PortalLayout } from '@/components/portal/PortalLayout'
+import { DashboardSkeleton, ShowListSkeleton } from '@/components/portal/PortalSkeletons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -244,6 +244,8 @@ export default function PortalDashboardMvp() {
           </div>
         )}
 
+        {overviewQuery.isLoading && !overview && <DashboardSkeleton />}
+
         {/* The one thing to do next, above everything else. Shortlist review
             is one of its rules, so it no longer needs a card of its own. */}
         {overview && (
@@ -261,7 +263,7 @@ export default function PortalDashboardMvp() {
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               Shortlist reviewed: {review.approved_count} {review.approved_count === 1 ? 'pick' : 'picks'}. New shows appear here first.
             </p>
-            <a className="font-medium text-primary hover:underline" href={reviewHref}>
+            <a className="font-medium text-primary hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" href={reviewHref}>
               Open your shortlist
             </a>
           </div>
@@ -458,9 +460,7 @@ export default function PortalDashboardMvp() {
                 session may have expired" under panels still rendering the
                 stale data; the banner above owns that state now. */}
             {overviewQuery.isLoading && !overview ? (
-              <div className="flex min-h-40 items-center justify-center gap-2 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" /> Loading your shows…
-              </div>
+              <ShowListSkeleton />
             ) : overviewQuery.error && !overview ? (
               <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center">
                 <p className="text-sm text-destructive">
@@ -482,7 +482,7 @@ export default function PortalDashboardMvp() {
                   <p className="max-w-md text-sm">
                     A show appears here once a host starts a conversation about having you on.{' '}
                     {plural(journeyCounts.inOutreach, 'show')} {journeyCounts.inOutreach === 1 ? 'is' : 'are'} in outreach right now.{' '}
-                    <Link to="/portal/outreach" className="font-medium text-primary hover:underline">See outreach</Link>
+                    <Link to="/portal/outreach" className="font-medium text-primary hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">See outreach</Link>
                   </p>
                 ) : (
                   <p className="text-sm">They appear here as your team books them.</p>
@@ -504,7 +504,7 @@ export default function PortalDashboardMvp() {
                   const episodeUrl = booking.episode_url ? safeExternalUrl(booking.episode_url) : null
                   const date = displayDate(bookingDate(booking))
                   return (
-                    <div key={booking.id} className="flex gap-3 py-4 first:pt-0 last:pb-0">
+                    <div key={booking.id} className="flex flex-wrap gap-3 py-4 first:pt-0 last:pb-0 sm:flex-nowrap">
                       {booking.podcast_image_url ? (
                         <img
                           src={booking.podcast_image_url}
@@ -520,7 +520,7 @@ export default function PortalDashboardMvp() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-start gap-2">
                           {podcastUrl ? (
-                            <a href={podcastUrl} target="_blank" rel="noreferrer" title={booking.podcast_name} className="min-w-0 break-words font-medium line-clamp-2 hover:underline">
+                            <a href={podcastUrl} target="_blank" rel="noreferrer" title={booking.podcast_name} className="min-w-0 break-words font-medium line-clamp-2 hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                               {booking.podcast_name}
                             </a>
                           ) : (
@@ -533,7 +533,9 @@ export default function PortalDashboardMvp() {
                         </p>
                         <ShowFacts fitReason={booking.fit_reasons?.[0]} audienceSize={booking.audience_size} rating={booking.rating} />
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 self-center">
+                      {/* Under the show on a phone, lined up with its name, so the
+                          buttons never squeeze the title to a word per line. */}
+                      <div className="flex basis-full items-center gap-2 pl-[3.75rem] sm:basis-auto sm:shrink-0 sm:self-center sm:pl-0">
                         {episodeUrl && (
                           <Button asChild variant="outline" size="sm">
                             <a href={episodeUrl} target="_blank" rel="noreferrer">

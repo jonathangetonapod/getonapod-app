@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Mic2, Plus, Radio, RefreshCw } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Mic2, Plus, Radio, RefreshCw } from 'lucide-react'
 
 import { AddCalendarEventDialog } from '@/components/portal/AddCalendarEventDialog'
 import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
+import { CalendarSkeleton } from '@/components/portal/PortalSkeletons'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
 import { Button } from '@/components/ui/button'
@@ -160,9 +161,7 @@ export default function PortalCalendar() {
         </div>
 
         {overviewQuery.isLoading ? (
-          <div className="flex min-h-52 items-center justify-center gap-2 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" /> Loading your calendar…
-          </div>
+          <CalendarSkeleton />
         ) : overviewQuery.error ? (
           <div className="flex min-h-52 flex-col items-center justify-center gap-3 text-center">
             <p className="text-sm text-destructive">We couldn’t load your calendar right now. Try again in a moment, or sign in again if it keeps happening.</p>

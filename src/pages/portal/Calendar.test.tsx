@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PortalCalendar from '@/pages/portal/Calendar'
 import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
@@ -96,6 +96,9 @@ describe('PortalCalendar', () => {
     expect(await screen.findByText('Hosted by Jamie Rivera')).toBeInTheDocument()
     expect(screen.getByLabelText('Progress')).toBeInTheDocument()
     expect(screen.getByText('Talking to the host')).toBeInTheDocument()
+    // Each timeline step says in words whether it is done, not only by icon colour.
+    const steps = within(screen.getByLabelText('Progress')).getAllByRole('listitem')
+    for (const step of steps) expect(step.textContent).toMatch(/\((done|not yet)\)/u)
   })
 
   it('offers a Google Calendar link for the dates on a placement', async () => {

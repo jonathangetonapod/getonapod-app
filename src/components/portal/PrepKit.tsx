@@ -96,7 +96,7 @@ export const PrepKit = ({ booking, stage, fallbackTalkingPoints, checklist = REC
           <ul className="space-y-1">
             {guides.map((guide) => (
               <li key={guide.id}>
-                <Link to={`/portal/resources?resource=${guide.id}`} className="font-medium text-primary hover:underline">
+                <Link to={`/portal/resources?resource=${guide.id}`} className="font-medium text-primary hover:underline rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                   {guide.title}
                 </Link>
               </li>

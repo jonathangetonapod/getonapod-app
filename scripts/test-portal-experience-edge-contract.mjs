@@ -140,6 +140,8 @@ assert.match(edge, /count > 0\s*\?\s*\{ value: [^}]*count, source: 'Apple Podcas
 // Reply outcomes come through the address-free SQL function, and a missing
 // function costs the outcomes, not the overview.
 assert.match(edge, /admin\.rpc\('portal_target_reply_outcomes_v1', \{ p_client_id: clientId \}\)\s*\.then\(\(\{ data, error \}\) => \(error \? \[\]/u)
+// Started before the first round, so it must never be left rejecting.
+assert.match(edge, /const outcomeRowsPromise[\s\S]{0,400}?\.catch\(\(\) => \[\]\)/u)
 const migration = readFileSync('supabase/migrations/20261206000400_portal_reply_outcomes.sql', 'utf8')
 assert.match(migration, /RETURNS TABLE \(target_id UUID, interest_value INTEGER\)/u)
 assert.match(migration, /WHERE target\.client_id = p_client_id/u)

@@ -15,7 +15,8 @@ interface StorageWindow {
 }
 
 const SESSION_KEYS = ['client_portal_session', 'client_portal_client'] as const
-const CLEAR_KEYS = [...SESSION_KEYS, 'podcast-cart'] as const
+// client_portal_overview is the cached overview (portalOverviewSnapshot.ts).
+const CLEAR_KEYS = [...SESSION_KEYS, 'podcast-cart', 'client_portal_overview'] as const
 
 export function createPortalSessionStore<
   TSession extends StoredPortalSession,

@@ -8,9 +8,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { RefreshCw, Send } from 'lucide-react'
 
 import { OutreachActivityList } from '@/components/portal/OutreachActivityList'
+import { OutreachSkeleton } from '@/components/portal/PortalSkeletons'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
 import { portalStatTiles } from '@/components/portal/portalStatTiles'
@@ -109,6 +110,15 @@ export default function PortalOutreach() {
   const pipelineHasData = journey.total > 0
 
   const tiles = portalStatTiles(counts)
+  /*
+   * Before the first pitch there is nothing to chart and nothing to list.
+   * Two empty cards read as a broken page; one card says what happens next
+   * and whether anything is needed from the client.
+   */
+  const noOutreachYet = !pipelineHasData && rows.length === 0
+  const awaitingReview = overview?.review?.awaiting_count ?? 0
+  const reviewSlug = overview?.review?.dashboard_slug
+  const reviewHref = reviewSlug ? `/client/${encodeURIComponent(reviewSlug)}?from=portal` : null
   const hasOutreach = Boolean(summary) || journey.total > 0
 
   return (
@@ -122,9 +132,7 @@ export default function PortalOutreach() {
         </div>
 
         {overviewQuery.isLoading ? (
-          <div className="flex min-h-52 items-center justify-center gap-2 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" /> Loading your outreach…
-          </div>
+          <OutreachSkeleton />
         ) : overviewQuery.error ? (
           <div className="flex min-h-52 flex-col items-center justify-center gap-3 text-center">
             <p className="text-sm text-destructive">We couldn’t load your outreach right now. Try again in a moment, or sign in again if it keeps happening.</p>
@@ -142,6 +150,31 @@ export default function PortalOutreach() {
               </div>
             )}
 
+            {noOutreachYet ? (
+              <Card>
+                <CardContent className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Send className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                  <h2 className="text-lg font-semibold">No outreach yet</h2>
+                  {awaitingReview > 0 && reviewHref ? (
+                    <>
+                      <p className="max-w-md text-sm text-muted-foreground">
+                        Pick the shows you like from your shortlist and your team starts pitching them.
+                      </p>
+                      <Button asChild>
+                        <a href={reviewHref}>Review {plural(awaitingReview, 'new show')}</a>
+                      </Button>
+                    </>
+                  ) : (
+                    <p className="max-w-md text-sm text-muted-foreground">
+                      Nothing needed from you right now. Your team is preparing the first pitches, and each show appears here once it goes out.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ) : (
+            <>
             <Card>
               <CardHeader>
                 <CardTitle>Where everything stands</CardTitle>
@@ -244,6 +277,8 @@ export default function PortalOutreach() {
                 )}
               </CardContent>
             </Card>
+            </>
+            )}
           </>
         )}
       </div>

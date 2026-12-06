@@ -2,7 +2,12 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 
-afterEach(() => cleanup())
+afterEach(() => {
+  cleanup()
+  // The portal caches its last overview per tab; one test's data must not
+  // become the next test's starting point.
+  try { window.sessionStorage.removeItem('client_portal_overview') } catch { /* no storage */ }
+})
 
 class ResizeObserverMock {
   observe() {}

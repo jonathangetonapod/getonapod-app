@@ -432,6 +432,16 @@ serve(async (req) => {
       return jsonResponse(req, METHODS, 200, { success: true })
     }
 
+    // Started now and awaited with the second round: it needs nothing from
+    // the first, and every round trip here is time the client waits. A
+    // missing function (migration not yet applied) costs the outcomes, not
+    // the whole overview.
+    const outcomeRowsPromise: Promise<Array<Record<string, unknown>>> = Promise.resolve(
+      admin.rpc('portal_target_reply_outcomes_v1', { p_client_id: clientId })
+        .then(({ data, error }) => (error ? [] : (data ?? []) as Array<Record<string, unknown>>)),
+    )
+      // Never left rejecting: if the first round throws, nothing awaits this.
+      .catch(() => [])
     const [
       clientResult,
       bookingsResult,
@@ -726,7 +736,12 @@ serve(async (req) => {
       const id = shortlistIdByTarget.get(target.id)
       return id ? [id] : []
     })
-    const [bookingDetails, targetFits, outcomeRows] = await Promise.all([
+    const catalogIds = [...bookingShortlistIds, ...targetShortlistIds].flatMap((id) => {
+      const podcastId = shortlistById.get(id)?.podcast_id
+      return typeof podcastId === 'string' ? [podcastId] : []
+    })
+    // One round for every enrichment lookup: none depends on another.
+    const [bookingDetails, targetFits, outcomeRows, catalogRows] = await Promise.all([
       inChunks(bookingShortlistIds, async (ids) => {
         const { data, error } = await admin
           .from('client_dashboard_podcasts')
@@ -745,24 +760,17 @@ serve(async (req) => {
         if (error) throw new HttpError(500, 'OVERVIEW_LOOKUP_FAILED', 'Your overview could not be loaded')
         return (data ?? []) as Array<Record<string, unknown>>
       }),
-      // A missing function (migration not yet applied) costs the outcomes,
-      // not the whole overview.
-      admin.rpc('portal_target_reply_outcomes_v1', { p_client_id: clientId })
-        .then(({ data, error }) => (error ? [] : (data ?? []) as Array<Record<string, unknown>>)),
+      outcomeRowsPromise,
+      inChunks(catalogIds, async (ids) => {
+        const { data, error } = await admin
+          .from('podcasts')
+          .select('podscan_id,itunes_rating,itunes_rating_count,host_name')
+          .in('podscan_id', ids)
+        // The catalog only adds ratings and host names; without it the page
+        // still has everything it needs.
+        return error ? [] : (data ?? []) as Array<Record<string, unknown>>
+      }),
     ])
-    const catalogIds = [...bookingShortlistIds, ...targetShortlistIds].flatMap((id) => {
-      const podcastId = shortlistById.get(id)?.podcast_id
-      return typeof podcastId === 'string' ? [podcastId] : []
-    })
-    const catalogRows = await inChunks(catalogIds, async (ids) => {
-      const { data, error } = await admin
-        .from('podcasts')
-        .select('podscan_id,itunes_rating,itunes_rating_count,host_name')
-        .in('podscan_id', ids)
-      // The catalog only adds ratings and host names; without it the page
-      // still has everything it needs.
-      return error ? [] : (data ?? []) as Array<Record<string, unknown>>
-    })
     const detailByShortlist = new Map(bookingDetails.map((row) => [String(row.id), row]))
     const fitByShortlist = new Map(targetFits.map((row) => [String(row.id), row]))
     const catalogByPodcast = new Map(catalogRows.map((row) => [String(row.podscan_id), row]))

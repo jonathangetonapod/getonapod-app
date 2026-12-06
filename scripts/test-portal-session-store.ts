@@ -43,4 +43,10 @@ assert.throws(
   /does not match/,
 )
 
+// Signing out also drops the cached overview, so the next person on this
+// device never sees the last client's portal while theirs loads.
+persistentWindow.sessionStorage.setItem('client_portal_overview', '{"clientId":"client-id"}')
+firstStore.clear()
+assert.equal(persistentWindow.sessionStorage.getItem('client_portal_overview'), null)
+
 console.log('Portal session storage fallback checks passed')

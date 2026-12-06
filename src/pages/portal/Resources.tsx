@@ -4,6 +4,7 @@ import { PortalLayout } from '@/components/portal/PortalLayout'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { isPortalAuthError, usePortalExperience } from '@/hooks/usePortalExperience'
 import { usePortalGuestResources } from '@/hooks/usePortalGuestResources'
+import { ResourcesSkeleton } from '@/components/portal/PortalSkeletons'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -19,7 +20,6 @@ import {
   Search,
   Star,
   Clock,
-  Loader2,
   FileText,
   Mic,
   TrendingUp,
@@ -270,8 +270,12 @@ export default function PortalResources() {
   if (isLoading) {
     return (
       <PortalLayout>
-        <div className="flex items-center justify-center h-96">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-3xl font-bold">Guest Resources</h1>
+            <p className="text-muted-foreground mt-2">Everything you need to be a successful podcast guest</p>
+          </div>
+          <ResourcesSkeleton />
         </div>
       </PortalLayout>
     )
