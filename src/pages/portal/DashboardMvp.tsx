@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
-  ArrowRight,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -11,7 +10,6 @@ import {
   Mic2,
   Radio,
   RefreshCw,
-  Send,
   Sparkles,
   Star,
 } from 'lucide-react'
@@ -20,8 +18,11 @@ import { Link } from 'react-router-dom'
 
 import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
 import { JourneyStatusCard } from '@/components/portal/JourneyStatusCard'
+import { NextStepCard } from '@/components/portal/NextStepCard'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
-import { portalStatTiles } from '@/components/portal/portalStatTiles'
+import { dashboardStatTiles, statGridClasses } from '@/components/portal/portalStatTiles'
+import { RecentActivityCard } from '@/components/portal/RecentActivityCard'
+import { TeamContactCard } from '@/components/portal/TeamContactCard'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,6 +30,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Switch } from '@/components/ui/switch'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { usePortalExperience } from '@/hooks/usePortalExperience'
+import { usePortalReadOnly } from '@/hooks/usePortalReadOnly'
+import { portalActivity } from '@/lib/portalActivity'
+import { resolveTeamContact, stageTimingLine } from '@/lib/portalConfig'
+import { portalNextSteps } from '@/lib/portalNextStep'
 import { safeExternalUrl } from '@/lib/externalUrl'
 import { compactNumber } from '@/lib/compactNumber'
 import { PORTAL_SHOW_STAGE_LABELS, placementStatusLabel } from '@/lib/placementStatus'
@@ -104,16 +109,11 @@ const STAGE_ORDER: Record<string, number> = {
 }
 const stageRank = (booking: PortalExperienceBooking) => STAGE_ORDER[bookingStage(booking) ?? 'cancelled']
 
-interface JourneyStat {
-  label: string
-  value: string
-  icon: typeof Send
-}
-
 export default function PortalDashboardMvp() {
   const { client, branding } = useClientPortal()
   const brandName = branding?.name?.trim() || 'Your team'
   const overviewQuery = usePortalExperience()
+  const readOnly = usePortalReadOnly()
   const queryClient = useQueryClient()
   const [detailBooking, setDetailBooking] = useState<PortalExperienceBooking | null>(null)
   // Optimistic so the switch answers immediately; the refetch is the truth.
@@ -181,7 +181,6 @@ export default function PortalDashboardMvp() {
     ?? (overview ? overview.profile.notifications_enabled !== false : false)
 
   const review = overview?.review ?? null
-  const outreach = overview?.outreach ?? null
   const pitchProfile = overview?.pitch_profile ?? null
   const mediaKitUrl = overview?.profile.media_kit_url ? safeExternalUrl(overview.profile.media_kit_url) : null
   const reviewHref = client?.dashboard_slug
@@ -222,18 +221,22 @@ export default function PortalDashboardMvp() {
     .sort((a, b) => String(b.publish_date).localeCompare(String(a.publish_date)))[0] ?? null
   const latestLiveEpisodeUrl = latestLive?.episode_url ? safeExternalUrl(latestLive.episode_url) : null
 
-  const journeyStats: JourneyStat[] = [
-    ...portalStatTiles(journeyCounts).map((tile) => ({ label: tile.label, value: String(tile.value), icon: tile.icon })),
-    ...(combinedAudience
-      ? [{ label: 'Combined audience', value: combinedAudience, icon: Headphones }]
-      : []),
-  ]
-  const statsGridClass = {
-    3: 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4',
-    4: 'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4',
-    5: 'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5',
-    6: 'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-6',
-  }[journeyStats.length] ?? 'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4'
+  /*
+   * Only numbers that have happened, best outcome first. The combined audience
+   * of secured shows rides on the secured tile rather than taking a tile of
+   * its own.
+   */
+  const statTiles = dashboardStatTiles(journeyCounts).map((tile) => (
+    tile.key === 'secured' && combinedAudience ? { ...tile, hint: `${combinedAudience} combined audience` } : tile
+  ))
+  const statGrid = statGridClasses(statTiles.length)
+
+  const nextSteps = portalNextSteps(overview, { reviewHref })
+  const teamContact = resolveTeamContact(client?.id)
+  const activity = portalActivity(overview)
+  const currentStepIndex = journeySteps.reduce((latest, step, index) => (step.reached ? index : latest), -1)
+  const timingLine = stageTimingLine(currentStepIndex)
+  const clientName = client?.name?.trim() || 'Client'
 
   return (
     <PortalLayout>
@@ -261,35 +264,23 @@ export default function PortalDashboardMvp() {
             a session-expired card halfway down the page. */}
         {overviewQuery.isError && overview && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900">
-            <p>This page could not refresh — you are looking at earlier data. If this keeps happening, sign in again.</p>
+            <p>This page could not refresh, so you are looking at earlier data. If this keeps happening, sign in again.</p>
             <Button type="button" size="sm" variant="outline" onClick={() => void overviewQuery.refetch()}>
               <RefreshCw className="mr-2 h-3.5 w-3.5" />Try again
             </Button>
           </div>
         )}
 
-        {reviewHref && review && review.awaiting_count > 0 && (
-          <Card className="border-primary/30 bg-primary/5">
-            <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="font-semibold">
-                  {review.awaiting_count === 1
-                    ? '1 podcast is waiting for your review'
-                    : `${review.awaiting_count} podcasts are waiting for your review`}
-                </p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Mark the shows you are interested in and your team starts the outreach.
-                  {review.approved_count > 0 ? ` You have picked ${review.approved_count} so far.` : ''}
-                </p>
-              </div>
-              <Button asChild>
-                <a href={reviewHref}>
-                  Review shortlist
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </a>
-              </Button>
-            </CardContent>
-          </Card>
+        {/* The one thing to do next, above everything else. Shortlist review
+            is one of its rules, so it no longer needs a card of its own. */}
+        {overview && (
+          <NextStepCard
+            steps={nextSteps}
+            readOnly={readOnly}
+            contact={teamContact}
+            clientName={clientName}
+            onOpenBooking={setDetailBooking}
+          />
         )}
         {reviewHref && review && review.awaiting_count === 0 && review.total_visible > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-sm shadow-sm">
@@ -357,11 +348,11 @@ export default function PortalDashboardMvp() {
                          * feedback at all.
                          */
                         if (!navigator.clipboard?.writeText) {
-                          toast.error('Copying is blocked in this browser — open the episode with Listen and share from there.')
+                          toast.error('Copying is blocked in this browser. Open the episode with Listen and share from there.')
                           return
                         }
                         navigator.clipboard.writeText(latestLiveEpisodeUrl).then(
-                          () => toast.success('Episode link copied — share it anywhere.'),
+                          () => toast.success('Episode link copied. Share it anywhere.'),
                           () => toast.error('The link could not be copied.'),
                         )
                       }}
@@ -376,18 +367,42 @@ export default function PortalDashboardMvp() {
           </Card>
         )}
 
-        {journeyStatus && !awaitingShortlist && <JourneyStatusCard status={journeyStatus} steps={journeySteps} />}
-
-        {/* Only once there is data to summarize. Rendered unconditionally,
-            these tiles asserted "0" of everything during loading and kept
-            asserting it after a failed fetch — a confidently wrong dashboard
-            above an error card that said the numbers could not be loaded. */}
+        {/* Two columns on a wide screen (where things stand and the numbers on
+            the left; the team and recent activity on the right). On a phone
+            the wrappers dissolve so the team sits right below the tracker. */}
         {overview && !awaitingShortlist && (
-        <div className={statsGridClass}>
-          {journeyStats.map((stat) => (
-            <PortalStatTile key={stat.label} label={stat.label} value={stat.value} icon={stat.icon} />
-          ))}
-        </div>
+          <div className="flex flex-col gap-6 lg:grid lg:grid-cols-3 lg:items-start">
+            <div className="contents lg:col-span-2 lg:flex lg:flex-col lg:gap-6">
+              {journeyStatus && (
+                <div className="order-1 lg:order-none">
+                  <JourneyStatusCard status={journeyStatus} steps={journeySteps} timing={timingLine} />
+                </div>
+              )}
+              {/* Only once there is data to summarize, and only numbers above
+                  zero: a confident 0 over an error card, or a row of zeros in
+                  week one, both read as a broken page. */}
+              {statTiles.length > 0 && (
+                <div className={`order-3 lg:order-none ${statGrid.grid}`}>
+                  {statTiles.map((tile, index) => (
+                    <PortalStatTile key={tile.key} label={tile.label} value={tile.value} icon={tile.icon} hint={tile.hint} className={statGrid.item(index)} />
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="contents lg:flex lg:flex-col lg:gap-6">
+              {teamContact && (
+                <div className="order-2 lg:order-none">
+                  <TeamContactCard contact={teamContact} clientName={clientName} readOnly={readOnly} />
+                </div>
+              )}
+              <div className="order-4 lg:order-none">
+                <RecentActivityCard events={activity} />
+              </div>
+            </div>
+          </div>
+        )}
+        {overview && awaitingShortlist && teamContact && (
+          <TeamContactCard contact={teamContact} clientName={clientName} readOnly={readOnly} />
         )}
 
         {(upcomingRecordings.length > 0 || upcomingReleases.length > 0) && (
@@ -615,7 +630,7 @@ export default function PortalDashboardMvp() {
             </div>
             <Switch
               checked={emailUpdates}
-              disabled={notificationsMutation.isPending || !client?.id || !overview}
+              disabled={readOnly || notificationsMutation.isPending || !client?.id || !overview}
               onCheckedChange={(next) => notificationsMutation.mutate(next)}
               aria-label="Email updates"
             />

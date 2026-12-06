@@ -5,6 +5,7 @@ interface PortalStatTileProps {
   value: string | number
   icon: LucideIcon
   hint?: string
+  className?: string
 }
 
 /**
@@ -12,8 +13,8 @@ interface PortalStatTileProps {
  * drew their own tile, in two layouts; a client moving between the tabs should
  * see the same figure in the same shape.
  */
-export const PortalStatTile = ({ label, value, icon: Icon, hint }: PortalStatTileProps) => (
-  <div className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
+export const PortalStatTile = ({ label, value, icon: Icon, hint, className }: PortalStatTileProps) => (
+  <div className={`rounded-xl border bg-card p-4 shadow-sm sm:p-5 ${className ?? ''}`}>
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">{label}</p>
