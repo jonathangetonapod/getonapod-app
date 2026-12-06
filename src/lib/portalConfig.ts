@@ -76,3 +76,16 @@ export function stageTimingLine(
   const value = key ? timing[key]?.trim() : null
   return key && value ? `${TIMING_LABELS[key]} usually takes ${value}.` : null
 }
+
+/*
+ * The tech checklist in a booked show's prep kit. General recording advice,
+ * the same for every show; edit it here. An empty list hides the section.
+ */
+export const RECORDING_TECH_CHECKLIST: string[] = [
+  'Use a USB or XLR microphone if you have one, or wired earbuds with a mic',
+  "Wear headphones so the host's voice does not echo back",
+  'Find a quiet room with soft surfaces and close the door',
+  'Use a wired connection or sit close to your router',
+  'Turn off notifications on your computer and phone',
+  'Join five minutes early to test sound with the host',
+]

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Headphones, Star } from 'lucide-react'
+import { Headphones } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { compactNumber } from '@/lib/compactNumber'
-import { PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
+import { ShowFacts } from '@/components/portal/ShowFacts'
+import { PORTAL_SHOW_STAGE_LABELS, REPLY_OUTCOME_LABELS } from '@/lib/placementStatus'
 import { plural } from '@/lib/plural'
 import type { PortalShowRow, PortalShowStage } from '@/lib/portalJourney'
 import { cn } from '@/lib/utils'
@@ -22,6 +22,12 @@ const stageClassName: Record<PortalShowStage, string> = {
   recorded: 'bg-violet-50 text-violet-700 border-violet-200',
   published: 'bg-emerald-50 text-emerald-800 border-emerald-200',
 }
+
+const outcomeClassName = {
+  interested: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  declined: 'bg-muted text-muted-foreground',
+  follow_up: 'bg-amber-50 text-amber-800 border-amber-200',
+} as const
 
 // Best news first, which is also the order worth reading in.
 const FILTER_ORDER: PortalShowStage[] = [
@@ -120,8 +126,7 @@ export const OutreachActivityList = ({ rows, stages, total }: OutreachActivityLi
       <ul className="divide-y">
         {visible.map((row) => {
           const target = row.target
-          const audience = compactNumber(row.booking?.audience_size ?? target?.audience_size)
-          const rating = row.booking?.itunes_rating ?? target?.itunes_rating
+          const outcome = target?.stage === 'replied' || target?.stage === 'completed' ? target.reply_outcome : null
           return (
             <li key={row.key} className="flex gap-3 py-3.5 first:pt-0 last:pb-0">
               {row.imageUrl ? (
@@ -132,29 +137,22 @@ export const OutreachActivityList = ({ rows, stages, total }: OutreachActivityLi
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <p className="min-w-0 truncate font-medium">{row.name}</p>
+                <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+                  <p className="min-w-0 break-words font-medium line-clamp-2" title={row.name}>{row.name}</p>
                   <Badge variant="outline" className={`shrink-0 ${stageClassName[row.stage] ?? 'bg-muted text-muted-foreground'}`}>
                     {PORTAL_SHOW_STAGE_LABELS[row.stage] ?? String(row.stage).replace(/_/gu, ' ')}
                   </Badge>
+                  {outcome && (
+                    <Badge variant="outline" className={`shrink-0 ${outcomeClassName[outcome]}`}>{REPLY_OUTCOME_LABELS[outcome]}</Badge>
+                  )}
                 </div>
                 <p className="mt-0.5 text-sm text-muted-foreground">{rowDetail(row)}</p>
-                {(audience || rating || (target && (target.opens > 0 || target.replies > 0))) && (
-                  <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    {audience && (
-                      <span className="inline-flex items-center gap-1">
-                        <Headphones className="h-3 w-3" aria-hidden="true" />{audience} listeners
-                      </span>
-                    )}
-                    {rating ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Star className="h-3 w-3 text-amber-500" aria-hidden="true" />{Number(rating).toFixed(1)}
-                      </span>
-                    ) : null}
-                    {target && target.opens > 0 && <span>{plural(target.opens, 'open')}</span>}
-                    {target && target.replies > 0 && <span>{plural(target.replies, 'reply', 'replies')}</span>}
-                  </p>
-                )}
+                <ShowFacts
+                  fitReason={(row.booking?.fit_reasons ?? target?.fit_reasons)?.[0]}
+                  audienceSize={row.booking?.audience_size ?? target?.audience_size}
+                  rating={row.booking?.rating ?? target?.rating}
+                  extra={target && target.opens > 0 ? [plural(target.opens, 'open')] : []}
+                />
               </div>
             </li>
           )

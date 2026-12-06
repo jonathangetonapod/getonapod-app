@@ -11,7 +11,6 @@ import {
   Radio,
   RefreshCw,
   Sparkles,
-  Star,
 } from 'lucide-react'
 
 import { Link } from 'react-router-dom'
@@ -22,6 +21,7 @@ import { NextStepCard } from '@/components/portal/NextStepCard'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
 import { dashboardStatTiles, statGridClasses } from '@/components/portal/portalStatTiles'
 import { RecentActivityCard } from '@/components/portal/RecentActivityCard'
+import { ShowFacts } from '@/components/portal/ShowFacts'
 import { TeamContactCard } from '@/components/portal/TeamContactCard'
 import { PortalLayout } from '@/components/portal/PortalLayout'
 import { Badge } from '@/components/ui/badge'
@@ -527,7 +527,6 @@ export default function PortalDashboardMvp() {
                     : bookingStatus(booking)
                   const podcastUrl = booking.podcast_url ? safeExternalUrl(booking.podcast_url) : null
                   const episodeUrl = booking.episode_url ? safeExternalUrl(booking.episode_url) : null
-                  const audience = compactNumber(booking.audience_size)
                   const date = displayDate(bookingDate(booking))
                   return (
                     <div key={booking.id} className="flex gap-3 py-4 first:pt-0 last:pb-0">
@@ -544,29 +543,20 @@ export default function PortalDashboardMvp() {
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-start gap-2">
                           {podcastUrl ? (
-                            <a href={podcastUrl} target="_blank" rel="noreferrer" className="truncate font-medium hover:underline">
+                            <a href={podcastUrl} target="_blank" rel="noreferrer" title={booking.podcast_name} className="min-w-0 break-words font-medium line-clamp-2 hover:underline">
                               {booking.podcast_name}
                             </a>
                           ) : (
-                            <p className="truncate font-medium">{booking.podcast_name}</p>
+                            <p title={booking.podcast_name} className="min-w-0 break-words font-medium line-clamp-2">{booking.podcast_name}</p>
                           )}
                           <Badge variant="outline" className={`shrink-0 ${status.className}`}>{status.label}</Badge>
                         </div>
                         <p className="mt-0.5 text-sm text-muted-foreground">
                           {[booking.host_name ? `Hosted by ${booking.host_name}` : null, date].filter(Boolean).join(' · ') || 'Details coming soon'}
                         </p>
-                        {(audience || booking.itunes_rating) && (
-                          <p className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                            {audience && <span className="inline-flex items-center gap-1"><Headphones className="h-3 w-3" />{audience} listeners</span>}
-                            {booking.itunes_rating && (
-                              <span className="inline-flex items-center gap-1">
-                                <Star className="h-3 w-3 text-amber-500" />{Number(booking.itunes_rating).toFixed(1)}
-                              </span>
-                            )}
-                          </p>
-                        )}
+                        <ShowFacts fitReason={booking.fit_reasons?.[0]} audienceSize={booking.audience_size} rating={booking.rating} />
                       </div>
                       <div className="flex shrink-0 items-center gap-2 self-center">
                         {episodeUrl && (
@@ -644,6 +634,7 @@ export default function PortalDashboardMvp() {
         booking={detailBooking}
         onOpenChange={(open) => { if (!open) setDetailBooking(null) }}
         onRemoved={() => void overviewQuery.refetch()}
+        talkingPoints={pitchProfile?.talking_points}
       />
     </PortalLayout>
   )

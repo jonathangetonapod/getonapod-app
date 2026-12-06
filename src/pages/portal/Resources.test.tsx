@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PortalResources from '@/pages/portal/Resources'
 import { useAuth } from '@/contexts/AuthContext'
@@ -35,10 +36,10 @@ function portalResource(id: string, title: string): PortalGuestResource {
   }
 }
 
-function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderPage(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }), initialPath = '/portal/resources') {
   const result = render(
     <QueryClientProvider client={queryClient}>
-      <PortalResources />
+      <MemoryRouter initialEntries={[initialPath]}><PortalResources /></MemoryRouter>
     </QueryClientProvider>,
   )
   return { ...result, queryClient }
@@ -74,6 +75,11 @@ describe('PortalResources', () => {
     })
   })
 
+  it('opens a guide linked by id, as the prep kit links them', async () => {
+    renderPage(undefined, '/portal/resources?resource=33333333-3333-4333-8333-333333333333')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('First client guide')
+  })
+
   it('isolates query data when the portal client and session identity change', async () => {
     const rendered = renderPage()
     expect(await screen.findByText('First client guide')).toBeInTheDocument()
@@ -89,7 +95,7 @@ describe('PortalResources', () => {
     } as never)
     rendered.rerender(
       <QueryClientProvider client={rendered.queryClient}>
-        <PortalResources />
+        <MemoryRouter><PortalResources /></MemoryRouter>
       </QueryClientProvider>,
     )
 
@@ -120,7 +126,7 @@ describe('PortalResources', () => {
     } as never)
     rendered.rerender(
       <QueryClientProvider client={rendered.queryClient}>
-        <PortalResources />
+        <MemoryRouter><PortalResources /></MemoryRouter>
       </QueryClientProvider>,
     )
 

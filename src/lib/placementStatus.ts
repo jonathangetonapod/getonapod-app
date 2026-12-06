@@ -79,3 +79,10 @@ export function placementOverdueDays(
   if (Number.isNaN(dueAt) || Number.isNaN(todayAt)) return 0
   return Math.max(0, Math.round((todayAt - dueAt) / 86_400_000))
 }
+
+/** How a host's reply went, as the team classified it in the inbox. */
+export const REPLY_OUTCOME_LABELS: Record<'interested' | 'declined' | 'follow_up', string> = {
+  interested: 'Host is interested',
+  declined: 'Host declined',
+  follow_up: 'Needs a follow-up',
+}

@@ -13,6 +13,8 @@ vi.mock('@/services/clientPortal', () => ({ getPortalExperience: vi.fn(), remove
 // Only `toast` is imported from sonner anywhere in this tree (DashboardMvp,
 // BookingDetailDialog), so mocking it lets the copy-failure path be asserted.
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// The prep kit's guide list reads its own query; these pages are not under test for it.
+vi.mock('@/hooks/usePortalGuestResources', () => ({ usePortalGuestResources: () => ({ data: [] }) }))
 
 const mockedUseClientPortal = vi.mocked(useClientPortal)
 const mockedGetExperience = vi.mocked(getPortalExperience)

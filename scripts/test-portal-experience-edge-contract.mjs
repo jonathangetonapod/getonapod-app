@@ -127,4 +127,22 @@ for (const key of ['addon_request', 'calendar_event', 'delete_event_id', 'notifi
 }
 assert.match(previewGuard, /throw new HttpError\(403, 'PORTAL_PREVIEW_READ_ONLY'/u)
 
+
+// Show cards and prep kit: only the client-facing analysis, never the
+// operator's fit score or reasoning.
+for (const operatorOnly of ['fit_score', 'fit_reasoning', 'fit_concerns']) {
+  assert.ok(!edge.includes(operatorOnly), `portal-experience must never read ${operatorOnly}`)
+}
+assert.match(edge, /\.select\('id,ai_fit_reasons,ai_pitch_angles,ai_clean_description,demographics,publisher_name'\)\s*\.eq\('client_id', clientId\)/u)
+assert.match(edge, /\.select\('id,ai_fit_reasons'\)\s*\.eq\('client_id', clientId\)/u)
+// A rating travels only with its count and source.
+assert.match(edge, /count > 0\s*\?\s*\{ value: [^}]*count, source: 'Apple Podcasts' \}\s*:\s*null/u)
+// Reply outcomes come through the address-free SQL function, and a missing
+// function costs the outcomes, not the overview.
+assert.match(edge, /admin\.rpc\('portal_target_reply_outcomes_v1', \{ p_client_id: clientId \}\)\s*\.then\(\(\{ data, error \}\) => \(error \? \[\]/u)
+const migration = readFileSync('supabase/migrations/20261206000400_portal_reply_outcomes.sql', 'utf8')
+assert.match(migration, /RETURNS TABLE \(target_id UUID, interest_value INTEGER\)/u)
+assert.match(migration, /WHERE target\.client_id = p_client_id/u)
+assert.match(migration, /REVOKE ALL ON FUNCTION public\.portal_target_reply_outcomes_v1\(UUID\) FROM PUBLIC, anon, authenticated;/u)
+
 console.log('Portal Experience Edge contract checks passed')

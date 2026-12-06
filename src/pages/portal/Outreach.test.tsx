@@ -44,6 +44,9 @@ describe('PortalOutreach', () => {
             last_activity_at: '2026-07-12T10:00:00.000Z',
             opens: 5,
             replies: 1,
+            fit_reasons: ['The host interviews operators who scaled service businesses'],
+            rating: { value: 4.8, count: 212, source: 'Apple Podcasts' },
+            reply_outcome: 'interested',
           },
           {
             id: 't3',
@@ -85,11 +88,32 @@ describe('PortalOutreach', () => {
     expect(screen.getAllByText('Pitch sent').length).toBeGreaterThan(0)
     expect(screen.getByText('Your personalized pitch is being written')).toBeInTheDocument()
     expect(screen.getByText('5 opens')).toBeInTheDocument()
-    expect(screen.getByText('1 reply')).toBeInTheDocument()
-    // Reach rides along from the shortlist, so a list of names also says
-    // whether the shows were worth pitching.
+    // A reply says how it went, not just that it happened.
+    expect(screen.queryByText('1 reply')).not.toBeInTheDocument()
+    expect(screen.getByText('Host is interested')).toBeInTheDocument()
+    // Why the show fits leads; reach and rating follow, and the rating is
+    // shown with its count and source.
+    expect(screen.getByText('The host interviews operators who scaled service businesses')).toBeInTheDocument()
     expect(screen.getByText(/12.4K listeners/)).toBeInTheDocument()
-    expect(screen.getByText('4.8')).toBeInTheDocument()
+    expect(screen.getByText('4.8 from 212 ratings on Apple Podcasts')).toBeInTheDocument()
+  })
+
+  it('hides a rating that comes without a count, and clamps long titles with the full name on hover', () => {
+    render(<PortalOutreach />)
+    // t2's bare itunes_rating alone is never shown.
+    expect(screen.queryByText('4.8')).not.toBeInTheDocument()
+    const title = screen.getByText('Founder Stories')
+    expect(title).toHaveAttribute('title', 'Founder Stories')
+    expect(title.className).toContain('line-clamp-2')
+  })
+
+  it('shows no outcome until the team has classified the reply', () => {
+    const base = structuredClone(mockedUseExperience()) as unknown as { data: { outreach_targets: Array<Record<string, unknown>> } }
+    base.data.outreach_targets = base.data.outreach_targets.map((target) => ({ ...target, reply_outcome: null }))
+    mockedUseExperience.mockReturnValue(base as never)
+    render(<PortalOutreach />)
+    expect(screen.queryByText('Host is interested')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Host replied').length).toBeGreaterThan(0)
   })
 
   // The stage words are the shared client vocabulary, not the workspace's.

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { PortalLayout } from '@/components/portal/PortalLayout'
-import { useAuth } from '@/contexts/AuthContext'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { isPortalAuthError } from '@/hooks/usePortalExperience'
+import { usePortalGuestResources } from '@/hooks/usePortalGuestResources'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -29,7 +29,7 @@ import {
   AlertCircle,
   RefreshCw,
 } from 'lucide-react'
-import { getPortalGuestResources, type PortalGuestResource, type ResourceCategory } from '@/services/guestResources'
+import { type PortalGuestResource, type ResourceCategory } from '@/services/guestResources'
 import { openExternalUrl } from '@/lib/externalUrl'
 import { sanitizePortalResourceContent } from '@/lib/portalResourceContent'
 
@@ -191,40 +191,27 @@ const ResourceListItem = ({ resource, onAction }: ResourceItemProps) => {
 }
 
 export default function PortalResources() {
-  const { isPlatformAdmin } = useAuth()
-  const { client, session, isImpersonating, logout } = useClientPortal()
+  const { client, isImpersonating, logout } = useClientPortal()
   const [searchQuery, setSearchQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
   const [viewingResource, setViewingResource] = useState<PortalGuestResource | null>(null)
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-  const platformAdminImpersonation = isImpersonating && isPlatformAdmin
-  const sessionIdentity = platformAdminImpersonation
-    ? 'platform-admin-impersonation'
-    : session
-      ? `${session.client_id}:${session.expires_at}`
-      : 'missing-session'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { data: resources, isLoading, error, refetch, sessionIdentity } = usePortalGuestResources()
 
   useEffect(() => {
     setViewingResource(null)
   }, [client?.id, sessionIdentity])
 
-  const { data: resources, isLoading, error, refetch } = useQuery({
-    queryKey: ['portal', client?.id || 'missing-client', 'guest-resources', sessionIdentity],
-    queryFn: () => {
-      if (!client) throw new Error('Portal client access is required.')
-      if (session && session.client_id !== client.id) {
-        throw new Error('Portal session does not match the requested client.')
-      }
-      return getPortalGuestResources({
-        clientId: client.id,
-        sessionToken: session?.session_token,
-        platformAdminImpersonation,
-      })
-    },
-    enabled: Boolean(client && (session || platformAdminImpersonation)),
-    retry: false,
-    gcTime: 0,
-  })
+  // A guide linked from elsewhere in the portal (the prep kit on a booked
+  // show) opens straight away, then the address goes back to the list.
+  const linkedResourceId = searchParams.get('resource')
+  useEffect(() => {
+    if (!linkedResourceId || !resources) return
+    const linked = resources.find((resource) => resource.id === linkedResourceId)
+    if (linked) setViewingResource(linked)
+    setSearchParams((params) => { params.delete('resource'); return params }, { replace: true })
+  }, [linkedResourceId, resources, setSearchParams])
 
   // A rejected token here is a dead session, not a "try again" — convert it
   // to a logout so the client is sent back to the portal login instead of

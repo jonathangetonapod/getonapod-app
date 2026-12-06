@@ -16,6 +16,8 @@ vi.mock('@/components/portal/PortalLayout', () => ({ PortalLayout: ({ children }
 vi.mock('@/hooks/usePortalExperience', () => ({ usePortalExperience: vi.fn() }))
 vi.mock('@/contexts/ClientPortalContext', () => ({ useClientPortal: () => ({ client: { id: 'client-1', name: 'Taylor' } }) }))
 vi.mock('@/services/clientPortal', () => ({ addPortalCalendarEvent: vi.fn(), removePortalCalendarEvent: vi.fn() }))
+// The prep kit's guide list reads its own query; these pages are not under test for it.
+vi.mock('@/hooks/usePortalGuestResources', () => ({ usePortalGuestResources: () => ({ data: [] }) }))
 
 const mockedUseExperience = vi.mocked(usePortalExperience)
 

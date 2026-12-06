@@ -32,6 +32,8 @@ vi.mock('@/components/portal/PortalLayout', () => ({ PortalLayout: ({ children }
 vi.mock('@/contexts/ClientPortalContext', () => ({ useClientPortal: vi.fn() }))
 vi.mock('@/services/clientPortal', () => ({ getPortalExperience: vi.fn(), removePortalCalendarEvent: vi.fn(), setPortalNotifications: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
+// The prep kit's guide list reads its own query; these pages are not under test for it.
+vi.mock('@/hooks/usePortalGuestResources', () => ({ usePortalGuestResources: () => ({ data: [] }) }))
 
 const clientId = '22222222-2222-4222-8222-222222222222'
 

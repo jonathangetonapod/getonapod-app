@@ -189,6 +189,28 @@ export async function getClientBookings(clientId: string): Promise<ClientPortalD
   }
 }
 
+/** A rating is only ever sent with the count it rests on and where it is from. */
+export interface PortalShowRating {
+  value: number
+  count: number
+  source: string
+}
+
+export interface PortalPitchAngle {
+  title: string
+  description: string
+}
+
+export interface PortalAudienceProfile {
+  age: string | null
+  gender_skew: string | null
+  top_industries: string[]
+  episodes_analyzed: number
+}
+
+/** What a host's reply meant, as classified by the team. Null until classified. */
+export type PortalReplyOutcome = 'interested' | 'declined' | 'follow_up'
+
 export interface PortalExperienceBooking {
   id: string
   podcast_name: string
@@ -205,6 +227,13 @@ export interface PortalExperienceBooking {
   itunes_rating: number | null
   episode_count: number | null
   created_by_client?: boolean
+  /** Prep and fit material. Absent from older responses. */
+  publisher_name?: string | null
+  fit_reasons?: string[]
+  pitch_angles?: PortalPitchAngle[]
+  show_summary?: string | null
+  audience_profile?: PortalAudienceProfile | null
+  rating?: PortalShowRating | null
 }
 
 export interface PortalOutreachTarget {
@@ -222,6 +251,10 @@ export interface PortalOutreachTarget {
   last_activity_at: string | null
   opens: number
   replies: number
+  /** Why the show fits, the rating with its count, and how a reply went. Absent from older responses. */
+  fit_reasons?: string[]
+  rating?: PortalShowRating | null
+  reply_outcome?: PortalReplyOutcome | null
 }
 
 export interface PortalExperienceOverview {

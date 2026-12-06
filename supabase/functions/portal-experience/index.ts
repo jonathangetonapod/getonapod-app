@@ -79,6 +79,66 @@ function stringList(value: unknown, maxItems: number, maxLength: number): string
     .map((item) => item.slice(0, maxLength))
 }
 
+// Lookups by id go out in chunks: a few hundred ids in one .in() filter make
+// a request URL long enough for the gateway to refuse.
+const ID_CHUNK = 100
+async function inChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
+  const unique = [...new Set(ids.filter(Boolean))]
+  const chunks: string[][] = []
+  for (let offset = 0; offset < unique.length; offset += ID_CHUNK) chunks.push(unique.slice(offset, offset + ID_CHUNK))
+  return (await Promise.all(chunks.map(load))).flat()
+}
+
+/** Talking angles the shortlist analysis wrote for this client and show. */
+function pitchAngles(value: unknown): Array<{ title: string; description: string }> {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const title = clampText((item as Record<string, unknown>).title, 200)
+    const description = clampText((item as Record<string, unknown>).description, 600)
+    return title ? [{ title, description: description ?? '' }] : []
+  }).slice(0, 4)
+}
+
+/** The few audience facts worth a line, from Podscan's demographics estimate. */
+function audienceProfile(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  const industries = Array.isArray(record.professional_industry)
+    ? (record.professional_industry as Array<Record<string, unknown>>)
+      .flatMap((entry) => (typeof entry?.industry === 'string' && entry.industry ? [entry.industry.slice(0, 80)] : []))
+      .slice(0, 3)
+    : []
+  const profile = {
+    age: clampText(record.age, 40),
+    gender_skew: clampText(record.gender_skew, 60),
+    top_industries: industries,
+    episodes_analyzed: clampCount(record.episodes_analyzed),
+  }
+  return profile.age || profile.gender_skew || industries.length > 0 ? profile : null
+}
+
+/** A rating is shown only with how many ratings it rests on, and where from. */
+function appleRating(row: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  if (!row) return null
+  const value = typeof row.itunes_rating === 'number' ? row.itunes_rating : Number(row.itunes_rating)
+  const count = clampCount(row.itunes_rating_count)
+  return Number.isFinite(value) && value > 0 && value <= 5 && count > 0
+    ? { value: Math.round(value * 10) / 10, count, source: 'Apple Podcasts' }
+    : null
+}
+
+/*
+ * What a host's reply meant, from the status the team set in the Master Inbox
+ * (Instantly's vocabulary). Unset means nobody has classified it yet.
+ */
+function replyOutcome(value: unknown): 'interested' | 'declined' | 'follow_up' | null {
+  if (value === 1 || value === 2 || value === 3 || value === 4) return 'interested'
+  if (value === -1 || value === -3) return 'declined'
+  if (value === 0 || value === -2) return 'follow_up'
+  return null
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     // Portal pages are served from tenant custom domains too, and the
@@ -534,6 +594,7 @@ serve(async (req) => {
      * hundred podcast names says nothing about whether the work was any good;
      * the audience and rating were already loaded for these same shows and
      * thrown away. */
+    const shortlistIdByTarget = new Map<string, string>()
     const positiveNumber = (value: unknown): number | null =>
       typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
     const journeys = new Map<Record<string, unknown>, { stage: string; sentAt: string | null; queuedAt: string | null } | null>()
@@ -575,6 +636,9 @@ serve(async (req) => {
           return []
         }
         outreachPipeline[journey.stage] = (outreachPipeline[journey.stage] ?? 0) + 1
+        if (typeof row.id === 'string' && typeof row.shortlist_podcast_id === 'string') {
+          shortlistIdByTarget.set(row.id, row.shortlist_podcast_id)
+        }
         return [{
           id: typeof row.id === 'string' ? row.id : '',
           podcast_name: row.podcast_name.slice(0, 300),
@@ -600,6 +664,91 @@ serve(async (req) => {
     // one and per-host send times are missing; never show fewer than the
     // per-show record proves.
     if (outreach) outreach.podcasts_contacted = Math.max(outreach.podcasts_contacted, emailedShows)
+
+    /*
+     * Why each show fits, a rating a client can weigh, and prep material for
+     * placements. Read for the shows in this response only, so a client with
+     * two thousand shortlist rows does not pull two thousand analyses. The
+     * fit reasons and talking angles are the client-facing analysis the
+     * approval page already shows (not the operator-only fit score), and the
+     * rating comes with its count from the global catalog or not at all.
+     */
+    const bookingShortlistIds = enrichedBookings.flatMap((booking) => (
+      typeof booking.shortlist_podcast_id === 'string' ? [booking.shortlist_podcast_id] : []
+    ))
+    const targetShortlistIds = outreachTargets.flatMap((target) => {
+      const id = shortlistIdByTarget.get(target.id)
+      return id ? [id] : []
+    })
+    const [bookingDetails, targetFits, outcomeRows] = await Promise.all([
+      inChunks(bookingShortlistIds, async (ids) => {
+        const { data, error } = await admin
+          .from('client_dashboard_podcasts')
+          .select('id,ai_fit_reasons,ai_pitch_angles,ai_clean_description,demographics,publisher_name')
+          .eq('client_id', clientId)
+          .in('id', ids)
+        if (error) throw new HttpError(500, 'OVERVIEW_LOOKUP_FAILED', 'Your overview could not be loaded')
+        return (data ?? []) as Array<Record<string, unknown>>
+      }),
+      inChunks(targetShortlistIds, async (ids) => {
+        const { data, error } = await admin
+          .from('client_dashboard_podcasts')
+          .select('id,ai_fit_reasons')
+          .eq('client_id', clientId)
+          .in('id', ids)
+        if (error) throw new HttpError(500, 'OVERVIEW_LOOKUP_FAILED', 'Your overview could not be loaded')
+        return (data ?? []) as Array<Record<string, unknown>>
+      }),
+      // A missing function (migration not yet applied) costs the outcomes,
+      // not the whole overview.
+      admin.rpc('portal_target_reply_outcomes_v1', { p_client_id: clientId })
+        .then(({ data, error }) => (error ? [] : (data ?? []) as Array<Record<string, unknown>>)),
+    ])
+    const catalogIds = [...bookingShortlistIds, ...targetShortlistIds].flatMap((id) => {
+      const podcastId = shortlistById.get(id)?.podcast_id
+      return typeof podcastId === 'string' ? [podcastId] : []
+    })
+    const catalogRows = await inChunks(catalogIds, async (ids) => {
+      const { data, error } = await admin
+        .from('podcasts')
+        .select('podscan_id,itunes_rating,itunes_rating_count,host_name')
+        .in('podscan_id', ids)
+      // The catalog only adds ratings and host names; without it the page
+      // still has everything it needs.
+      return error ? [] : (data ?? []) as Array<Record<string, unknown>>
+    })
+    const detailByShortlist = new Map(bookingDetails.map((row) => [String(row.id), row]))
+    const fitByShortlist = new Map(targetFits.map((row) => [String(row.id), row]))
+    const catalogByPodcast = new Map(catalogRows.map((row) => [String(row.podscan_id), row]))
+    const outcomeByTarget = new Map(outcomeRows.map((row) => [String(row.target_id), replyOutcome(row.interest_value)]))
+    const catalogFor = (shortlistId: string | undefined) => {
+      const podcastId = shortlistId ? shortlistById.get(shortlistId)?.podcast_id : null
+      return typeof podcastId === 'string' ? catalogByPodcast.get(podcastId) : undefined
+    }
+    const placements = enrichedBookings.map((booking) => {
+      const shortlistId = typeof booking.shortlist_podcast_id === 'string' ? booking.shortlist_podcast_id : undefined
+      const detail = shortlistId ? detailByShortlist.get(shortlistId) : undefined
+      const catalog = catalogFor(shortlistId)
+      return {
+        ...booking,
+        host_name: booking.host_name ?? clampText(catalog?.host_name, 200),
+        publisher_name: clampText(detail?.publisher_name, 200),
+        fit_reasons: stringList(detail?.ai_fit_reasons, 3, 400),
+        pitch_angles: pitchAngles(detail?.ai_pitch_angles),
+        show_summary: clampText(detail?.ai_clean_description, 1_200),
+        audience_profile: audienceProfile(detail?.demographics),
+        rating: appleRating(catalog),
+      }
+    })
+    const targetsOut = outreachTargets.map((target) => {
+      const shortlistId = shortlistIdByTarget.get(target.id)
+      return {
+        ...target,
+        fit_reasons: stringList(shortlistId ? fitByShortlist.get(shortlistId)?.ai_fit_reasons : null, 2, 400),
+        rating: appleRating(catalogFor(shortlistId)),
+        reply_outcome: outcomeByTarget.get(target.id) ?? null,
+      }
+    })
 
     // The guest profile is only shared once the workspace approved it.
     let pitchProfile: Record<string, unknown> | null = null
@@ -634,9 +783,9 @@ serve(async (req) => {
       },
       outreach,
       outreach_pipeline: outreachPipeline,
-      outreach_targets: outreachTargets,
+      outreach_targets: targetsOut,
       pitch_profile: pitchProfile,
-      bookings: enrichedBookings,
+      bookings: placements,
     })
   } catch (error) {
     return errorResponse(req, METHODS, error)

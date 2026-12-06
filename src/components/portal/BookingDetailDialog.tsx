@@ -16,10 +16,12 @@ import {
 import { useClientPortal } from '@/contexts/ClientPortalContext'
 import { usePortalReadOnly } from '@/hooks/usePortalReadOnly'
 import { guardPreviewClick } from '@/components/portal/portalActions'
+import { PrepKit } from '@/components/portal/PrepKit'
 import { googleCalendarUrl, icsDownloadHref, icsFileName } from '@/lib/calendarLinks'
 import { safeExternalUrl } from '@/lib/externalUrl'
 import { PLACEMENT_STATUS_LABELS, PORTAL_SHOW_STAGE_LABELS } from '@/lib/placementStatus'
 import { bookingStage } from '@/lib/portalJourney'
+import { ratingText } from '@/lib/portalPrepKit'
 import { removePortalCalendarEvent, type PortalExperienceBooking } from '@/services/clientPortal'
 
 const displayDate = (value: string | null | undefined) => {
@@ -82,9 +84,11 @@ interface BookingDetailDialogProps {
   booking: PortalExperienceBooking | null
   onOpenChange: (open: boolean) => void
   onRemoved?: () => void
+  /** The client's own talking points, for the prep kit when a show has none. */
+  talkingPoints?: string[]
 }
 
-export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: BookingDetailDialogProps) {
+export function BookingDetailDialog({ booking, onOpenChange, onRemoved, talkingPoints }: BookingDetailDialogProps) {
   const { client } = useClientPortal()
   const readOnly = usePortalReadOnly()
   const [confirmingRemove, setConfirmingRemove] = useState(false)
@@ -112,10 +116,12 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
   const podcastUrl = booking?.podcast_url ? safeExternalUrl(booking.podcast_url) : null
   const episodeUrl = booking?.episode_url ? safeExternalUrl(booking.episode_url) : null
   const audience = booking ? compactNumber(booking.audience_size) : null
+  const stage = booking && booking.status !== 'cancelled' ? bookingStage(booking) : null
+  const prepStage = stage === 'planned' || stage === 'booked' ? stage : null
 
   return (
     <Dialog open={Boolean(booking)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         {booking && (
           <>
             <DialogHeader>
@@ -128,7 +134,7 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
                   </div>
                 )}
                 <div className="min-w-0">
-                  <DialogTitle className="text-left">{booking.podcast_name}</DialogTitle>
+                  <DialogTitle className="text-left break-words">{booking.podcast_name}</DialogTitle>
                   <DialogDescription className="mt-1 text-left">
                     {booking.host_name ? `Hosted by ${booking.host_name}` : 'Show details'}
                   </DialogDescription>
@@ -139,11 +145,11 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
               </div>
             </DialogHeader>
 
-            {(audience || booking.itunes_rating || booking.episode_count) && (
+            {(audience || booking.rating || booking.episode_count) && (
               <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
                 {audience && <span className="inline-flex items-center gap-1"><Headphones className="h-3.5 w-3.5" />{audience} listeners</span>}
-                {booking.itunes_rating && (
-                  <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 text-amber-500" />{Number(booking.itunes_rating).toFixed(1)} rating</span>
+                {booking.rating && (
+                  <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 text-amber-500" />{ratingText(booking.rating)}</span>
                 )}
                 {booking.episode_count ? <span>{booking.episode_count} episodes</span> : null}
               </div>
@@ -172,8 +178,22 @@ export function BookingDetailDialog({ booking, onOpenChange, onRemoved }: Bookin
               </ol>
             )}
 
-            {booking.podcast_description && (
-              <p className="max-h-32 overflow-y-auto text-sm leading-6 text-muted-foreground">{booking.podcast_description}</p>
+            {prepStage ? (
+              <PrepKit booking={booking} stage={prepStage} fallbackTalkingPoints={talkingPoints} />
+            ) : (
+              <>
+                {(booking.fit_reasons?.length ?? 0) > 0 && (
+                  <div>
+                    <p className="text-sm font-semibold">Why you are a fit</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">
+                      {booking.fit_reasons!.map((reason) => <li key={reason}>{reason}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {(booking.show_summary || booking.podcast_description) && (
+                  <p className="max-h-32 overflow-y-auto text-sm leading-6 text-muted-foreground">{booking.show_summary || booking.podcast_description}</p>
+                )}
+              </>
             )}
 
             {booking.created_by_client && client?.id && (
