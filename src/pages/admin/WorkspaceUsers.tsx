@@ -10,6 +10,7 @@ import { WorkspaceDomainsCard } from '@/components/workspace/WorkspaceDomainsCar
 import { WorkspaceRecoveryCard } from '@/components/workspace/WorkspaceRecoveryCard'
 import { insideRecoveryWindow } from '@/components/workspace/agencies/ownerStatus'
 import { NewWorkspaceDialog } from '@/components/workspace/agencies/NewWorkspaceDialog'
+import { PeopleTab } from '@/components/workspace/agencies/PeopleTab'
 import { PlatformTeamTab } from '@/components/workspace/agencies/PlatformTeamTab'
 import { TemporaryPasswordDialog, type ShownCredential } from '@/components/workspace/agencies/TemporaryPasswordDialog'
 import { WorkspacesTab } from '@/components/workspace/agencies/WorkspacesTab'
@@ -19,11 +20,12 @@ import { listAdminWorkspaces, listDeletedWorkspaces } from '@/services/adminWork
 import { listWorkspaceDomains } from '@/services/workspaceDomains'
 import { listWorkspaceUsers, type ManualWorkspaceCredential } from '@/services/workspaceUsers'
 
-const TABS = ['workspaces', 'requests', 'domains', 'closed', 'team'] as const
+const TABS = ['workspaces', 'people', 'requests', 'domains', 'closed', 'team'] as const
 type AgencyTab = typeof TABS[number]
 
 const TAB_LABEL: Record<AgencyTab, string> = {
   workspaces: 'Workspaces',
+  people: 'People',
   requests: 'Requests',
   domains: 'Domains',
   closed: 'Closed',
@@ -72,6 +74,7 @@ const WorkspaceUsers = () => {
 
   const counts: Record<AgencyTab, number | null> = {
     workspaces: usersQuery.isSuccess ? users.length : null,
+    people: null,
     requests: requestsQuery.isSuccess ? requests.filter(isOpenJoinRequest).length : null,
     domains: domainsQuery.isSuccess ? domains.length : null,
     closed: deletedQuery.isSuccess ? deletedQuery.data.filter((workspace) => insideRecoveryWindow(workspace)).length : null,
@@ -139,6 +142,10 @@ const WorkspaceUsers = () => {
               onCredential={showCredential}
               refresh={refresh}
             />
+          </TabsContent>
+          {/* Mounted only while open, so the full list loads only when asked for. */}
+          <TabsContent value="people" className="mt-5">
+            <PeopleTab />
           </TabsContent>
           <TabsContent value="requests" forceMount className="mt-5 data-[state=inactive]:hidden">
             <JoinRequestsCard workspaceIdForEmail={workspaceIdForEmail} />

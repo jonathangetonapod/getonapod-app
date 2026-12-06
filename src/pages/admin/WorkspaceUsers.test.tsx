@@ -14,6 +14,7 @@ import { invitePlatformAdmin, listPlatformTeam, updatePlatformTeamMember, type P
 import {
   createManualWorkspaceAccount,
   inviteWorkspaceUser,
+  listAllWorkspacePeople,
   listWorkspaceUsers,
   revokeManualWorkspaceAccount,
 } from '@/services/workspaceUsers'
@@ -29,6 +30,7 @@ vi.mock('@/components/workspace/SetupChecklist', () => ({
 vi.mock('@/services/workspaceUsers', () => ({
   createManualWorkspaceAccount: vi.fn(),
   inviteWorkspaceUser: vi.fn(),
+  listAllWorkspacePeople: vi.fn(),
   listWorkspaceUsers: vi.fn(),
   revokeManualWorkspaceAccount: vi.fn(),
   retryManualWorkspaceAccount: vi.fn(),
@@ -704,5 +706,72 @@ describe('Platform team tab', () => {
     expect(await screen.findByText(/Only the platform owner can invite or remove people/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Invite platform admin' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Actions for Dianne' })).toBeNull()
+  })
+})
+
+describe('People tab', () => {
+  const person = (overrides: Record<string, unknown>) => ({
+    membership_id: 'm-1',
+    workspace_id: '22222222-2222-4222-8222-222222222222',
+    workspace_name: 'Acme Workspace',
+    workspace_status: 'active',
+    user_id: 'u-1',
+    email: 'dana@acme.co',
+    full_name: 'Dana Reyes',
+    role: 'owner',
+    status: 'active',
+    invited_at: '2026-11-01T00:00:00Z',
+    accepted_at: '2026-11-02T00:00:00Z',
+    last_sign_in_at: null,
+    sign_in_known: true,
+    ...overrides,
+  }) as never
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockedList.mockResolvedValue([])
+    vi.mocked(listJoinRequests).mockResolvedValue([])
+    vi.mocked(listWorkspaceDomains).mockResolvedValue([])
+    vi.mocked(listDeletedWorkspaces).mockResolvedValue([])
+    vi.mocked(listAllWorkspacePeople).mockResolvedValue([
+      person({}),
+      person({ membership_id: 'm-2', user_id: 'u-2', email: 'sam@acme.co', full_name: null, role: 'member' }),
+      person({
+        membership_id: 'm-3', workspace_id: '44444444-4444-4444-8444-444444444444', workspace_name: 'Beta PR',
+        user_id: null, email: 'lee@beta.co', full_name: 'Lee', role: 'admin', status: 'invited', accepted_at: null,
+      }),
+    ])
+  })
+
+  it('loads only when opened and lists everyone across workspaces', async () => {
+    renderPage()
+    await screen.findByRole('tab', { name: /People/ })
+    expect(listAllWorkspacePeople).not.toHaveBeenCalled()
+
+    renderPage('/app/manage-workspaces?tab=people')
+    expect(await screen.findByText('Dana Reyes')).toBeInTheDocument()
+    expect(screen.getByText('sam@acme.co')).toBeInTheDocument()
+    expect(screen.getByText('Lee')).toBeInTheDocument()
+    expect(screen.getByText('3 people')).toBeInTheDocument()
+    expect(screen.getByText('Not joined yet')).toBeInTheDocument()
+    expect(screen.getAllByText('Never')).toHaveLength(2)
+  })
+
+  it('searches by name, email or workspace and links each row to its workspace page', async () => {
+    renderPage('/app/manage-workspaces?tab=people')
+    await screen.findByText('Dana Reyes')
+    fireEvent.change(screen.getByLabelText('Search people'), { target: { value: 'beta' } })
+    expect(screen.queryByText('Dana Reyes')).toBeNull()
+    expect(screen.getByText('1 of 3 people')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Beta PR' })).toHaveAttribute(
+      'href',
+      '/app/platform/workspaces/44444444-4444-4444-8444-444444444444',
+    )
+  })
+
+  it('says sign-in is unknown when Auth could not be read', async () => {
+    vi.mocked(listAllWorkspacePeople).mockResolvedValue([person({ sign_in_known: false })])
+    renderPage('/app/manage-workspaces?tab=people')
+    expect(await screen.findByText('Unknown')).toBeInTheDocument()
   })
 })

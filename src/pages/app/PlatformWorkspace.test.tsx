@@ -151,6 +151,12 @@ describe('PlatformWorkspace', () => {
       .toHaveAttribute('href', '/app/platform/billing?filter=attention&q=sam')
   })
 
+  it('goes back to the People tab when opened from it', async () => {
+    renderPage({ state: { from: 'people' } })
+
+    expect(await screen.findByRole('link', { name: /All workspaces/ })).toHaveAttribute('href', '/app/manage-workspaces?tab=people')
+  })
+
   it('goes back to the Agencies list otherwise', async () => {
     renderPage()
 

@@ -19,7 +19,7 @@ import { listWorkspaceUsers } from '@/services/workspaceUsers'
 
 /** Which list opened this page, so the back link returns to it as it was. */
 export interface PlatformWorkspaceListState {
-  from?: 'agencies' | 'billing'
+  from?: 'agencies' | 'billing' | 'people'
   listSearch?: string
 }
 
@@ -67,7 +67,9 @@ const PlatformWorkspace = () => {
 
   const state = location.state as PlatformWorkspaceListState | null
   const listSearch = state?.listSearch?.startsWith('?') ? state.listSearch : ''
-  const backHref = state?.from === 'billing' ? `/app/platform/billing${listSearch}` : '/app/manage-workspaces'
+  const backHref = state?.from === 'billing'
+    ? `/app/platform/billing${listSearch}`
+    : state?.from === 'people' ? '/app/manage-workspaces?tab=people' : '/app/manage-workspaces'
 
   const owner = (ownersQuery.data ?? []).find((row) => row.workspace_id.toLowerCase() === id && row.status !== 'revoked')
   const billing = portfolioQuery.data?.workspaces.find((row) => row.workspace_id.toLowerCase() === id)

@@ -772,6 +772,86 @@ function workspaceSlug(name: string): string {
   return `${base}-${suffix}`
 }
 
+const PEOPLE_PAGE_SIZE = 1_000
+const PEOPLE_MAX_PAGES = 100
+
+interface PersonRow {
+  id: string
+  workspace_id: string
+  user_id: string | null
+  email_normalized: string
+  full_name: string | null
+  role: string
+  status: string
+  invited_at: string | null
+  accepted_at: string | null
+  workspace: { id: string; name: string; status: string; is_default: boolean } | null
+}
+
+/**
+ * Everyone in every tenant workspace, one row per membership, for the
+ * platform-wide people list. Removed memberships, closed workspaces and the
+ * default (platform operator) workspace are left out, matching what the
+ * Agencies list shows. Last sign-in comes from Auth, since memberships do not
+ * record it. Reads to the end or fails: a partial list would hide people.
+ */
+async function listAllPeople(admin: Awaited<ReturnType<typeof requirePlatformAdmin>>['admin']) {
+  const rows: PersonRow[] = []
+  for (let page = 0; page < PEOPLE_MAX_PAGES; page += 1) {
+    const from = page * PEOPLE_PAGE_SIZE
+    const { data, error } = await admin
+      .from('workspace_memberships')
+      .select('id,workspace_id,user_id,email_normalized,full_name,role,status,invited_at,accepted_at,workspace:workspaces(id,name,status,is_default)')
+      .neq('status', 'revoked')
+      .order('id', { ascending: true })
+      .range(from, from + PEOPLE_PAGE_SIZE - 1)
+    if (error) {
+      throw new HttpError(500, 'PEOPLE_LIST_FAILED', 'People could not be loaded')
+    }
+    const batch = (data ?? []) as unknown as PersonRow[]
+    rows.push(...batch)
+    if (batch.length < PEOPLE_PAGE_SIZE) break
+    if (page === PEOPLE_MAX_PAGES - 1) {
+      throw new HttpError(500, 'PEOPLE_LIST_TOO_LARGE', 'There are too many people to list at once')
+    }
+  }
+
+  const visible = rows.filter((row) => row.workspace && row.workspace.is_default === false && row.workspace.status !== 'deleted')
+
+  // Sign-in times are a convenience: if Auth cannot be read, the list still
+  // loads and the column says it is unknown rather than failing the page.
+  const wanted = new Set(visible.map((row) => row.user_id).filter((id): id is string => Boolean(id)))
+  const lastSignIn = new Map<string, string | null>()
+  let signInKnown = true
+  for (let page = 1; page <= PEOPLE_MAX_PAGES && lastSignIn.size < wanted.size; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 })
+    if (error || !data?.users) {
+      signInKnown = false
+      break
+    }
+    for (const authUser of data.users) {
+      if (wanted.has(authUser.id)) lastSignIn.set(authUser.id, authUser.last_sign_in_at ?? null)
+    }
+    if (data.users.length < 1000) break
+  }
+
+  return visible.map((row) => ({
+    membership_id: row.id,
+    workspace_id: row.workspace_id,
+    workspace_name: row.workspace?.name ?? '',
+    workspace_status: row.workspace?.status ?? null,
+    user_id: row.user_id,
+    email: row.email_normalized,
+    full_name: row.full_name,
+    role: row.role,
+    status: row.status,
+    invited_at: row.invited_at,
+    accepted_at: row.accepted_at,
+    last_sign_in_at: row.user_id && signInKnown ? lastSignIn.get(row.user_id) ?? null : null,
+    sign_in_known: signInKnown,
+  }))
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return optionsResponse(req, METHODS)
 
@@ -873,6 +953,11 @@ serve(async (req) => {
             })
           }),
       })
+    }
+
+    if (action === 'list_all') {
+      requireOnlyKeys(body, ['action'])
+      return jsonResponse(req, METHODS, 200, { people: await listAllPeople(admin) })
     }
 
     if (action === 'invite') {

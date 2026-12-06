@@ -37,7 +37,26 @@ export interface ManagedWorkspaceUser {
   workspace?: { id: string; name: string; status?: 'active' | 'suspended' | 'archived' | 'deleted' } | null
 }
 
+/** One person in one tenant workspace, from the platform-wide people list. */
+export interface PlatformPerson {
+  membership_id: string
+  workspace_id: string
+  workspace_name: string
+  workspace_status: 'active' | 'suspended' | 'archived' | null
+  user_id: string | null
+  email: string
+  full_name: string | null
+  role: WorkspaceUserRole
+  status: WorkspaceUserStatus
+  invited_at: string | null
+  accepted_at: string | null
+  last_sign_in_at: string | null
+  /** False when Auth could not be read, so a missing sign-in means "unknown", not "never". */
+  sign_in_known: boolean
+}
+
 interface ManageWorkspaceUsersResponse {
+  people?: PlatformPerson[]
   users?: ManagedWorkspaceUser[]
   memberships?: ManagedWorkspaceUser[]
   user?: ManagedWorkspaceUser
@@ -53,6 +72,12 @@ const invoke = async (body: Record<string, unknown>) => {
 export const listWorkspaceUsers = async () => {
   const data = await invoke({ action: 'list' })
   return data.users || data.memberships || []
+}
+
+/** Everyone in every tenant workspace (platform admins only). */
+export const listAllWorkspacePeople = async (): Promise<PlatformPerson[]> => {
+  const data = await invoke({ action: 'list_all' })
+  return data.people || []
 }
 
 export const inviteWorkspaceUser = async (input: {
