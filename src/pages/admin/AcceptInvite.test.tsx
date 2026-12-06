@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HelmetProvider } from 'react-helmet-async'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AcceptInvite from './AcceptInvite'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'sonner'
+import { createWorkspaceSubscriptionCheckout } from '@/services/workspaceStaff'
 
 const auth = {
   accountState: 'pending',
@@ -23,6 +24,7 @@ vi.mock('@/lib/supabase', () => ({
   },
 }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
+vi.mock('@/services/workspaceStaff', () => ({ createWorkspaceSubscriptionCheckout: vi.fn() }))
 
 const updateUser = vi.mocked(supabase.auth.updateUser)
 const invoke = vi.mocked(supabase.functions.invoke)
@@ -50,6 +52,41 @@ describe('AcceptInvite', () => {
     updateUser.mockReset().mockResolvedValue({ error: null } as never)
     invoke.mockReset().mockResolvedValue({ data: {}, error: null } as never)
     vi.mocked(toast.error).mockReset()
+  })
+
+  describe('self-serve sign-up', () => {
+    const assign = vi.fn()
+    const originalLocation = window.location
+    const checkout = vi.mocked(createWorkspaceSubscriptionCheckout)
+
+    beforeEach(() => {
+      auth.membership = { id: 'membership-1', role: 'owner', full_name: '', workspace_id: 'ws-1' }
+      auth.user = { email: 'dana@example.com', user_metadata: { signup_flow: 'self_signup' } }
+      checkout.mockReset().mockResolvedValue('https://checkout.stripe.com/c/pay/cs_test_1')
+      assign.mockReset()
+      Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign } })
+    })
+
+    afterEach(() => {
+      Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    })
+
+    it('reads as finishing a sign-up rather than an invitation', () => {
+      renderPage()
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Set your password.')
+      expect(screen.getByRole('button', { name: 'Continue to payment' })).toBeInTheDocument()
+    })
+
+    // Acceptance is the same server-checked call; only where it goes next differs.
+    it('accepts through the same call, then opens Stripe Checkout for the workspace', async () => {
+      renderPage()
+      fill('Correct-Horse-9!')
+      fireEvent.click(screen.getByRole('button', { name: 'Continue to payment' }))
+
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs_test_1'))
+      expect(invoke).toHaveBeenCalledWith('accept-workspace-invite', { body: { membership_id: 'membership-1' } })
+      expect(checkout).toHaveBeenCalledWith('ws-1', 'standard')
+    })
   })
 
   it('names the workspace and the email the invitation is for', () => {

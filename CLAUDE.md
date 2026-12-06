@@ -2,7 +2,7 @@
 
 ## 1. Project Overview
 
-Podcast placement platform, mid-migration from a single-agency admin tool to a **self-serve multi-tenant SaaS** where sub-agencies ("workspaces") manage their own clients, podcast discovery, outreach campaigns, and client deliverables. HeyGen video, Fathom sales calls and the legacy single-agency Stripe checkout (`create-checkout-session`, `create-addon-checkout`, `stripe-webhook`) are retired and return HTTP 410. **Workspace billing is live**: anyone can create a workspace at `/signup` (`workspace-self-signup`, no approval or email confirmation); it starts with billing suspended and no trial, so every feature is refused until the first Stripe payment. Owners pay a flat monthly subscription inside `/app` (`workspace-billing-portal` opens Checkout and the Customer Portal; `workspace-subscription-webhook` records the result). Credit packs are retired: `workspace-credit-checkout` and `workspace-credit-refill-tick` return 410, and `stripe-credit-webhook` only settles historical purchases. Team members still join an existing workspace by invitation.
+Podcast placement platform, mid-migration from a single-agency admin tool to a **self-serve multi-tenant SaaS** where sub-agencies ("workspaces") manage their own clients, podcast discovery, outreach campaigns, and client deliverables. HeyGen video, Fathom sales calls and the legacy single-agency Stripe checkout (`create-checkout-session`, `create-addon-checkout`, `stripe-webhook`) are retired and return HTTP 410. **Workspace billing is live**: anyone can create a workspace at `/signup` (`workspace-self-signup`, no approval). The form takes no password: it emails an Auth invite link, and the address is proven when the owner opens it, sets the first password and accepts the pending owner membership on `/accept-invite`, which then opens Checkout. A repeat sign-up for a pending address only resends the link. The workspace starts with billing suspended and no trial, so every feature is refused until the first Stripe payment. Owners pay a flat monthly subscription inside `/app` (`workspace-billing-portal` opens Checkout and the Customer Portal; `workspace-subscription-webhook` records the result). Credit packs are retired: `workspace-credit-checkout` and `workspace-credit-refill-tick` return 410, and `stripe-credit-webhook` only settles historical purchases. Team members still join an existing workspace by invitation.
 
 **User surfaces:**
 - `/app/*` — workspace tenant app (Supabase Auth; owners self-serve at `/signup`, team members by invitation)
@@ -119,7 +119,7 @@ The legacy inline-CORS/`[Function Name]` logging style exists in ~50 older funct
     book a call — never a checkout.
   - `/platform` (workspace SaaS) names what each plan costs, and every call
     to action goes to `/signup`. Stripe Checkout opens only after the account
-    exists and is signed in (sign-up continues straight to it); a public page
+    exists, its email is confirmed and it is signed in; a public page
     never takes payment itself.
   - SaaS prices come from `billing_plans` (seeded in
     `20260730000100_billing_plans.sql`, priced in `20260731000100/000200`); if

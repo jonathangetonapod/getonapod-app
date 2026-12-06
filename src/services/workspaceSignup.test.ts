@@ -8,29 +8,27 @@ vi.mock('@/lib/supabase', () => ({
 }))
 
 const invoke = vi.mocked(supabase.functions.invoke)
+const input = { fullName: 'A', workspaceName: 'B', email: 'a@b.co' }
 
 describe('signUpWorkspace', () => {
   beforeEach(() => {
     invoke.mockReset()
   })
 
-  it('sends the four fields, normalizing everything except the password', async () => {
-    invoke.mockResolvedValue({ data: { success: true, workspace_id: 'ws-1' }, error: null } as never)
+  it('sends the three fields, normalized, and never a password', async () => {
+    invoke.mockResolvedValue({ data: { success: true, email_sent: true }, error: null } as never)
 
-    const result = await signUpWorkspace({
+    await expect(signUpWorkspace({
       fullName: '  Dana Reyes ',
       workspaceName: ' Reyes PR  ',
       email: '  Dana@Example.COM ',
-      password: ' Secret-Pass-123 ',
-    })
+    })).resolves.toBeUndefined()
 
-    expect(result).toEqual({ workspaceId: 'ws-1' })
     expect(invoke).toHaveBeenCalledWith('workspace-self-signup', {
       body: {
         fullName: 'Dana Reyes',
         workspaceName: 'Reyes PR',
         email: 'dana@example.com',
-        password: ' Secret-Pass-123 ',
       },
     })
   })
@@ -42,21 +40,19 @@ describe('signUpWorkspace', () => {
     })
     invoke.mockResolvedValue({ data: null, error: Object.assign(new Error('Edge Function returned a non-2xx status code'), { context: response }) } as never)
 
-    await expect(signUpWorkspace({ fullName: 'A', workspaceName: 'B', email: 'a@b.co', password: 'x' }))
+    await expect(signUpWorkspace(input))
       .rejects.toMatchObject({ code: 'ACCOUNT_EXISTS', message: 'An account with this email already exists.' })
   })
 
   it('gives a plain message when the request never reached the function', async () => {
     invoke.mockResolvedValue({ data: null, error: new Error('Failed to send a request to the Edge Function') } as never)
 
-    await expect(signUpWorkspace({ fullName: 'A', workspaceName: 'B', email: 'a@b.co', password: 'x' }))
-      .rejects.toThrow('Your account could not be created. Please try again.')
+    await expect(signUpWorkspace(input)).rejects.toThrow('Your workspace could not be created. Please try again.')
   })
 
-  it('refuses a success response with no workspace', async () => {
+  it('refuses a success response that does not say the link was sent', async () => {
     invoke.mockResolvedValue({ data: { success: true }, error: null } as never)
 
-    await expect(signUpWorkspace({ fullName: 'A', workspaceName: 'B', email: 'a@b.co', password: 'x' }))
-      .rejects.toThrow('Your account could not be created. Please try again.')
+    await expect(signUpWorkspace(input)).rejects.toThrow('Your workspace could not be created. Please try again.')
   })
 })

@@ -10,10 +10,12 @@ const stripComments = (source) =>
 const stripSqlComments = (source) => source.replace(/(^|\s)--[^\n]*/gu, '$1')
 
 const fn = stripComments(readFileSync('supabase/functions/workspace-self-signup/index.ts', 'utf8'))
-const sql = stripSqlComments(readFileSync('supabase/migrations/20261206000100_self_serve_workspace_signup.sql', 'utf8'))
+const rateLimitSql = stripSqlComments(readFileSync('supabase/migrations/20261206000100_self_serve_workspace_signup.sql', 'utf8'))
+const sql = stripSqlComments(readFileSync('supabase/migrations/20261206000200_self_serve_signup_email_confirmation.sql', 'utf8'))
 const config = readFileSync('supabase/config.toml', 'utf8')
 const service = stripComments(readFileSync('src/services/workspaceSignup.ts', 'utf8'))
 const page = stripComments(readFileSync('src/pages/account/SignUp.tsx', 'utf8'))
+const accept = stripComments(readFileSync('src/pages/admin/AcceptInvite.tsx', 'utf8'))
 const app = readFileSync('src/App.tsx', 'utf8')
 const webhook = stripComments(readFileSync('supabase/functions/workspace-subscription-webhook/index.ts', 'utf8'))
 
@@ -22,49 +24,62 @@ const webhook = stripComments(readFileSync('supabase/functions/workspace-subscri
 assert.match(config, /\[functions\.workspace-self-signup\]\nverify_jwt = false/u)
 assert.match(config, /\[auth\][\s\S]*?enable_signup = false/u)
 
-// Shared toolkit, size-capped body, closed key set, server-side password rule.
+// The address is proven before the account is usable. No password is taken
+// on the form and no user is created already confirmed: whoever typed the
+// form must never know the password of an address they do not own.
 assert.match(fn, /parseJsonObject\(req, 4_096\)/u)
-assert.match(fn, /requireOnlyKeys\(body, \['email', 'password', 'fullName', 'workspaceName'\]\)/u)
-assert.match(fn, /function requirePassword/u)
-assert.match(fn, /value\.length < 12/u)
+assert.match(fn, /requireOnlyKeys\(body, \['email', 'fullName', 'workspaceName'\]\)/u)
+// (The refusal message mentions Forgot password; no password is read or set.)
+assert.doesNotMatch(fn, /requirePassword|body\.password|\bpassword[,:]/u)
+assert.doesNotMatch(fn, /email_confirm/u)
+assert.doesNotMatch(fn, /auth\.admin\.createUser\(/u)
+assert.match(fn, /auth\.admin\.inviteUserByEmail\(email,/u)
+assert.match(fn, /signup_flow: 'self_signup'/u)
+assert.match(fn, /redirectTo = inviteRedirectUrl\(\)/u)
 
-// Rate limit before any account is created, inside one locked RPC.
+// Rate limit, then the database row, then the email, in that order; a sign-up
+// whose link was not sent is closed again.
 const slotAt = fn.indexOf("rpc('claim_workspace_signup_slot_v1'")
-const createAt = fn.indexOf('auth.admin.createUser(')
-assert.ok(slotAt > 0 && createAt > slotAt, 'the rate limit must be claimed before the Auth user is created')
-assert.match(sql, /pg_advisory_xact_lock\(hashtextextended\('workspace_signup:'/u)
+const beginAt = fn.indexOf("rpc('begin_self_serve_workspace_signup_v1'")
+const inviteAt = fn.indexOf('auth.admin.inviteUserByEmail(')
+assert.ok(slotAt > 0 && beginAt > slotAt && inviteAt > beginAt, 'rate limit, then workspace, then invite link')
+assert.match(fn, /rpc\('abandon_self_serve_workspace_signup_v1'/u)
+assert.match(rateLimitSql, /pg_advisory_xact_lock\(hashtextextended\('workspace_signup:'/u)
 
-// The new user is confirmed by the admin API (no email link) and removed again
-// if the workspace cannot be created, so the address is not stranded.
-assert.match(fn, /email_confirm: true/u)
-assert.match(fn, /auth\.admin\.deleteUser\(userId\)/u)
+// The confirmed-identity path is gone from the database too.
+assert.match(sql, /DROP FUNCTION IF EXISTS public\.create_self_serve_workspace_v1\(UUID, TEXT, TEXT, TEXT\)/u)
 
-// The database refuses an address with any live membership or pending
-// invitation: with no email confirmation, a stranger must not be able to
-// register an invited address and inherit the invitation.
+// The owner membership starts pending and unbound, so it can only be taken by
+// accept_workspace_invite, which requires a confirmed address and a password.
+assert.match(sql, /'owner',\s*'invited',\s*'email_invite',/u)
+assert.match(sql, /VALUES \(\s*workspace\.id,\s*NULL,\s*normalized_email,/u)
+
+// Any other live membership or pending invitation refuses the address; a
+// pending self-serve sign-up is resent, never re-created or handed over.
 assert.match(sql, /status IN \('provisioning', 'invited', 'active', 'suspended'\)/u)
 assert.match(sql, /workspace_invite_delivery_claims/u)
-assert.match(sql, /auth_created_at < now\(\) - interval '10 minutes'/u)
-assert.match(sql, /is_platform_admin_email\(auth_email\)/u)
+assert.match(sql, /is_platform_admin_email\(normalized_email\)/u)
+assert.match(sql, /pg_advisory_xact_lock\(hashtextextended\('workspace_self_signup:'/u)
+assert.match(sql, /'outcome', 'resent'/u)
 
 // Payment is the gate: no trial, billing suspended until Stripe says active.
 assert.match(sql, /'standard',\s*'suspended',/u)
 assert.doesNotMatch(sql, /'trialing'/u)
 
-// Both RPCs are service-role only.
-for (const name of ['claim_workspace_signup_slot_v1\\(TEXT, INTEGER\\)', 'create_self_serve_workspace_v1\\(UUID, TEXT, TEXT, TEXT\\)']) {
+// Every new RPC is service-role only, and the tracking table is closed.
+for (const name of ['begin_self_serve_workspace_signup_v1\\(TEXT, TEXT, TEXT, TEXT\\)', 'abandon_self_serve_workspace_signup_v1\\(UUID\\)']) {
   assert.match(sql, new RegExp(`REVOKE ALL ON FUNCTION public\\.${name} FROM PUBLIC, anon, authenticated`, 'u'))
   assert.match(sql, new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${name} TO service_role`, 'u'))
 }
-assert.match(sql, /ALTER TABLE public\.workspace_signup_attempts ENABLE ROW LEVEL SECURITY/u)
+assert.match(sql, /ALTER TABLE public\.workspace_self_signups ENABLE ROW LEVEL SECURITY/u)
 
-// The browser sends exactly the four fields and never trims the password.
+// The browser sends exactly the three fields; the page has no password and no
+// checkout. Checkout opens only after the link is accepted.
 assert.match(service, /invoke\('workspace-self-signup'/u)
-assert.match(service, /password: input\.password,/u)
-
-// The page goes to Stripe through the signed-in billing function, never by
-// marking anything paid itself, and /register now lands on it.
-assert.match(page, /createWorkspaceSubscriptionCheckout\(workspaceId, 'standard'\)/u)
+assert.doesNotMatch(service, /password/u)
+assert.doesNotMatch(page, /type=\{showPassword|autoComplete="new-password"|createWorkspaceSubscriptionCheckout/u)
+assert.match(accept, /invoke\('accept-workspace-invite'/u)
+assert.match(accept, /createWorkspaceSubscriptionCheckout\(membership\.workspace_id, 'standard'\)/u)
 assert.match(app, /<Route path="\/signup" element=\{<SignUp \/>\} \/>/u)
 assert.match(app, /<Route path="\/register" element=\{<Navigate to="\/signup" replace \/>\} \/>/u)
 

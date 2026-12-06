@@ -5,31 +5,23 @@ export interface WorkspaceSignupInput {
   fullName: string
   workspaceName: string
   email: string
-  password: string
 }
 
-export interface WorkspaceSignupResult {
-  workspaceId: string
-}
-
-const SIGNUP_FAILED = 'Your account could not be created. Please try again.'
+const SIGNUP_FAILED = 'Your workspace could not be created. Please try again.'
 
 /**
- * Create an account and its workspace in one step.
+ * Start a sign-up: creates the workspace and emails a link to the address.
  *
- * The caller has no session yet, so this goes through the public
- * workspace-self-signup function. The workspace it creates is locked until the
- * first Stripe payment; the caller signs in with the same password afterwards
- * and is sent to checkout.
+ * No password is collected here. The person sets one after opening the link,
+ * which is what proves they own the address; until then the account cannot be
+ * signed into. Calling this again for the same address sends the link again.
  */
-export async function signUpWorkspace(input: WorkspaceSignupInput): Promise<WorkspaceSignupResult> {
+export async function signUpWorkspace(input: WorkspaceSignupInput): Promise<void> {
   const { data, error } = await supabase.functions.invoke('workspace-self-signup', {
     body: {
       fullName: input.fullName.trim(),
       workspaceName: input.workspaceName.trim(),
       email: input.email.trim().toLowerCase(),
-      // Never trimmed: spaces are legal password characters.
-      password: input.password,
     },
   })
 
@@ -40,6 +32,5 @@ export async function signUpWorkspace(input: WorkspaceSignupInput): Promise<Work
     if (!(context instanceof Response)) throw new Error(SIGNUP_FAILED)
     throw await toFunctionError(error, SIGNUP_FAILED)
   }
-  if (!data || typeof data.workspace_id !== 'string') throw new Error(SIGNUP_FAILED)
-  return { workspaceId: data.workspace_id }
+  if (!data || data.email_sent !== true) throw new Error(SIGNUP_FAILED)
 }

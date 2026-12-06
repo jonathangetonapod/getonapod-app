@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { toFunctionError } from '@/lib/functionErrors'
 import { AuthShell } from '@/components/landing/AuthShell'
+import { createWorkspaceSubscriptionCheckout } from '@/services/workspaceStaff'
 
 /** The role is an enum; this is the sentence it appears in. */
 const ROLE_WORDS: Record<string, string> = {
@@ -39,6 +40,17 @@ const AcceptInvite = () => {
    * and ask for another invitation. This remembers what actually happened.
    */
   const [accepted, setAccepted] = useState(false)
+  /*
+   * A self-serve sign-up arrives here from its emailed link: the same pending
+   * owner membership an invitation creates, but nobody invited them and the
+   * next step is paying, not the workspace. The tag is set by
+   * workspace-self-signup and only decides wording and where to go next;
+   * acceptance itself is the same server-checked call either way.
+   */
+  const selfSignup = user?.user_metadata?.signup_flow === 'self_signup' && membership?.role === 'owner'
+  // Held while checkout opens, so the account turning active does not send
+  // the page to the workspace first.
+  const openingCheckout = useRef(false)
 
   useEffect(() => {
     const suggestedName = user?.user_metadata?.full_name || membership?.full_name || ''
@@ -50,7 +62,7 @@ const AcceptInvite = () => {
       navigate('/change-password', { replace: true })
       return
     }
-    if (accountState === 'active') {
+    if (accountState === 'active' && !openingCheckout.current) {
       navigate('/app/clients', { replace: true })
     }
   }, [accountState, navigate])
@@ -102,6 +114,20 @@ const AcceptInvite = () => {
       }
 
       setAccepted(true)
+
+      if (selfSignup) {
+        // The workspace is locked until the first payment, so that is where
+        // a new owner goes. Billing explains and retries if checkout fails.
+        openingCheckout.current = true
+        try {
+          window.location.assign(await createWorkspaceSubscriptionCheckout(membership.workspace_id, 'standard'))
+        } catch {
+          openingCheckout.current = false
+          await refreshAccount()
+          navigate('/app/settings/billing', { replace: true })
+        }
+        return
+      }
 
       const refreshed = await refreshAccount()
       // The invitation is accepted either way. A failed re-read is a stale
@@ -190,11 +216,13 @@ const AcceptInvite = () => {
 
   return (
     <AuthShell
-      title="Accept your invitation | Get On A Pod"
+      title={selfSignup ? 'Finish creating your workspace | Get On A Pod' : 'Accept your invitation | Get On A Pod'}
       description="Set your name and password to finish joining a Get On A Pod workspace."
       path="/accept-invite"
-      heading="Accept your invitation."
-      standfirst={`Join ${workspace?.name || 'your workspace'} as ${ROLE_WORDS[membership.role] ?? 'a member'}, using ${user.email}.`}
+      heading={selfSignup ? 'Set your password.' : 'Accept your invitation.'}
+      standfirst={selfSignup
+        ? `Your email is confirmed. Set a password for ${user.email} to finish creating ${workspace?.name || 'your workspace'}; payment is next.`
+        : `Join ${workspace?.name || 'your workspace'} as ${ROLE_WORDS[membership.role] ?? 'a member'}, using ${user.email}.`}
       footer={<>Wrong account? <Link to="/login">Sign in as someone else</Link></>}
     >
       <form className="gp-form" onSubmit={acceptInvite}>
@@ -257,7 +285,9 @@ const AcceptInvite = () => {
         </div>
 
         <button type="submit" className="gp-btn gp-btn-primary gp-btn-block" disabled={submitting}>
-          {submitting ? 'Accepting…' : 'Accept invitation'}
+          {selfSignup
+            ? (submitting ? 'Saving…' : 'Continue to payment')
+            : (submitting ? 'Accepting…' : 'Accept invitation')}
         </button>
       </form>
     </AuthShell>
