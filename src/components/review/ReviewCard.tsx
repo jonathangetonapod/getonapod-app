@@ -41,24 +41,13 @@ export const ReviewCard = ({ podcast, decision, disabled = false, onDecide, onOp
         >
           <PodcastArtwork podcast={podcast} className="h-24 w-24 shrink-0 rounded-2xl shadow-md sm:h-32 sm:w-32" decorative />
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                {eyebrow ? (
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--campaign-accent)]">{eyebrow}</p>
-                ) : null}
-                <h3 className="mt-1 line-clamp-2 font-editorial text-xl leading-tight text-[#102033] transition group-hover:text-[var(--campaign-accent)] sm:text-2xl">
-                  {podcast.podcast_name}
-                </h3>
-              </div>
-              {decision ? (
-                <span className={cn(
-                  'flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold',
-                  decision === 'approved' ? 'bg-[#e5efe9] text-[#476b59]' : 'bg-[#f1ece6] text-[#74675f]',
-                )}>
-                  {decision === 'approved' ? <ThumbsUp className="h-3 w-3" /> : <ThumbsDown className="h-3 w-3" />}
-                  <span className="hidden sm:inline">{decision === 'approved' ? 'Interested' : 'Not a fit'}</span>
-                </span>
+            <div>
+              {eyebrow ? (
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--campaign-accent)]">{eyebrow}</p>
               ) : null}
+              <h3 className="mt-1 line-clamp-2 font-editorial text-xl leading-tight text-[#102033] transition group-hover:text-[var(--campaign-accent)] sm:text-2xl">
+                {podcast.podcast_name}
+              </h3>
             </div>
             {podcast.publisher_name ? <p className="mt-1 truncate text-xs text-[#78828a]">with {podcast.publisher_name}</p> : null}
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-[#53616d]">

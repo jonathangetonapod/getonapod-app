@@ -7,23 +7,15 @@ import { Button } from '@/components/ui/button'
 import confetti from 'canvas-confetti'
 import {
   Mic,
-  Star,
   FileText,
   Sparkles,
-  Target,
-  Radio,
   X,
   Search,
   ThumbsUp,
   HelpCircle,
-  Info,
   Library,
   Play,
-  Send,
-  CalendarCheck,
   Share2,
-  ArrowRight,
-  WandSparkles,
   ArrowLeft,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -51,7 +43,6 @@ import {
 import {
   REVIEW_CARDS_PER_PAGE,
   fitAnalysisFor,
-  formatListeners,
   reviewCounts,
   uniqueReviewPodcasts,
   type ReviewPodcast,
@@ -431,9 +422,6 @@ function ClientApprovalViewContent() {
   // remove accidental duplicates before calculating any visible totals.
   const uniquePodcasts = uniqueReviewPodcasts(podcasts)
 
-  const ratings = uniquePodcasts.filter((podcast) => podcast.itunes_rating).map((podcast) => podcast.itunes_rating!)
-  const avgRating = ratings.length > 0 ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length : 0
-
   const qualityScores = new Map(uniquePodcasts.map((podcast) => [podcast.podcast_id, showQualityScore(podcast)]))
   const topMatches = [...uniquePodcasts]
     .sort((left, right) => {
@@ -454,15 +442,10 @@ function ClientApprovalViewContent() {
       return (right.audience_size || 0) - (left.audience_size || 0)
     })
     .slice(0, TOP_MATCH_COUNT)
-  // Reach of the shows the client is shown first, not the whole list: one
-  // outlier deep in a 356-show list made "4.7M combined reach" sit over a top
-  // twelve of a few hundred listeners each.
-  const totalReach = topMatches.reduce((sum, podcast) => sum + (podcast.audience_size || 0), 0)
 
   const allCategories = collectReviewCategories(uniquePodcasts)
   const counts = reviewCounts(uniquePodcasts, feedbackMap)
   const approvedPodcasts = uniquePodcasts.filter((podcast) => feedbackMap.get(podcast.podcast_id)?.status === 'approved')
-  const reviewedTopMatches = topMatches.filter((podcast) => Boolean(feedbackMap.get(podcast.podcast_id)?.status)).length
   const firstBatchApproved = Math.min(counts.interested, shortlistGoal)
   const shortlistProgress = Math.min(100, Math.round((firstBatchApproved / shortlistGoal) * 100))
   // Nothing left to decide, or the first batch is full: either way the work
@@ -496,11 +479,6 @@ function ClientApprovalViewContent() {
     // The done card at the top of the list says what happens next, so the
     // dialog just closes and leaves the reader there.
     if (reason === 'complete') document.getElementById('podcast-shortlist')?.scrollIntoView?.({ behavior: 'smooth' })
-  }
-
-  const showPicks = () => {
-    setDashboardView('picks')
-    document.getElementById('podcast-shortlist')?.scrollIntoView({ behavior: 'smooth' })
   }
 
   const openTutorial = () => setShowTutorial(true)
@@ -613,148 +591,69 @@ function ClientApprovalViewContent() {
             </div>
           </nav>
 
-          <div className="grid gap-8 py-9 sm:py-12 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-center lg:gap-14 lg:py-16">
-            <div>
-              <div className="mb-5 flex items-center gap-4">
-                {dashboard.photo_url ? (
-                  <img
-                    src={dashboard.photo_url}
-                    alt={dashboard.name}
-                    className="h-16 w-16 rounded-2xl border border-white/20 object-cover shadow-2xl sm:h-20 sm:w-20"
-                  />
-                ) : (
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/20 bg-white/10 sm:h-20 sm:w-20">
-                    <Mic className="h-8 w-8 text-[var(--campaign-accent)]" />
-                  </div>
-                )}
-                <div>
-                  <p className="section-kicker !text-[var(--campaign-accent)]">Prepared for {dashboard.name}</p>
-                  <p className="mt-1 text-sm text-white/55">Your private podcast campaign</p>
+          <div className="max-w-3xl py-9 sm:py-12 lg:py-16">
+            <div className="mb-5 flex items-center gap-4">
+              {dashboard.photo_url ? (
+                <img
+                  src={dashboard.photo_url}
+                  alt={dashboard.name}
+                  className="h-16 w-16 rounded-2xl border border-white/20 object-cover shadow-2xl sm:h-20 sm:w-20"
+                />
+              ) : (
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-white/20 bg-white/10 sm:h-20 sm:w-20">
+                  <Mic className="h-8 w-8 text-[var(--campaign-accent)]" />
                 </div>
+              )}
+              <div>
+                <p className="section-kicker !text-[var(--campaign-accent)]">Prepared for {dashboard.name}</p>
+                <p className="mt-1 text-sm text-white/55">Your private podcast campaign</p>
               </div>
-
-              <h1 className="max-w-3xl font-editorial text-4xl leading-[1.02] tracking-[-0.035em] text-white sm:text-5xl lg:text-6xl">
-                The right rooms for your next big ideas.
-              </h1>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-white/68 sm:text-lg">
-                {personalizedTagline || `${brandName} matched your expertise with active podcasts whose listeners are likely to care about what you have to say.`}
-              </p>
-
-              <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-                <Button
-                  type="button"
-                  size="lg"
-                  onClick={startFocusedReview}
-                  disabled={sortedPodcasts.length === 0}
-                  className="min-h-12 gap-2 rounded-full bg-[var(--campaign-accent)] px-6 font-semibold text-[var(--campaign-accent-foreground)] shadow-[0_12px_36px_rgba(0,0,0,.2)] hover:brightness-95"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  Start focused review
-                </Button>
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  onClick={showPicks}
-                  className="min-h-12 gap-2 rounded-full border-white/20 bg-white/5 px-6 text-white hover:bg-white/10 hover:text-white"
-                >
-                  <ThumbsUp className="h-4 w-4" />
-                  View my picks
-                  {counts.interested > 0 ? <span className="rounded-full bg-white/15 px-2 py-0.5 text-xs">{counts.interested}</span> : null}
-                </Button>
-                {dashboard.media_kit_url ? (
-                  <Button
-                    type="button"
-                    size="lg"
-                    variant="ghost"
-                    onClick={() => openExternalUrl(dashboard.media_kit_url!)}
-                    className="min-h-12 gap-2 rounded-full px-5 text-white/65 hover:bg-white/10 hover:text-white"
-                  >
-                    <FileText className="h-4 w-4" />
-                    See how hosts see me
-                  </Button>
-                ) : null}
-              </div>
-
-              <dl className="mt-9 grid max-w-2xl grid-cols-3 divide-x divide-white/10 rounded-2xl border border-white/10 bg-white/[0.04] py-4">
-                <div className="px-3 sm:px-5">
-                  <dt className="text-[10px] uppercase tracking-[0.14em] text-white/45 sm:text-xs">Est. reach, top {topMatches.length}</dt>
-                  <dd className="mt-1 font-editorial text-2xl text-white sm:text-3xl">{formatListeners(totalReach)}</dd>
-                </div>
-                <div className="px-3 sm:px-5">
-                  <dt className="text-[10px] uppercase tracking-[0.14em] text-white/45 sm:text-xs">Avg. Apple rating</dt>
-                  <dd className="mt-1 flex items-center gap-1.5 font-editorial text-2xl text-white sm:text-3xl">
-                    {avgRating > 0 ? avgRating.toFixed(1) : '-'}
-                    {avgRating > 0 ? <Star className="h-4 w-4 fill-[var(--campaign-accent)] text-[var(--campaign-accent)]" /> : null}
-                  </dd>
-                </div>
-                <div className="px-3 sm:px-5">
-                  <dt className="text-[10px] uppercase tracking-[0.14em] text-white/45 sm:text-xs">Curated matches</dt>
-                  <dd className="mt-1 font-editorial text-2xl text-white sm:text-3xl">{uniquePodcasts.length}</dd>
-                </div>
-              </dl>
-              <button
-                type="button"
-                onClick={() => setShowReviewPanel(true)}
-                className="mt-3 inline-flex min-h-10 items-center gap-1.5 text-xs text-white/48 transition hover:text-white/80"
-              >
-                <Info className="h-3.5 w-3.5" />
-                How audience estimates work
-              </button>
             </div>
 
-            <aside className="rounded-[28px] border border-white/10 bg-white/[0.075] p-5 shadow-2xl backdrop-blur-md sm:p-6" aria-label="First shortlist goal">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="section-kicker !text-[var(--campaign-accent)]">Your first batch</p>
-                  <h2 className="mt-2 font-editorial text-3xl text-white">Choose {shortlistGoal} shows</h2>
-                </div>
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#789486]/20 text-[#b8d0c4]">
-                  <Target className="h-5 w-5" />
-                </span>
+            <h1 className="font-editorial text-4xl leading-[1.02] tracking-[-0.035em] text-white sm:text-5xl lg:text-6xl">
+              The right rooms for your next big ideas.
+            </h1>
+            <p className="mt-5 max-w-2xl text-base leading-7 text-white/68 sm:text-lg">
+              {personalizedTagline || `${brandName} matched your expertise with active podcasts whose listeners are likely to care about what you have to say.`}
+            </p>
+
+            <div role="group" aria-label="First shortlist goal" className="mt-7 max-w-xl rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="font-semibold text-white">Choose {shortlistGoal} shows to start</span>
+                <span className="shrink-0 text-white/60">{firstBatchApproved} of {shortlistGoal} chosen</span>
               </div>
-              <p className="mt-3 text-sm leading-6 text-white/58">
-                Start with the shows you would genuinely enjoy. Your choices help us sharpen every pitch that follows.
-              </p>
-              <div className="mt-6 flex items-end justify-between">
-                <div>
-                  <span className="font-editorial text-5xl text-white">{firstBatchApproved}</span>
-                  <span className="ml-1 text-lg text-white/40">/ {shortlistGoal}</span>
-                </div>
-                <span className="pb-1 text-sm font-semibold text-[#b8d0c4]">
-                  {Math.max(0, shortlistGoal - firstBatchApproved)} to go
-                </span>
-              </div>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+              <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-white/10">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-[#789486] to-[var(--campaign-accent)] transition-all duration-500"
                   style={{ width: shortlistProgress + '%' }}
                 />
               </div>
-              <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4 text-xs text-white/48">
-                <span>{reviewedTopMatches} of {topMatches.length} top matches reviewed</span>
-                {counts.notAFit > 0 ? <span>{counts.notAFit} not a fit</span> : null}
-              </div>
-            </aside>
-          </div>
+            </div>
 
-          <div className="grid grid-cols-2 border-t border-white/10 sm:grid-cols-4">
-            {[
-              { icon: ThumbsUp, label: 'Choose shows', detail: 'You stay in control' },
-              { icon: Send, label: 'Your team pitches hosts', detail: 'Personalized outreach' },
-              { icon: CalendarCheck, label: 'Approve dates', detail: 'No calendar chaos' },
-              { icon: Radio, label: 'Episodes go live', detail: 'Track every result' },
-            ].map((step, index) => (
-              <div key={step.label} className={cn('flex gap-3 px-3 py-5 sm:px-5', index > 0 && 'border-l border-white/10')}>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/8 text-[var(--campaign-accent)]">
-                  <step.icon className="h-4 w-4" />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold text-white">{step.label}</p>
-                  <p className="mt-0.5 hidden text-xs text-white/40 lg:block">{step.detail}</p>
-                </div>
-              </div>
-            ))}
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              <Button
+                type="button"
+                size="lg"
+                onClick={startFocusedReview}
+                disabled={sortedPodcasts.length === 0}
+                className="min-h-12 gap-2 rounded-full bg-[var(--campaign-accent)] px-6 font-semibold text-[var(--campaign-accent-foreground)] shadow-[0_12px_36px_rgba(0,0,0,.2)] hover:brightness-95"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                Start focused review
+              </Button>
+              {dashboard.media_kit_url ? (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="ghost"
+                  onClick={() => openExternalUrl(dashboard.media_kit_url!)}
+                  className="min-h-12 gap-2 rounded-full px-5 text-white/65 hover:bg-white/10 hover:text-white"
+                >
+                  <FileText className="h-4 w-4" />
+                  See how hosts see me
+                </Button>
+              ) : null}
+            </div>
           </div>
         </div>
       </header>
@@ -768,19 +667,9 @@ function ClientApprovalViewContent() {
       <main id="podcast-shortlist" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
         <section aria-labelledby="shortlist-heading">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div>
-              <p className="section-kicker text-[var(--campaign-accent)]">Curated for your voice</p>
-              <h2 id="shortlist-heading" className="mt-2 font-editorial text-3xl tracking-tight text-[#102033] sm:text-4xl">
-                {dashboardView === 'top' ? 'Start with your strongest matches' : dashboardView === 'picks' ? 'Shows you are interested in' : 'Explore every opportunity'}
-              </h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-[#5f6b76] sm:text-base">
-                {dashboardView === 'top'
-                  ? 'A focused first pass, ordered around relevance and the quality of the opportunity.'
-                  : dashboardView === 'picks'
-                    ? 'Your positive choices in one place. These become the starting point for outreach.'
-                    : 'Search the complete curated library when you want to go beyond the recommended first batch.'}
-              </p>
-            </div>
+            <h2 id="shortlist-heading" className="font-editorial text-3xl tracking-tight text-[#102033] sm:text-4xl">
+              {dashboardView === 'top' ? 'Start with your strongest matches' : dashboardView === 'picks' ? 'Shows you are interested in' : 'Explore every opportunity'}
+            </h2>
             <Button
               type="button"
               onClick={startFocusedReview}
@@ -814,7 +703,7 @@ function ClientApprovalViewContent() {
                 aria-selected={dashboardView === tab.value}
                 onClick={() => {
                   setDashboardView(tab.value)
-                  setFilters((current) => ({ ...current, decision: 'all' }))
+                  setFilters(EMPTY_REVIEW_FILTERS)
                 }}
                 className={cn(
                   'flex min-h-11 min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-1 text-[11px] font-semibold transition sm:gap-2 sm:px-5 sm:text-sm',
@@ -832,13 +721,15 @@ function ClientApprovalViewContent() {
             ))}
           </div>
 
-          <ReviewFilters
-            value={filters}
-            onChange={setFilters}
-            categories={allCategories}
-            counts={counts}
-            resultCount={sortedPodcasts.length}
-          />
+          {dashboardView !== 'top' ? (
+            <ReviewFilters
+              value={filters}
+              onChange={setFilters}
+              categories={allCategories}
+              counts={counts}
+              resultCount={sortedPodcasts.length}
+            />
+          ) : null}
 
           {secondaryError && !loadingPodcasts && (
             <div className="mt-7 flex flex-col items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
@@ -876,20 +767,16 @@ function ClientApprovalViewContent() {
           ) : (
             <>
               <div className="mt-7 grid gap-4 lg:grid-cols-2">
-                {paginatedPodcasts.map((podcast) => {
-                  const topMatchIndex = topMatches.findIndex((candidate) => candidate.podcast_id === podcast.podcast_id)
-                  return (
-                    <ReviewCard
-                      key={podcast.podcast_id}
-                      podcast={podcast}
-                      decision={feedbackMap.get(podcast.podcast_id)?.status ?? null}
-                      disabled={isSavingFeedback}
-                      eyebrow={topMatchIndex >= 0 ? `Top match #${topMatchIndex + 1}` : undefined}
-                      onDecide={(status) => saveFeedback(podcast.podcast_id, status, undefined, podcast.podcast_name)}
-                      onOpen={() => setSelectedPodcast(podcast)}
-                    />
-                  )
-                })}
+                {paginatedPodcasts.map((podcast) => (
+                  <ReviewCard
+                    key={podcast.podcast_id}
+                    podcast={podcast}
+                    decision={feedbackMap.get(podcast.podcast_id)?.status ?? null}
+                    disabled={isSavingFeedback}
+                    onDecide={(status) => saveFeedback(podcast.podcast_id, status, undefined, podcast.podcast_name)}
+                    onOpen={() => setSelectedPodcast(podcast)}
+                  />
+                ))}
               </div>
 
               <ReviewPagination page={currentPage} totalPages={totalPages} onPageChange={setCurrentPage} />
@@ -898,55 +785,28 @@ function ClientApprovalViewContent() {
         </section>
 
         <section
-          className="mt-16 overflow-hidden rounded-[32px] text-white shadow-[0_24px_70px_rgba(16,32,51,.14)]"
-          style={{ background: `linear-gradient(rgba(7,18,31,.58), rgba(7,18,31,.72)), ${brand.primary}` }}
+          aria-labelledby="next-steps-heading"
+          className="mt-16 rounded-3xl border border-[#ded5ca] bg-white p-6 shadow-sm sm:p-8"
         >
-          <div className="grid lg:grid-cols-[0.9fr_1.1fr]">
-            <div className="relative overflow-hidden border-b border-white/10 p-7 sm:p-9 lg:border-b-0 lg:border-r">
-              <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[var(--campaign-accent)] opacity-20 blur-3xl" />
-              <p className="section-kicker !text-[var(--campaign-accent)]">{isAdminPreview ? 'A campaign built around you' : 'What happens next'}</p>
-              <h2 className="relative mt-3 max-w-lg font-editorial text-3xl leading-tight sm:text-4xl">
-                Your picks become a campaign—not another spreadsheet.
-              </h2>
-              <p className="relative mt-4 max-w-lg text-sm leading-6 text-white/60 sm:text-base">
-                {brandName} researches the host, writes the angle, manages outreach, coordinates dates, and keeps every opportunity visible from pitch to published episode.
-              </p>
-              {isAdminPreview ? (
-                <Button
-                  type="button"
-                  onClick={openTutorial}
-                  className="relative mt-6 min-h-12 gap-2 rounded-full bg-[var(--campaign-accent)] px-6 text-[var(--campaign-accent-foreground)] hover:brightness-95"
-                >
-                  Preview the client walkthrough
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  onClick={showPicks}
-                  className="relative mt-6 min-h-12 gap-2 rounded-full bg-[var(--campaign-accent)] px-6 text-[var(--campaign-accent-foreground)] hover:brightness-95"
-                >
-                  Review my picks
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-            <div className="grid gap-px bg-white/10 sm:grid-cols-3">
-              {[
-                { icon: WandSparkles, title: 'Personalized outreach', text: 'Every pitch is written for the show and host, not sprayed from a template.' },
-                { icon: CalendarCheck, title: 'Booking visibility', text: 'See upcoming recordings, scheduled appearances, and what is going live next.' },
-                { icon: Radio, title: 'Episodes go live', text: 'You get the link and a ready-to-share note.' },
-              ].map((feature) => (
-                <div key={feature.title} className="bg-black/10 p-6 sm:p-7">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/8 text-[var(--campaign-accent)]">
-                    <feature.icon className="h-5 w-5" />
-                  </span>
-                  <p className="mt-5 font-editorial text-xl">{feature.title}</p>
-                  <p className="mt-2 text-sm leading-6 text-white/52">{feature.text}</p>
+          <h2 id="next-steps-heading" className="font-editorial text-2xl text-[#102033] sm:text-3xl">What happens next</h2>
+          <ol className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { title: 'You choose shows', text: 'Change your mind any time.' },
+              { title: `${brandName} pitches the hosts`, text: 'Each pitch is written for the show.' },
+              { title: 'You approve dates', text: 'We coordinate the scheduling.' },
+              { title: 'Episodes go live', text: 'You get the link to share.' },
+            ].map((step, index) => (
+              <li key={step.text} className="flex gap-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f0ebe3] text-xs font-bold text-[#7b685a]" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <div>
+                  <p className="text-sm font-semibold text-[#102033]">{step.title}</p>
+                  <p className="mt-0.5 text-sm text-[#5f6b76]">{step.text}</p>
                 </div>
-              ))}
-            </div>
-          </div>
+              </li>
+            ))}
+          </ol>
         </section>
       </main>
 
