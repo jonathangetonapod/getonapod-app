@@ -31,6 +31,8 @@ import {
 } from '../_shared/finderScans.ts'
 
 const METHODS = ['POST'] as const
+// The roles that may switch a client portal on, as in manage-client-portal-password.
+const PORTAL_PROVISIONING_ROLES = new Set(['owner', 'platform_admin'])
 // Every action but a scan save keeps the shared 16 KB body cap.
 const DEFAULT_MAX_BODY_BYTES = 16_384
 const RECENT_SCANS_LIMIT = 5
@@ -1322,7 +1324,7 @@ serve(async (req) => {
 
     // The RPC validates actor/tenant ownership, but subscription entitlement
     // belongs to this boundary. The remaining actions are create/update/delete.
-    await requireWorkspaceFeatureAccess(authContext, workspaceId)
+    const writeAccess = await requireWorkspaceFeatureAccess(authContext, workspaceId)
     // An email change wipes the portal (the credential lifecycle trigger), so
     // an update has to know whether the email moved to provision it again.
     let previousEmail: string | null = null
@@ -1359,7 +1361,13 @@ serve(async (req) => {
       && typeof saved?.id === 'string'
       && normalizedEmail(saved.email ?? null)
     ) {
-      const status = await enableClientPortalAccess(admin, workspaceId, saved.id)
+      // Portal access is the owner's call (manage-client-portal-password
+      // allows owner and platform_admin only). An admin who could switch it on
+      // by setting an email could point a client at an address they hold and
+      // take the portal over through a reset, so theirs stays off.
+      const status: ClientPortalEnableStatus = PORTAL_PROVISIONING_ROLES.has(writeAccess.role)
+        ? await enableClientPortalAccess(admin, workspaceId, saved.id)
+        : 'owner_required'
       portal = { status }
       if (status === 'enabled') {
         await writeAudit(admin, {

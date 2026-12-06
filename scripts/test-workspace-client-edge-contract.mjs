@@ -12,10 +12,16 @@ assert.match(edge, /await requireWorkspaceFeatureAccess\(authContext, workspaceI
 // an edit changes the email; a refusal is reported, never thrown.
 assert.match(edge, /\(action === 'create' \|\| emailChanged\)[\s\S]*?enableClientPortalAccess\(admin, workspaceId, saved\.id\)/u)
 assert.match(edge, /\.\.\.\(portal \? \{ portal \} : \{\}\)/u)
+// Only roles that may manage portal access provision one; an admin who sets
+// an email must not be able to switch a portal on and reset their way in.
+assert.match(edge, /const PORTAL_PROVISIONING_ROLES = new Set\(\['owner', 'platform_admin'\]\)/u)
+assert.match(edge, /PORTAL_PROVISIONING_ROLES\.has\(writeAccess\.role\)\s+\? await enableClientPortalAccess\(admin, workspaceId, saved\.id\)\s+: 'owner_required'/u)
 const portalAccessShared = readFileSync('supabase/functions/_shared/clientPortalAccess.ts', 'utf8')
 assert.match(portalAccessShared, /\.update\(\{ portal_access_enabled: true \}\)/u)
 assert.doesNotMatch(portalAccessShared, /client_portal_credentials|password_verifier|hashPortalPassword/u)
 assert.match(portalAccessShared, /code === '23505'\) return 'email_in_use'/u)
+// Re-enabling never revives a setup or reset link issued for an earlier email.
+assert.match(portalAccessShared, /from\('client_portal_reset_tokens'\)\s+\.delete\(\)\s+\.eq\('client_id', clientId\)[\s\S]*?\.update\(\{ portal_access_enabled: true \}\)/u)
 // Staff identity behind a password stays server-side.
 assert.match(edge, /password_set_source: client\.password_set_at/u)
 assert.match(edge, /\.\.\.clientWithoutSetter\(client\)/u)

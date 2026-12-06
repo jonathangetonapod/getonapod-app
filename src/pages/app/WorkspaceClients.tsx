@@ -75,6 +75,7 @@ const portalStatusNote = (status: ClientPortalEnableStatus | undefined, edited: 
       : 'Their client portal is ready. Send the setup link from the Sharing tab.'
   }
   if (status === 'email_in_use') return 'No client portal yet: another portal already signs in with this email.'
+  if (status === 'owner_required') return 'The workspace owner can turn on the client portal from the Sharing tab.'
   if (status === 'failed') return 'The client portal could not be turned on. Turn it on from the Sharing tab.'
   return undefined
 }

@@ -6,13 +6,27 @@ interface FakeOptions {
   readError?: unknown
   updateError?: { code?: string } | null
   updated?: unknown[]
+  tokenError?: unknown
 }
 
 // A query builder that records the filters each call applies.
 function fakeAdmin(options: FakeOptions) {
   const updates: Array<{ values: unknown; filters: unknown[][] }> = []
+  const tokenDeletes: unknown[][] = []
   const admin = {
     from(table: string) {
+      if (table === 'client_portal_reset_tokens') {
+        return {
+          delete() {
+            return {
+              eq(...args: unknown[]) {
+                tokenDeletes.push(args)
+                return Promise.resolve({ error: options.tokenError ?? null })
+              },
+            }
+          },
+        }
+      }
       if (table !== 'clients') throw new Error(`unexpected table ${table}`)
       const filters: unknown[][] = []
       let values: unknown = null
@@ -35,7 +49,7 @@ function fakeAdmin(options: FakeOptions) {
       return builder
     },
   }
-  return { admin, updates }
+  return { admin, updates, tokenDeletes }
 }
 
 const WORKSPACE = '11111111-1111-4111-8111-111111111111'
@@ -81,4 +95,15 @@ Deno.test('fails closed when the client is missing or the email moved underneath
     updated: [],
   })
   assertEquals(await enableClientPortalAccess(moved.admin, WORKSPACE, CLIENT), 'failed')
+})
+
+Deno.test('clears pending setup links before switching the portal back on', async () => {
+  const { admin, updates, tokenDeletes } = fakeAdmin({ row: { id: CLIENT, email: 'new@example.com', portal_access_enabled: false } })
+  assertEquals(await enableClientPortalAccess(admin, WORKSPACE, CLIENT), 'enabled')
+  assertEquals(tokenDeletes, [['client_id', CLIENT]])
+  assertEquals(updates.length, 1)
+
+  const refused = fakeAdmin({ row: { id: CLIENT, email: 'new@example.com', portal_access_enabled: false }, tokenError: { code: 'XX000' } })
+  assertEquals(await enableClientPortalAccess(refused.admin, WORKSPACE, CLIENT), 'failed')
+  assertEquals(refused.updates.length, 0)
 })

@@ -65,7 +65,7 @@ export interface Client {
  * What switching a client's portal on came to. A portal is created with the
  * client when it has an email; it has no password until the client sets one.
  */
-export type ClientPortalEnableStatus = 'enabled' | 'already_enabled' | 'email_required' | 'email_in_use' | 'failed'
+export type ClientPortalEnableStatus = 'enabled' | 'already_enabled' | 'email_required' | 'email_in_use' | 'failed' | 'owner_required'
 
 export interface WorkspaceClient {
   /** Set on create, and on an update that changed the email. */
@@ -581,7 +581,7 @@ function linkOrigin(value: unknown): string | null {
   return null
 }
 
-const PORTAL_ENABLE_STATUSES: ClientPortalEnableStatus[] = ['enabled', 'already_enabled', 'email_required', 'email_in_use', 'failed']
+const PORTAL_ENABLE_STATUSES: ClientPortalEnableStatus[] = ['enabled', 'already_enabled', 'email_required', 'email_in_use', 'failed', 'owner_required']
 
 function withPortalStatus(data: { client: WorkspaceClient; portal?: { status?: unknown } }): WorkspaceClient {
   const status = data.portal?.status

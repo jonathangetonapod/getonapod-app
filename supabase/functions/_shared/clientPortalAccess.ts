@@ -18,6 +18,8 @@ export type ClientPortalEnableStatus =
   | 'email_required'
   | 'email_in_use'
   | 'failed'
+  // The actor may not switch a portal on (only owners and platform admins).
+  | 'owner_required'
 
 interface PortalAccessRow {
   id: string
@@ -44,6 +46,19 @@ export async function enableClientPortalAccess(
   if (row.portal_access_enabled) return 'already_enabled'
   if (typeof row.email !== 'string' || !row.email.trim()) return 'email_required'
 
+  // A setup or reset link issued while the portal was off (or before an
+  // email change switched it off) was meant for whoever held the email then.
+  // Re-enabling must not revive it, so pending links go first. The email-change
+  // trigger clears sessions and magic links but not these.
+  const { error: tokenError } = await admin
+    .from('client_portal_reset_tokens')
+    .delete()
+    .eq('client_id', clientId)
+  if (tokenError) {
+    console.error('[Client Portal Access] Pending link cleanup failed')
+    return 'failed'
+  }
+
   // Guarded on the email as read: an edit that changed it in between keeps
   // its own outcome instead of having this switch it back on.
   const { data: updated, error: updateError } = await admin
@@ -64,7 +79,7 @@ export async function enableClientPortalAccess(
   return Array.isArray(updated) && updated.length > 0 ? 'enabled' : 'failed'
 }
 
-export const PORTAL_ENABLE_MESSAGES: Record<Exclude<ClientPortalEnableStatus, 'enabled' | 'already_enabled'>, string> = {
+export const PORTAL_ENABLE_MESSAGES: Record<Exclude<ClientPortalEnableStatus, 'enabled' | 'already_enabled' | 'owner_required'>, string> = {
   email_required: 'Add a client email before turning on the portal',
   email_in_use: 'Another client portal already signs in with this email. Each portal needs its own email',
   failed: 'The client portal could not be turned on',
