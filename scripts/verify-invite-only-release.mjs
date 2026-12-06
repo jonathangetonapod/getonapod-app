@@ -23,8 +23,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // 123 and 121 after inbox-nudge-tick was deleted outright: its cron was
   // already unscheduled and its sending switched off (2026-11-04).
   // 124 and 122 with the remote MCP server for agents (2026-11-30).
-  changedFunctions: 124,
-  deployedFunctions: 122,
+  // 125 and 123 with self-serve workspace sign-up (2026-12-06).
+  changedFunctions: 125,
+  deployedFunctions: 123,
   excludedFunctions: 2,
   // 45 after the legacy Email Bison inbox, matching experiments, and other
   // admin-era functions with no caller in the app, the other functions, the
@@ -113,7 +114,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // _shared/agentTools.ts, for the remote MCP server agents use (2026-11-30).
   // 245: _shared/workspaceRole.ts and its Deno test, so a platform admin
   // seated on the default workspace acts as platform_admin there (2026-12-04).
-  edgeTypeScriptFiles: 245,
+  // 248: workspace-self-signup/index.ts, and _shared/sourceIp.ts with its Deno
+  // test, for self-serve workspace sign-up (2026-12-06).
+  edgeTypeScriptFiles: 248,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([
@@ -236,6 +239,10 @@ const EXPECTED_PUBLIC_NON_JWT_FUNCTIONS = Object.freeze([
   // account yet, so there is no session to verify; nothing it writes grants
   // access, and a platform admin still issues every invite by hand.
   'request-workspace-access',
+  // Self-serve workspace sign-up. No account exists yet, so no session; the
+  // workspace it creates is refused every feature until Stripe confirms the
+  // first payment, so payment is the gate rather than review.
+  'workspace-self-signup',
   // The free-cut form on /clips. Same shape: no account, no session, nothing
   // granted, a per-address ceiling held inside one RPC.
   'clips-lead',

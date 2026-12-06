@@ -310,6 +310,12 @@
 }
 .gp-start h2 { max-width: 14ch; font-size: clamp(1.8rem, 3.2vw, 2.3rem); }
 .gp-start-said { margin-top: 1rem; color: var(--muted); max-width: 40ch; }
+.gp-start-said a { color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+/* The call to action sits centred beside the copy, at its natural size; the
+   column used to hold a form and would otherwise stretch the button to fill it. */
+.gp-start-cta { align-self: center; justify-self: end; display: grid; gap: 0.6rem; justify-items: center; }
+.gp-start-cta-note { font-size: 0.84rem; color: var(--muted); }
+@media (max-width: 900px) { .gp-start-cta { justify-self: start; justify-items: start; } }
 @media (max-width: 900px) { .gp-start { grid-template-columns: 1fr; } }
 
 .gp-form { display: grid; gap: 0.9rem; }
@@ -333,6 +339,12 @@
 .gp-field-hint { font-size: 0.8rem; color: var(--muted); line-height: 1.5; font-weight: 400; }
 .gp-form-actions { display: grid; gap: 0.9rem; justify-items: start; }
 .gp-form-note { font-size: 0.84rem; color: var(--muted); }
+.gp-form-note a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.gp-signup-plan {
+  margin: 0; padding: 0.75rem 0.9rem; font-size: 0.88rem; line-height: 1.5; border-radius: 10px;
+  color: var(--muted); background: var(--tint); border: 1px solid var(--line);
+}
+.gp-signup-plan strong { color: var(--ink); font-weight: 600; }
 .gp-form-error {
   margin: 0; padding: 0.7rem 0.85rem; font-size: 0.88rem; border-radius: 10px;
   color: #7A2C18; background: #FCEDE8; border: 1px solid #E9BFB2;

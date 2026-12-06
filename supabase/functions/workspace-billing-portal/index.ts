@@ -87,6 +87,21 @@ function appUrl(): string {
   return (Deno.env.get('APP_URL') || 'https://getonapod.com').replace(/\/+$/u, '')
 }
 
+/**
+ * Say why Stripe refused, without the request or any card data: the endpoint's
+ * first path segment, the HTTP status, and Stripe's own error code, type and
+ * offending parameter. Without this a test-mode id in a live database, an
+ * archived Price or a wrong key all look identical from the logs.
+ */
+function logStripeRefusal(path: string, status: number, payload: Record<string, unknown> | null): void {
+  const error = (payload?.error ?? {}) as Record<string, unknown>
+  const detail = ['code', 'type', 'param']
+    .map((field) => typeof error[field] === 'string' ? `${field}=${error[field]}` : null)
+    .filter(Boolean)
+    .join(' ')
+  console.error(`[Workspace Billing Portal] Stripe refused ${path.split('/')[0]} (HTTP ${status})${detail ? ` ${detail}` : ''}`)
+}
+
 async function stripePost(
   path: string,
   params: URLSearchParams,
@@ -108,10 +123,12 @@ async function stripePost(
       signal: AbortSignal.timeout(20_000),
     })
   } catch (_error) {
+    console.error(`[Workspace Billing Portal] Stripe unreachable for ${path.split('/')[0]}`)
     throw new HttpError(503, 'STRIPE_UNAVAILABLE', 'Payments are temporarily unavailable. Try again in a few minutes')
   }
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok || !payload) {
+    logStripeRefusal(path, response.status, payload)
     throw new HttpError(502, 'STRIPE_REJECTED', 'The payment could not be started. Check the card on file and try again')
   }
   return payload
@@ -125,10 +142,12 @@ async function stripeGet(path: string, key: string): Promise<Record<string, unkn
       signal: AbortSignal.timeout(20_000),
     })
   } catch (_error) {
+    console.error(`[Workspace Billing Portal] Stripe unreachable for ${path.split('/')[0]}`)
     throw new HttpError(503, 'STRIPE_UNAVAILABLE', 'Payments are temporarily unavailable. Try again in a few minutes')
   }
   const payload = await response.json().catch(() => null) as Record<string, unknown> | null
   if (!response.ok || !payload) {
+    logStripeRefusal(path, response.status, payload)
     throw new HttpError(502, 'STRIPE_REJECTED', 'The payment could not be started. Check the card on file and try again')
   }
   return payload

@@ -20,7 +20,7 @@ import { selectedWorkspaceBaseHref, workspaceModuleHref, type WorkspaceModule } 
 // request form should not ride along on every visit to the app.
 const AgencyLanding = lazyRoute(() => import("./pages/AgencyLanding"));
 const Clips = lazyRoute(() => import("./pages/Clips"));
-const RequestAccess = lazyRoute(() => import("./pages/RequestAccess"));
+const SignUp = lazyRoute(() => import("./pages/account/SignUp"));
 const Resources = lazyRoute(() => import("./pages/Resources"));
 const Blog = lazyRoute(() => import("./pages/Blog"));
 const BlogPost = lazyRoute(() => import("./pages/BlogPost"));
@@ -156,13 +156,13 @@ const App = () => (
             <Route path="/onboarding" element={<Navigate to="/" replace />} />
             <Route path="/onboarding/:token" element={<ClientOnboarding />} />
 
-            {/* Invite-only workspace account routes */}
+            {/* Workspace account routes. Anyone can create a workspace; it
+                stays locked until the first Stripe payment. Team members
+                still join by invitation from their workspace. */}
             <Route path="/login" element={<AdminLogin />} />
-            {/* Registration is a request, not a sign-up — the platform is
-                invite-only. /register is where people look for it. */}
-            <Route path="/register" element={<RequestAccess />} />
-            <Route path="/request-access" element={<Navigate to="/register" replace />} />
-            <Route path="/signup" element={<Navigate to="/register" replace />} />
+            <Route path="/signup" element={<SignUp />} />
+            <Route path="/register" element={<Navigate to="/signup" replace />} />
+            <Route path="/request-access" element={<Navigate to="/signup" replace />} />
             <Route path="/accept-invite" element={<AcceptInvite />} />
             <Route path="/change-password" element={<ChangeInitialPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />

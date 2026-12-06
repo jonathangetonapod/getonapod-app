@@ -55,6 +55,36 @@ const BILLING_STATUS: Record<string, string> = {
   paused: 'suspended',
 }
 
+/**
+ * The subscription as Stripe holds it now. Null means "use the event's copy":
+ * no key configured, or Stripe no longer knows the id. 'unavailable' means
+ * Stripe could not be asked, and the delivery is refused so Stripe retries it.
+ */
+async function fetchCurrentSubscription(subscriptionId: string): Promise<Record<string, unknown> | null | 'unavailable'> {
+  const key = Deno.env.get('STRIPE_SECRET_KEY')?.trim()
+  if (!key) {
+    console.warn('[Workspace Subscription Webhook] STRIPE_SECRET_KEY is not set; using the event payload as delivered')
+    return null
+  }
+  let response: Response
+  try {
+    response = await fetch(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch (_error) {
+    console.error('[Workspace Subscription Webhook] Stripe could not be reached to re-read the subscription')
+    return 'unavailable'
+  }
+  if (response.status === 404) return null
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok || !payload || typeof payload.id !== 'string') {
+    console.error(`[Workspace Subscription Webhook] Stripe refused the subscription re-read (HTTP ${response.status})`)
+    return 'unavailable'
+  }
+  return payload
+}
+
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -100,9 +130,21 @@ serve(async (req) => {
     return json(200, { received: true, ignored: event.type ?? 'unknown' })
   }
 
-  const subscription = event.data?.object ?? {}
-  const metadata = (subscription.metadata ?? {}) as Record<string, unknown>
+  let subscription = event.data?.object ?? {}
   const subscriptionId = typeof subscription.id === 'string' ? subscription.id : null
+
+  // Stripe does not promise delivery order, and a new checkout's first events
+  // (created as `incomplete`, then updated to `active`) often share a second,
+  // which last_subscription_event_at cannot order. A late `created` would then
+  // put a workspace that just paid onto past_due and lock it out. Reading the
+  // subscription as it is now makes every delivery write the current state,
+  // whatever order they land in. A deletion is final and needs no re-read.
+  if (event.type !== 'customer.subscription.deleted' && subscriptionId) {
+    const current = await fetchCurrentSubscription(subscriptionId)
+    if (current === 'unavailable') return json(500, { error: 'STRIPE_UNAVAILABLE' })
+    if (current) subscription = current
+  }
+  const metadata = (subscription.metadata ?? {}) as Record<string, unknown>
   const admin = createAdminClient()
 
   // Our checkout stamps workspace_id on the subscription. One created in the

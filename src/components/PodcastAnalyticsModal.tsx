@@ -173,7 +173,7 @@ export const PodcastAnalyticsModal = ({ podcast, isOpen, onClose }: PodcastAnaly
         {/* Actions */}
         <div className="flex gap-3">
           <Button asChild className="w-full">
-            <a href="/register">Request access</a>
+            <a href="/signup">Create a workspace</a>
           </Button>
         </div>
       </DialogContent>

@@ -45,7 +45,13 @@ const ResetPassword = () => {
       if (updateError) throw updateError
       setPassword('')
       setConfirmation('')
-      await supabase.auth.signOut({ scope: 'local' })
+      // Every session, not just this tab's. Sign-up does not confirm email
+      // ownership, so a reset is how the real owner of an address takes an
+      // account back; a session someone else opened before the reset must end
+      // with it. If the global revoke cannot reach the server, still clear this
+      // device so the old credential is not left signed in here.
+      const { error: revokeError } = await supabase.auth.signOut({ scope: 'global' })
+      if (revokeError) await supabase.auth.signOut({ scope: 'local' })
       queryClient.clear()
       navigate('/login', { replace: true, state: { passwordChanged: true } })
     } catch (updateError) {
@@ -73,7 +79,7 @@ const ResetPassword = () => {
         path="/reset-password"
         tone="notice"
         heading="This reset link no longer works."
-        footer={<>No account yet? <Link to="/register">Request to join</Link></>}
+        footer={<>No account yet? <Link to="/signup">Create a workspace</Link></>}
       >
         <p className="gp-auth-reason">
           Links last one hour. Ask for a new one from the sign-in page.

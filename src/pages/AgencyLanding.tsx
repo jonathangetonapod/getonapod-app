@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
-import { AccessRequestForm } from '@/components/landing/AccessRequestForm'
 import { Chrome, Shot } from '@/components/landing/Shot'
 import PageSEO from '@/components/seo/PageSEO'
+import { CALL_URL } from '@/lib/landingContent'
 import '@/styles/agencyLanding.css'
 
 /** Whether to hold still. Read on use, and safe with no window and no matchMedia. */
@@ -72,9 +72,9 @@ const PORTAL_ACTIVITY = [
  * values at /app/platform/billing without a migration, so if these ever
  * disagree with that screen, that screen is right and this is stale.
  *
- * This fold states a price. It does not sell: joining is still by invitation,
- * so every button here goes to the same form as the rest of the page, and
- * nothing touches the retired checkout.
+ * This fold states a price. It does not take payment: every button goes to
+ * /signup, and Stripe Checkout opens only after the account exists and is
+ * signed in.
  */
 const PLANS = [{
   name: 'Workspace', price: '$99', featured: true,
@@ -119,7 +119,7 @@ const AgencyLanding = () => {
   // router changes the URL without moving the page, so nothing would happen.
   //
   // `key` changes on every navigation, including one to the hash already in the
-  // address bar. Keying on the hash alone meant pressing "Request to join" while
+  // address bar. Keying on the hash alone meant pressing a #start link while
   // already at #start did nothing at all, which is exactly when someone who has
   // scrolled away presses it.
   useEffect(() => {
@@ -136,7 +136,7 @@ const AgencyLanding = () => {
         description="Book your clients on more podcasts in less time: find shows, get the client's approval, pitch, and land the booking — with a client portal under your own name."
         path="/platform"
         image="/platform-og.png"
-        imageAlt="Get On A Pod for agencies: book your clients on more podcasts, in less time. A client portal on your own domain, invite only."
+        imageAlt="Get On A Pod for agencies: book your clients on more podcasts, in less time. A client portal on your own domain."
       />
       <a className="gp-skip" href="#main">Skip to content</a>
 
@@ -154,7 +154,7 @@ const AgencyLanding = () => {
           </nav>
           <div className="gp-masthead-actions">
             <Link className="gp-signin" to="/login">Sign in</Link>
-            <a className="gp-btn gp-btn-ink" href="#start">Request to join</a>
+            <Link className="gp-btn gp-btn-ink" to="/signup">Create your workspace</Link>
           </div>
         </div>
       </header>
@@ -169,7 +169,7 @@ const AgencyLanding = () => {
                 and puts every booking on a calendar — with a client portal on your own domain.
               </p>
               <div className="gp-cta-row">
-                <a className="gp-btn gp-btn-primary" href="#start">Request to join</a>
+                <Link className="gp-btn gp-btn-primary" to="/signup">Create your workspace</Link>
                 <a className="gp-btn gp-btn-quiet" href="#tour">See how it works</a>
               </div>
               <p className="gp-who">
@@ -300,7 +300,7 @@ const AgencyLanding = () => {
                   <ul className="gp-plan-list">
                     {plan.includes.map((line) => <li key={line}>{line}</li>)}
                   </ul>
-                  <a className="gp-btn gp-btn-primary gp-plan-cta" href="#start">Request to join</a>
+                  <Link className="gp-btn gp-btn-primary gp-plan-cta" to="/signup">Get started</Link>
                 </article>
               ))}
             </div>
@@ -308,7 +308,7 @@ const AgencyLanding = () => {
             <p className="gp-plan-note">
               AI, enrichment and sending providers bill your connected accounts directly. No app credit packs or per-client fees.
             </p>
-            <p className="gp-plan-note">Not sure? Start on Founding member; upgrading keeps everything.</p>
+            <p className="gp-plan-note">Billed monthly through Stripe. Cancel from Billing whenever you like.</p>
           </div>
         </section>
 
@@ -330,13 +330,17 @@ const AgencyLanding = () => {
           <div className="gp-wrap">
             <div className="gp-start">
               <div>
-                <h2>See it on your own client list.</h2>
+                <h2>Start booking your clients this week.</h2>
                 <p className="gp-start-said">
-                  Tell us what you run today: how many clients, what you use now, and whether podcasts are
-                  new for you. Joining is by invite, so Jonathan Garces takes a few agencies at a time.
+                  Create your workspace, start your subscription through Stripe, and add your first client
+                  in minutes. Prefer to talk it through first?{' '}
+                  <a href={CALL_URL} target="_blank" rel="noopener noreferrer">Book a 30-minute call</a>.
                 </p>
               </div>
-              <AccessRequestForm />
+              <div className="gp-start-cta">
+                <Link className="gp-btn gp-btn-primary" to="/signup">Create your workspace</Link>
+                <span className="gp-start-cta-note">$99 a month. Cancel whenever you like.</span>
+              </div>
             </div>
           </div>
         </section>

@@ -56,6 +56,12 @@ verify_jwt = false
 [functions.request-workspace-access]
 verify_jwt = false
 
+# Self-serve sign-up: the caller has no account yet, so there is no session to
+# verify. It creates an owner whose workspace stays locked until Stripe confirms
+# the first payment.
+[functions.workspace-self-signup]
+verify_jwt = false
+
 [functions.login-with-password]
 verify_jwt = false
 

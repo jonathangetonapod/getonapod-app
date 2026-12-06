@@ -57,16 +57,28 @@ describe('ResetPassword', () => {
    * already signed in survives the reset — which is the exact thing the reset
    * exists to undo.
    */
-  it('drops the local session and sends the user back to sign in', async () => {
+  it('revokes every session and sends the user back to sign in', async () => {
     renderPage()
     fill('Correct-Horse-9!')
     fireEvent.click(screen.getByRole('button', { name: /update password/iu }))
 
     await waitFor(() => expect(updateUser).toHaveBeenCalledWith({ password: 'Correct-Horse-9!' }))
-    expect(signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expect(signOut).toHaveBeenCalledWith({ scope: 'global' })
     expect(queryClient.clear).toHaveBeenCalled()
     expect(await screen.findByTestId('landed')).toHaveTextContent('/login')
     expect(screen.getByTestId('landed')).toHaveTextContent('passwordChanged')
+  })
+
+  // A global revoke that cannot reach the server must still clear this device.
+  it('falls back to clearing this device when the global revoke fails', async () => {
+    signOut.mockResolvedValueOnce({ error: new Error('network') } as never)
+    renderPage()
+    fill('Correct-Horse-9!')
+    fireEvent.click(screen.getByRole('button', { name: /update password/iu }))
+
+    expect(await screen.findByTestId('landed')).toHaveTextContent('/login')
+    expect(signOut).toHaveBeenNthCalledWith(1, { scope: 'global' })
+    expect(signOut).toHaveBeenNthCalledWith(2, { scope: 'local' })
   })
 
   it('refuses a password the policy rejects, without calling the server', async () => {

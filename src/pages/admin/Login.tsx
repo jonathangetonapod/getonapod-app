@@ -155,14 +155,14 @@ const Login = () => {
         path="/login"
         tone="notice"
         heading={sessionExpired ? 'Sign in again.' : 'Access unavailable.'}
-        footer={sessionExpired ? undefined : <>Need a workspace? <Link to="/register">Request to join</Link></>}
+        footer={sessionExpired ? undefined : <>Need a workspace? <Link to="/signup">Create one</Link></>}
       >
         <p className="gp-auth-reason">
           {accountState === 'suspended'
             ? 'Your workspace access is suspended.'
             : accountState === 'expired'
               ? 'Your invitation has expired. Ask whoever invited you for a new one.'
-              : accountError || 'This account has not been invited to an active workspace.'}
+              : accountError || 'This account does not belong to an active workspace.'}
         </p>
         <p className="gp-auth-note">{sessionExpired ? 'Account:' : 'Signed in as'} {user.email}</p>
         <div className="gp-auth-actions">
@@ -188,8 +188,8 @@ const Login = () => {
       description="Sign in to your Get On A Pod workspace."
       path="/login"
       heading="Welcome back."
-      standfirst="Use the email from your invitation, or the account an administrator created for you."
-      footer={<>No workspace yet? <Link to="/register">Request to join</Link></>}
+      standfirst="Sign in with the email and password for your workspace."
+      footer={<>No workspace yet? <Link to="/signup">Create one</Link></>}
     >
       {/* This is the agency door. A client who followed a link here has a
           portal of their own, and its sign-in is a different page. */}

@@ -26,7 +26,7 @@ mapfile -d '' edge_files < <(
     sort -z
 )
 
-expected_count=124
+expected_count=125
 if [[ "${#edge_files[@]}" -ne "$expected_count" ]]; then
   echo "Expected $expected_count Edge Function entrypoints; found ${#edge_files[@]}." >&2
   exit 1
@@ -49,13 +49,14 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   --frozen \
   --lock=deno.lock \
   --node-modules-dir=none \
-  --allow-env=ALLOWED_ORIGIN,ALLOWED_ORIGINS,APP_URL,ENVIRONMENT,WEB_URL,ANTHROPIC_API_KEY,PODSCAN_API_KEY,OPENAI_API_KEY,BLITZ_API_KEY,WINNR_API_TOKEN,TEXT_AI_PROVIDER,OPENROUTER_API_KEY,INSTANTLY_CREDENTIAL_ENCRYPTION_KEY,EMAILBISON_ALLOWED_HOST_SUFFIXES,CREDIT_ENFORCEMENT_ENABLED \
+  --allow-env=ALLOWED_ORIGIN,ALLOWED_ORIGINS,APP_URL,ENVIRONMENT,WEB_URL,ANTHROPIC_API_KEY,PODSCAN_API_KEY,OPENAI_API_KEY,BLITZ_API_KEY,WINNR_API_TOKEN,TEXT_AI_PROVIDER,OPENROUTER_API_KEY,INSTANTLY_CREDENTIAL_ENCRYPTION_KEY,EMAILBISON_ALLOWED_HOST_SUFFIXES,CREDIT_ENFORCEMENT_ENABLED,SUPABASE_SERVICE_ROLE_KEY \
   supabase/functions/_shared/accountContextDto.test.ts \
   supabase/functions/_shared/auditEntity.test.ts \
   supabase/functions/_shared/clientFitProfile.test.ts \
   supabase/functions/_shared/compatibilityPrompt.test.ts \
   supabase/functions/_shared/cors.test.ts \
   supabase/functions/_shared/mcpProtocol.test.ts \
+  supabase/functions/_shared/sourceIp.test.ts \
   supabase/functions/_shared/finderScans.test.ts \
   supabase/functions/_shared/flatBilling.test.ts \
   supabase/functions/_shared/textAi.test.ts \

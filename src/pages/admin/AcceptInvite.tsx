@@ -133,7 +133,7 @@ const AcceptInvite = () => {
         path="/accept-invite"
         tone="notice"
         heading="Sign in to open your invitation."
-        footer={<>No invitation yet? <Link to="/register">Request to join</Link></>}
+        footer={<>No invitation? <Link to="/signup">Create your own workspace</Link></>}
       >
         <p className="gp-auth-reason">
           Use the button in your invitation email, or sign in with the address it was sent to. If you
@@ -174,7 +174,7 @@ const AcceptInvite = () => {
         path="/accept-invite"
         tone="notice"
         heading="Invitation unavailable."
-        footer={<>Need a new one? <Link to="/register">Request to join</Link></>}
+        footer={<>Need a new one? Ask whoever invited you, or <Link to="/signup">create your own workspace</Link></>}
       >
         <p className="gp-auth-reason">
           {accountState === 'expired'

@@ -58,7 +58,7 @@ describe('Login', () => {
 
   it('offers the way in for someone who has no account', () => {
     renderLogin()
-    expect(screen.getByRole('link', { name: 'Request to join' })).toHaveAttribute('href', '/register')
+    expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/signup')
   })
 
   // Clients of an agency have their own door; a client who followed a link
@@ -246,7 +246,7 @@ describe('Login', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sign in again.')
     expect(screen.getByText(/Sign in again with the same account/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Request to join' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Create one' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
     expect(auth.signOut).toHaveBeenCalled()
   })

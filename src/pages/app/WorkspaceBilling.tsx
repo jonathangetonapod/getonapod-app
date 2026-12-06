@@ -140,7 +140,7 @@ export default function WorkspaceBilling() {
             {checkingUntil ? 'Checking your subscription with Stripe…' : 'Your subscription is not confirmed yet. Refresh to check again. If you received a receipt, contact support before starting another checkout.'}
           </div>}
           {!houseWorkspace && (trialExpired || ['past_due', 'suspended'].includes(billing.billing_status)) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" role="alert">
-            {trialExpired ? 'Your trial has ended. Start your subscription to continue workspace operations.' : billing.billing_status === 'past_due' ? 'Your payment needs attention. Open payment settings to resolve it.' : 'Your subscription is inactive. Start a plan to resume workspace operations.'}
+            {trialExpired ? 'Your trial has ended. Start your subscription to continue workspace operations.' : billing.billing_status === 'past_due' ? 'Your payment needs attention. Open payment settings to resolve it.' : hasSubscription || billing.has_billing_customer ? 'Your subscription is inactive. Start a plan to resume workspace operations.' : 'Start your subscription to open your workspace. Everything unlocks as soon as Stripe confirms the payment.'}
           </div>}
 
           <section id="subscription" aria-label="Your subscription" className="scroll-mt-24">

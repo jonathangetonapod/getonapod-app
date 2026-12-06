@@ -181,20 +181,18 @@ assert.ok(shotSources.length >= 4, 'the tour should name every screenshot it sho
 assert.match(shot, /onError=\{\(\) => setMissing\(true\)\}/u)
 assert.match(css, /\.gp-shot-empty \{/u)
 
-// One vocabulary for "what you run", across the form, the function and the
-// column constraint. They are three hand-written lists; if the form ever sends
-// a value the other two do not know, the insert violates the check constraint,
-// the caller gets a 500, and the request is lost.
-const form = readFileSync('src/components/landing/AccessRequestForm.tsx', 'utf8')
-const formValues = [...form.matchAll(/value: '([a-z_]+)'/gu)].map((match) => match[1])
+// One vocabulary for "what you run", across the function and the column
+// constraint. The public form that posted here was replaced by self-serve
+// sign-up (2026-12-06); the function stays deployed for existing callers, and
+// if it ever accepts a value the column does not know, the insert violates the
+// check constraint and the request is lost.
 const edgeValues = (/const AUDIENCES = new Set\(\[([^\]]+)\]\)/u.exec(code)?.[1] ?? '')
   .split(',').map((part) => part.trim().replace(/'/gu, '')).filter(Boolean)
 const dbValues = (/check \(audience in \(([^)]+)\)\)/u.exec(sql)?.[1] ?? '')
   .split(',').map((part) => part.trim().replace(/'/gu, '')).filter(Boolean)
-assert.ok(formValues.length >= 4, 'the form must offer the audiences it claims to')
-for (const value of formValues) {
-  assert.ok(edgeValues.includes(value), `the function rejects an audience the form offers: ${value}`)
-  assert.ok(dbValues.includes(value), `the column rejects an audience the form offers: ${value}`)
+assert.ok(edgeValues.length >= 4, 'the function must accept the audiences it claims to')
+for (const value of edgeValues) {
+  assert.ok(dbValues.includes(value), `the column rejects an audience the function accepts: ${value}`)
 }
 
 // Nothing showed a request to a human until the admin queue existed. It reads

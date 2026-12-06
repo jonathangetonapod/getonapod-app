@@ -33,6 +33,15 @@ const MINUTE = 60_000
 function pending(): HttpError {
   return new HttpError(503, 'CHECKOUT_CONFIRMATION_PENDING', 'We could not confirm the existing checkout. Wait a minute and try again. Do not start another payment; contact support if this continues.')
 }
+/**
+ * The caller is told only "pending", on purpose: a retry must not start a
+ * second payment. The logs still need the real reason, or a misconfigured live
+ * key or Price is indistinguishable from a slow Stripe. Codes only, no data.
+ */
+function logSwallowed(step: string, error: unknown): void {
+  const code = error instanceof HttpError ? error.code : error instanceof Error ? error.name : 'unknown'
+  console.error(`[Subscription Checkout] ${step} step failed: ${code}`)
+}
 function subscribed(): HttpError {
   return new HttpError(409, 'SUBSCRIPTION_EXISTS', 'This workspace already has a subscription. Manage it from billing settings.')
 }
@@ -67,7 +76,8 @@ export async function ensureWorkspaceBillingCustomer(
     })
     if (error || typeof data !== 'string' || !data) throw pending()
     return data
-  } catch {
+  } catch (error) {
+    logSwallowed('customer', error)
     throw pending()
   }
 }
@@ -227,6 +237,7 @@ export async function getOrCreateWorkspaceCheckout(
     throw pending()
   } catch (error) {
     if (error instanceof HttpError && error.code === 'SUBSCRIPTION_EXISTS') throw error
+    logSwallowed('checkout', error)
     throw pending()
   }
 }

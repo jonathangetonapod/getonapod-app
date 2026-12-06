@@ -2,15 +2,15 @@
 
 ## 1. Project Overview
 
-Podcast placement platform, mid-migration from a single-agency admin tool to an **invite-only multi-tenant SaaS** where sub-agencies ("workspaces") manage their own clients, podcast discovery, outreach campaigns, and client deliverables. HeyGen video, Fathom sales calls and the legacy single-agency Stripe checkout (`create-checkout-session`, `create-addon-checkout`, `stripe-webhook`) are retired and return HTTP 410. **Workspace billing is live**: invited workspaces pay a Stripe subscription and buy credit packs inside `/app` (`workspace-credit-checkout`, `workspace-billing-portal`, `workspace-subscription-webhook`, `stripe-credit-webhook`, and `workspace-credit-refill-tick`, which charges saved cards off-session for auto-refill).
+Podcast placement platform, mid-migration from a single-agency admin tool to a **self-serve multi-tenant SaaS** where sub-agencies ("workspaces") manage their own clients, podcast discovery, outreach campaigns, and client deliverables. HeyGen video, Fathom sales calls and the legacy single-agency Stripe checkout (`create-checkout-session`, `create-addon-checkout`, `stripe-webhook`) are retired and return HTTP 410. **Workspace billing is live**: anyone can create a workspace at `/signup` (`workspace-self-signup`, no approval or email confirmation); it starts with billing suspended and no trial, so every feature is refused until the first Stripe payment. Owners pay a flat monthly subscription inside `/app` (`workspace-billing-portal` opens Checkout and the Customer Portal; `workspace-subscription-webhook` records the result). Credit packs are retired: `workspace-credit-checkout` and `workspace-credit-refill-tick` return 410, and `stripe-credit-webhook` only settles historical purchases. Team members still join an existing workspace by invitation.
 
 **User surfaces:**
-- `/app/*` — workspace tenant app (Supabase Auth; invite-only B2B users)
+- `/app/*` — workspace tenant app (Supabase Auth; owners self-serve at `/signup`, team members by invitation)
 - `/app/workspaces/:workspaceId/*` — platform admins viewing a tenant (thin `AdminWorkspace*` wrappers pass `platformWorkspaceId` into the same `/app` pages)
 - `/admin/*` — legacy single-agency admin pages (still live: podcast database, calendar, clients, guest resources)
 - `/portal/*` — end-client portal (custom bearer-token auth, NOT Supabase Auth)
 - `/prospect/:slug`, `/client/:slug`, `/onboarding/:token` — public capability-URL pages (the slug/token is the credential)
-- Public marketing site: `/` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to the request-to-join form); `/blog`, etc.
+- Public marketing site: `/` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to `/signup`); `/blog`, etc.
 
 ## 2. Tech Stack
 
@@ -117,10 +117,10 @@ The legacy inline-CORS/`[Function Name]` logging style exists in ~50 older funct
 - Pricing may be **stated** publicly, but nothing may be **sold** publicly.
   - `/` (done-for-you service) states its monthly price; its calls to action
     book a call — never a checkout.
-  - `/platform` (workspace SaaS) names what each plan costs so agencies can
-    self-qualify, and every call to action goes to the request-to-join form.
-    Stripe checkout exists only inside `/app` for invited, signed-in workspaces;
-    a public page must never imply you can buy on the spot.
+  - `/platform` (workspace SaaS) names what each plan costs, and every call
+    to action goes to `/signup`. Stripe Checkout opens only after the account
+    exists and is signed in (sign-up continues straight to it); a public page
+    never takes payment itself.
   - SaaS prices come from `billing_plans` (seeded in
     `20260730000100_billing_plans.sql`, priced in `20260731000100/000200`); if
     `/platform` and `/app/platform/billing` disagree, that screen is right.
