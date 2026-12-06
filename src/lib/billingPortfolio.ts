@@ -29,9 +29,13 @@ export function isPaying(row: BillingPortfolioRow): boolean {
   return row.has_subscription && row.billing_status === 'active'
 }
 
-/** On trial without a subscription that will convert it. */
+/**
+ * On trial: the platform's own trial, or a Stripe subscription still in its
+ * trial period. Leaving the second out meant a workspace about to convert was
+ * counted as neither paying nor trialing.
+ */
 export function isTrialing(row: BillingPortfolioRow): boolean {
-  return row.billing_status === 'trialing' && !row.has_subscription
+  return row.billing_status === 'trialing'
 }
 
 export function matchesFilter(row: BillingPortfolioRow, filter: PortfolioFilter, now: number = Date.now()): boolean {
@@ -88,7 +92,7 @@ export function portfolioSummary(rows: BillingPortfolioRow[], now: number = Date
 }
 
 export interface TrialView {
-  /** Null when the trial no longer matters: subscribed or complimentary. */
+  /** Null when the trial no longer matters: subscribed, complimentary, suspended or active by hand. */
   endsAt: string | null
   note: string
   ended: boolean
@@ -96,7 +100,11 @@ export interface TrialView {
 
 export function trialView(row: BillingPortfolioRow, now: number = Date.now()): TrialView {
   if (row.billing_status === 'comped') return { endsAt: null, note: 'Complimentary', ended: false }
+  // Suspended rows can still name the subscription that ended.
+  if (row.billing_status === 'suspended') return { endsAt: null, note: 'Suspended', ended: false }
   if (row.has_subscription) return { endsAt: null, note: 'Subscribed', ended: false }
+  // Active without a subscription: switched on by hand, so no trial applies.
+  if (row.billing_status !== 'trialing') return { endsAt: null, note: 'No trial', ended: false }
   const end = row.trial_ends_at ? Date.parse(row.trial_ends_at) : Number.NaN
   if (Number.isNaN(end)) return { endsAt: null, note: 'No end date', ended: false }
   if (end <= now) {

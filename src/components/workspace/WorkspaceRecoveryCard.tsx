@@ -15,7 +15,7 @@ import { listDeletedWorkspaces, type DeletedAdminWorkspace } from '@/services/ad
 import { restoreWorkspace } from '@/services/workspaceDeletion'
 
 interface WorkspaceRecoveryCardProps {
-  /** The closed workspace's owner email, from their revoked membership. */
+  /** The closed workspace's owner email. Closing leaves the owner's membership in place, so it is still listed. */
   ownerEmailFor?: (workspaceId: string) => string | null
 }
 

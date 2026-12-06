@@ -33,7 +33,8 @@ export interface ManagedWorkspaceUser {
     | 'staff_password_reset'
     | null
   credential_reconciliation_review_after: string | null
-  workspace?: { id: string; name: string } | null
+  /** `deleted` once the workspace is closed; the owner's membership is not revoked by closing. */
+  workspace?: { id: string; name: string; status?: 'active' | 'suspended' | 'archived' | 'deleted' } | null
 }
 
 interface ManageWorkspaceUsersResponse {

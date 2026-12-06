@@ -57,15 +57,16 @@ export function workspaceAttention(input: AttentionInput, now: number = Date.now
 
   if (FAILED_PAYMENT_STATUSES.includes(input.billing_status)) found.add('payment_failed')
 
-  // A complimentary workspace was never meant to convert, and one with a live
-  // subscription converts on its own; the trial only matters to the rest.
+  // The trial only matters while the workspace is still on it. Every
+  // workspace has a trial end (the server falls back to creation + 14 days),
+  // so asking "has it passed" of any other status flagged workspaces made
+  // active by hand, complimentary ones and cancelled ones as "Trial ended"
+  // forever. A Stripe-run trial converts on its own and is skipped too.
   const trialEnd = input.trial_ends_at ? Date.parse(input.trial_ends_at) : Number.NaN
-  if (!Number.isNaN(trialEnd) && input.billing_status !== 'comped' && !hasActiveSubscription(input)) {
+  if (!Number.isNaN(trialEnd) && input.billing_status === 'trialing' && !hasActiveSubscription(input)) {
     if (trialEnd <= now) found.add('trial_ended')
     else if (trialEnd - now <= TRIAL_WARNING_DAYS * DAY_MS) found.add('trial_ending')
   }
-
-
 
   const reasons = REASON_ORDER.filter((reason) => found.has(reason))
   return {

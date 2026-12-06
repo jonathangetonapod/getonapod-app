@@ -411,6 +411,21 @@ describe('Agencies page', () => {
     expect(screen.queryByText(/delivery-incident@example.com/)).not.toBeInTheDocument()
   })
 
+  // Closing a workspace marks it deleted but leaves the owner's membership
+  // active; the row belongs on the Closed tab, not here as "Active".
+  it('leaves closed workspaces out of the Workspaces tab', async () => {
+    mockedList.mockResolvedValue([
+      { ...manualUser, id: '71111111-1111-4111-8111-111111111111', email: 'closed-owner@example.com', status: 'active', password_change_required: false, workspace: { id: '72222222-2222-4222-8222-222222222222', name: 'Closed Agency', status: 'deleted' } },
+      { ...manualUser, id: '81111111-1111-4111-8111-111111111111', email: 'live-owner@example.com', workspace: { id: '82222222-2222-4222-8222-222222222222', name: 'Live Agency', status: 'active' } },
+    ])
+
+    renderPage()
+
+    expect(await screen.findByText(/live-owner@example.com/)).toBeInTheDocument()
+    expect(screen.queryByText(/closed-owner@example.com/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Closed Agency')).not.toBeInTheDocument()
+  })
+
   it('shows no workspaces when the only row is a revoked invitation', async () => {
     mockedList.mockResolvedValue([{
       ...manualUser,

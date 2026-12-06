@@ -58,6 +58,13 @@ describe('matchesFilter', () => {
     expect(matchesFilter(pastDue, 'paying', NOW)).toBe(false)
     expect(matchesFilter(row(), 'trialing', NOW)).toBe(true)
   })
+
+  it('counts a Stripe subscription still in its trial as trialing', () => {
+    const stripeTrial = row({ billing_status: 'trialing', has_subscription: true })
+    expect(matchesFilter(stripeTrial, 'trialing', NOW)).toBe(true)
+    expect(matchesFilter(stripeTrial, 'paying', NOW)).toBe(false)
+    expect(portfolioSummary([stripeTrial], NOW)).toMatchObject({ trialing: 1, paying: 0 })
+  })
 })
 
 describe('portfolioSummary', () => {
@@ -104,6 +111,8 @@ describe('trialView', () => {
     expect(trialView(row({ has_subscription: true, billing_status: 'active' }), NOW)).toEqual({ endsAt: null, note: 'Subscribed', ended: false })
     expect(trialView(row({ billing_status: 'comped' }), NOW).note).toBe('Complimentary')
     expect(trialView(row({ trial_ends_at: null }), NOW).note).toBe('No end date')
+    expect(trialView(row({ billing_status: 'active', trial_ends_at: inDays(-30) }), NOW)).toEqual({ endsAt: null, note: 'No trial', ended: false })
+    expect(trialView(row({ billing_status: 'suspended', has_subscription: true, trial_ends_at: inDays(-30) }), NOW)).toEqual({ endsAt: null, note: 'Suspended', ended: false })
   })
 })
 

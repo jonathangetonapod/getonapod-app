@@ -55,7 +55,11 @@ export function WorkspaceSubscriptionStatus({ workspaceId, workspaceName, ownerE
   const price = resolveWorkspacePrice(billing ?? {})
   const renewal = renewalLine(billing ?? {}, formatDate)
   const customerId = billing?.stripe_customer_id ?? null
-  const subscribed = billing?.has_subscription === true
+  // The same rule the server applies to every action below: a suspended
+  // profile still names the subscription that ended, so it is not a live one.
+  // Treating it as subscribed disabled the two recovery actions (extend trial,
+  // checkout link) and offered a cancel the server refuses.
+  const subscribed = billing?.has_subscription === true && status !== 'suspended'
   const hasAlternativePlan = (plansQuery.data ?? []).some((plan) =>
     plan.is_purchasable && plan.plan_key !== 'comped' && plan.plan_key !== billing?.plan_key,
   )

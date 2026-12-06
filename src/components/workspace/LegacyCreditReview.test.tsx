@@ -175,8 +175,8 @@ describe('platform review queue', () => {
       { ...review, workspace_id: otherWorkspaceId, workspace_name: 'Second workspace', status: 'reviewing' },
     ])
     renderQueue()
-    expect(await screen.findByRole('link', { name: 'First workspace' })).toHaveAttribute('href', `/app/platform/billing/${workspaceId}`)
-    expect(screen.getByRole('link', { name: 'Second workspace' })).toHaveAttribute('href', `/app/platform/billing/${otherWorkspaceId}`)
+    expect(await screen.findByRole('link', { name: 'First workspace' })).toHaveAttribute('href', `/app/platform/billing/workspaces/${workspaceId}`)
+    expect(screen.getByRole('link', { name: 'Second workspace' })).toHaveAttribute('href', `/app/platform/billing/workspaces/${otherWorkspaceId}`)
     expect(screen.getByText('125 purchased credits · Requested')).toBeInTheDocument()
     expect(screen.getByText('125 purchased credits · In review')).toBeInTheDocument()
     expect(screen.getByText(/Completing a review does not move money/)).toBeInTheDocument()

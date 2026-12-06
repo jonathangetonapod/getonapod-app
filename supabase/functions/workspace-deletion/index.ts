@@ -15,6 +15,7 @@ import {
   requireAuthenticatedUser,
   requireOnlyKeys,
   requireUuid,
+  requireWorkspaceFeatureAccess,
   writeAudit,
 } from '../_shared/workspaceAuth.ts'
 
@@ -92,20 +93,15 @@ serve(async (req) => {
         )
       }
 
-      const { data: membership, error: membershipError } = await admin
-        .from('workspace_memberships')
-        .select('id,role,status')
-        .eq('workspace_id', workspaceId)
-        .eq('user_id', context.user.id)
-        // A revoked row keeps its user_id and can sit beside the live one;
-        // without this filter that pair made maybeSingle() fail.
-        .neq('status', 'revoked')
-        .maybeSingle()
-
-      if (membershipError) {
-        throw new HttpError(500, 'MEMBERSHIP_LOOKUP_FAILED', 'Your access could not be read')
-      }
-      if (!membership || membership.status !== 'active' || membership.role !== 'owner') {
+      // The same gate every other tenant mutation passes: a fresh credential,
+      // a token issued after the workspace's and the membership's access
+      // epochs, and an active membership. Checking only the membership row let
+      // a session the platform had already cut off (password reset, rotated
+      // credential, bumped epoch) still close the workspace and cancel its
+      // Stripe subscription. billingRecovery: an owner whose subscription has
+      // lapsed may still close the workspace rather than pay to leave it.
+      const access = await requireWorkspaceFeatureAccess(context, workspaceId, { billingRecovery: true })
+      if (access.role !== 'owner') {
         throw new HttpError(403, 'OWNER_REQUIRED', 'Only the workspace owner can delete it')
       }
     }

@@ -62,7 +62,7 @@ import { WorkspaceLayout, type PlatformWorkspaceConfig } from '@/components/work
 import { useAuth } from '@/contexts/AuthContext'
 import { getAdminWorkspaceView } from '@/services/adminWorkspaces'
 import { workspaceLogoUrl } from '@/lib/workspaceLogo'
-import { selectedWorkspaceBaseHref } from '@/lib/workspaceRoutes'
+import { platformBillingWorkspaceHref, selectedWorkspaceBaseHref } from '@/lib/workspaceRoutes'
 import { getWorkspaceClients, getWorkspaceResearchContext } from '@/services/clients'
 import { generatePodcastQueries, ProfileTooThinError, StrategyGenerationError } from '@/services/queryGeneration'
 import { describeQueryWarnings, searchPodcastsWithMeta } from '@/services/podscan'
@@ -91,7 +91,7 @@ const WorkspaceSmartPodcastFinder = ({ platformWorkspaceId }: WorkspaceSmartPodc
   const baseHref = isPlatformWorkspace ? selectedWorkspaceBaseHref(workspaceId) : '/app'
   const recoveryLinks = {
     providerHref: `${baseHref}/settings#ai-keys`,
-    billingHref: isPlatformWorkspace ? `/app/platform/billing/${workspaceId}` : '/app/settings/billing',
+    billingHref: isPlatformWorkspace ? platformBillingWorkspaceHref(workspaceId) : '/app/settings/billing',
     canManageProviders: isPlatformAdmin || membership?.role === 'owner',
     canManageBilling: isPlatformAdmin || membership?.role === 'owner' || membership?.role === 'admin',
   }

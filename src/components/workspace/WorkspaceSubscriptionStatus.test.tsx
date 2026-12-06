@@ -89,6 +89,19 @@ describe('WorkspaceSubscriptionStatus', () => {
     expect(screen.getByText(/Collection is paused at Stripe/i)).toBeInTheDocument()
   })
 
+  // The server treats a suspended row as having no live subscription, even
+  // when it still names the one that ended.
+  it('offers the recovery actions on a suspended workspace, not a cancel', async () => {
+    vi.mocked(getWorkspaceBillingOverview).mockResolvedValue({
+      billing_status: 'suspended', plan_key: 'standard', base_price_cents: 3900, has_subscription: true,
+    } as never)
+    renderCard()
+
+    expect(await screen.findByRole('button', { name: 'Extend trial' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send checkout link' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cancel subscription' })).toBeDisabled()
+  })
+
   it('says a cancellation is coming while the status still reads active', async () => {
     vi.mocked(getWorkspaceBillingOverview).mockResolvedValue({
       billing_status: 'active',

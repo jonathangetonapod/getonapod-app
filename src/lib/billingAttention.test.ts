@@ -38,9 +38,14 @@ describe('workspaceAttention', () => {
     expect(workspaceAttention({ ...healthy, billing_status: 'comped', has_subscription: false }, NOW).needsAttention).toBe(false)
   })
 
-  it('counts a cancelled subscription as no subscription', () => {
-    const row = { ...healthy, billing_status: 'canceled' }
-    expect(workspaceAttention(row, NOW).reasons).toEqual(['trial_ended'])
+  // Every row has a trial end (creation + 14 days by default), so these all
+  // read "Trial ended" forever when the rule ignored the status.
+  it('does not report a trial for a workspace that is no longer on one', () => {
+    const lapsed = { ...healthy, has_subscription: false, trial_ends_at: inDays(-30) }
+    expect(workspaceAttention({ ...lapsed, billing_status: 'active' }, NOW).needsAttention).toBe(false)
+    expect(workspaceAttention({ ...lapsed, billing_status: 'suspended' }, NOW).needsAttention).toBe(false)
+    // A suspended row can still name the subscription that ended.
+    expect(workspaceAttention({ ...lapsed, billing_status: 'suspended', has_subscription: true }, NOW).needsAttention).toBe(false)
   })
 
   it('flags failed and past-due payments', () => {

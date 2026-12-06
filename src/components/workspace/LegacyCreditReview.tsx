@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { PLATFORM_SUPPORT_EMAIL } from '@/lib/config'
+import { platformBillingWorkspaceHref } from '@/lib/workspaceRoutes'
 import { getLegacyCreditOverview, listLegacyCreditReviews, requestLegacyCreditReview, updateLegacyCreditReview } from '@/services/workspaceStaff'
 
 interface LegacyCreditReviewProps { workspaceId: string; admin?: boolean }
@@ -60,5 +61,5 @@ export function LegacyCreditReviewQueue({ workspaceId }: { workspaceId: string }
   if (query.isLoading) return <p role="status" className="text-sm text-muted-foreground">Loading purchased-credit reviews…</p>
   if (query.isError) return <p className="text-sm text-destructive" role="alert">Credit review requests could not be loaded. <button className="underline" disabled={query.isFetching} onClick={() => void query.refetch()}>Retry reviews</button></p>
   if (!query.data?.length) return null
-  return <Card><CardContent className="space-y-3 p-6"><h2 className="font-semibold">Purchased-credit reviews</h2><p className="text-sm text-muted-foreground">Requests needing manual reconciliation. Completing a review does not move money.</p><ul className="divide-y">{query.data.map((review) => <li key={review.workspace_id} className="flex flex-wrap items-center justify-between gap-2 py-3"><Link to={`/app/platform/billing/${review.workspace_id}`} className="font-medium text-primary underline underline-offset-4">{review.workspace_name}</Link><span className="text-sm text-muted-foreground">{review.purchased_remaining_at_request.toLocaleString()} purchased credits · {review.status === 'requested' ? 'Requested' : 'In review'}</span></li>)}</ul></CardContent></Card>
+  return <Card><CardContent className="space-y-3 p-6"><h2 className="font-semibold">Purchased-credit reviews</h2><p className="text-sm text-muted-foreground">Requests needing manual reconciliation. Completing a review does not move money.</p><ul className="divide-y">{query.data.map((review) => <li key={review.workspace_id} className="flex flex-wrap items-center justify-between gap-2 py-3"><Link to={platformBillingWorkspaceHref(review.workspace_id)} className="font-medium text-primary underline underline-offset-4">{review.workspace_name}</Link><span className="text-sm text-muted-foreground">{review.purchased_remaining_at_request.toLocaleString()} purchased credits · {review.status === 'requested' ? 'Requested' : 'In review'}</span></li>)}</ul></CardContent></Card>
 }

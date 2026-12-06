@@ -62,7 +62,10 @@ const WorkspaceUsers = () => {
   const workspacesQuery = useQuery({ queryKey: ['admin-workspaces'], queryFn: listAdminWorkspaces, retry: false })
 
   const allMemberships = usersQuery.data || []
-  const users = allMemberships.filter((user) => user.status !== 'revoked')
+  // Closing a workspace marks it deleted but leaves the owner's membership
+  // active, so a closed agency must be dropped here explicitly. It lives on
+  // the Closed tab, which still reads its owner email from allMemberships.
+  const users = allMemberships.filter((user) => user.status !== 'revoked' && user.workspace?.status !== 'deleted')
   const requests = requestsQuery.data || []
   const domains = domainsQuery.data || []
   const waiting = requests.filter((request) => request.status === 'new' && isOpenJoinRequest(request)).length
