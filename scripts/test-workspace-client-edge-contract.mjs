@@ -260,6 +260,8 @@ assert.match(autopilotEdge, /entry\.score >= due\.min_score/u)
 assert.match(autopilotEdge, /\.slice\(0, due\.max_weekly_adds\)/u)
 assert.match(autopilotEdge, /onConflict: 'client_id,podcast_id', ignoreDuplicates: true/u)
 assert.match(autopilotEdge, /merge_global_podcast_catalog_batch_v1/u)
+// Shows autopilot adds are announced to the client, best-effort.
+assert.match(autopilotEdge, /if \(added > 0\) \{\s+await notifyShortlistReady\(admin, \{[\s\S]*?\}\)\.catch\(\(\) => null\)/u)
 // Saving settings reschedules only when autopilot is switched on; any other
 // save keeps the existing schedule instead of buying a fresh run.
 assert.match(shortlistEdge, /const startsNow = body\.enabled && \(!existingSettings \|\| existingSettings\.enabled !== true\)/u)

@@ -873,9 +873,11 @@ serve(async (req) => {
 
       // Tell the client when their placement reaches a stage that matters to
       // them. Best-effort by contract: a mail failure never fails the save,
-      // and the send log makes a repeat announcement impossible.
+      // and the send log allows one announcement per stage per day. Stepping
+      // back from a later stage is a correction, not a new booking.
       if (booking.status !== previousStatus) {
-        if (booking.status === 'booked') {
+        const steppedBack = previousStatus === 'recorded' || previousStatus === 'published'
+        if (booking.status === 'booked' && !steppedBack) {
           await notifyBookingConfirmed(admin, {
             workspaceId,
             clientId: clientId!,

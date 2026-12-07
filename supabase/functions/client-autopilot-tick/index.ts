@@ -12,6 +12,7 @@ import { chargeCredits, logOperationCost, refundCredits } from '../_shared/billi
 import { isProviderRuntimeError, } from '../_shared/providerErrors.ts'
 import { resolveTextAiKey, resolveAiKey } from '../_shared/workspaceAiKeys.ts'
 import { loadWorkspaceAiModels, stepModel, thinkingFields } from '../_shared/workspaceAiModels.ts'
+import { notifyShortlistReady } from '../_shared/clientNotify.ts'
 import { ensureEpisodesCaptured } from '../_shared/podcastEpisodes.ts'
 import { podscanFetch, withoutDuplicateShows } from '../_shared/podscan.ts'
 import { podscanSearchFailureKind, PodscanSearchError, searchAcrossQueries } from '../_shared/autopilotSearch.ts'
@@ -546,6 +547,16 @@ serve(async (req) => {
       referenceKind: 'autopilot',
       referenceId: due.client_id,
     })
+
+    // Same news as shows added by hand: at most one email a day, and never
+    // fatal. Last, so a slow send cannot cost the run its records.
+    if (added > 0) {
+      await notifyShortlistReady(admin, {
+        workspaceId: due.workspace_id,
+        clientId: due.client_id,
+        day: new Date().toISOString().slice(0, 10),
+      }).catch(() => null)
+    }
 
     return json(200, { processed: 1, added, candidates: candidates.length })
   } catch (error) {

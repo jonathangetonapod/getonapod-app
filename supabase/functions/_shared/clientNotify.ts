@@ -75,6 +75,16 @@ export function clientWantsKind(preferences: unknown, kind: ClientNotificationKi
   return (preferences as Record<string, unknown>)[kind] !== false
 }
 
+/*
+ * Once per placement, stage and day. A placement marked booked by mistake and
+ * put back must still announce the real booking later, so the claim cannot
+ * last for ever; the day keeps a flip back and forth from sending twice. The
+ * caller announces only a change of stage, never a re-save.
+ */
+export function placementEventKey(bookingId: string, stage: 'booked' | 'published', now = new Date()): string {
+  return `booking:${bookingId}:${stage}:${now.toISOString().slice(0, 10)}`
+}
+
 async function resolveRecipient(
   admin: AdminClient,
   workspaceId: string,
@@ -305,7 +315,7 @@ export async function notifyBookingConfirmed(
     workspaceId: input.workspaceId,
     clientId: input.clientId,
     kind: 'booking_confirmed',
-    eventKey: `booking:${input.bookingId}:booked`,
+    eventKey: placementEventKey(input.bookingId, 'booked'),
     recipients: [recipient.email],
     workspaceName: recipient.workspaceName,
     replyTo: recipient.replyTo,
@@ -341,7 +351,7 @@ export async function notifyEpisodePublished(
     workspaceId: input.workspaceId,
     clientId: input.clientId,
     kind: 'episode_published',
-    eventKey: `booking:${input.bookingId}:published`,
+    eventKey: placementEventKey(input.bookingId, 'published'),
     recipients: [recipient.email],
     workspaceName: recipient.workspaceName,
     replyTo: recipient.replyTo,
