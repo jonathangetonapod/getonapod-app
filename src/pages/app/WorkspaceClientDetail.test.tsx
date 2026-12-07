@@ -22,6 +22,7 @@ import { getWorkspaceCampaign } from '@/services/workspaceCampaigns'
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('@/services/clients', () => ({
+  setWorkspaceClientTimeZone: vi.fn(),
   saveWorkspaceClientBooking: vi.fn(),
   deleteWorkspaceClientBooking: vi.fn(),
   generatePassword: vi.fn(() => 'Generated-Portal-42!'),

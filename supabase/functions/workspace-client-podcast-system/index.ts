@@ -173,6 +173,7 @@ interface BookingRow {
   podcast_name: string
   podcast_url: string | null
   host_name: string | null
+  conversation_date: string | null
   scheduled_date: string | null
   recording_date: string | null
   publish_date: string | null
@@ -197,6 +198,7 @@ interface LifecycleBooking {
   match: 'podcast_id' | 'podcast_name'
   status: BookingRow['status']
   host_name: string | null
+  conversation_date: string | null
   scheduled_date: string | null
   recording_date: string | null
   publish_date: string | null
@@ -536,6 +538,7 @@ function presentedBooking(
     match,
     status: booking.status,
     host_name: booking.host_name,
+    conversation_date: booking.conversation_date,
     scheduled_date: booking.scheduled_date,
     recording_date: booking.recording_date,
     publish_date: booking.publish_date,
@@ -669,7 +672,7 @@ serve(async (req) => {
       loadForClients<BookingRow>('CLIENT_PODCAST_BOOKINGS_UNAVAILABLE', clientIds, (ids, from, to) => (
         context.admin
           .from('bookings')
-          .select('id,client_id,podcast_id,shortlist_podcast_id,podcast_name,podcast_url,host_name,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at')
+          .select('id,client_id,podcast_id,shortlist_podcast_id,podcast_name,podcast_url,host_name,conversation_date,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at')
           .in('client_id', ids)
           .order('updated_at', { ascending: false })
           .range(from, to) as unknown as PromiseLike<PageResult<BookingRow>>

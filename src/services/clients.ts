@@ -95,6 +95,8 @@ export interface WorkspaceClientProfile extends WorkspaceClient {
   photo_url: string | null
   /** The client's company logo. Absent from older responses. */
   company_logo_url?: string | null
+  /** Preferred scheduling time zone, an IANA name. */
+  time_zone?: string | null
   calendar_link: string | null
   media_kit_url: string | null
   prospect_dashboard_slug: string | null
@@ -178,6 +180,7 @@ export interface WorkspaceClientBooking {
   podcast_name: string
   podcast_url: string | null
   host_name: string | null
+  conversation_date?: string | null
   scheduled_date: string | null
   recording_date: string | null
   publish_date: string | null
@@ -194,6 +197,7 @@ export interface WorkspaceClientBookingInput {
   podcast_url?: string | null
   host_name?: string | null
   status: WorkspaceClientBooking['status']
+  conversation_date?: string | null
   scheduled_date?: string | null
   recording_date?: string | null
   publish_date?: string | null
@@ -1237,6 +1241,19 @@ export async function setWorkspaceClientImage(
   })
   if (error) throw await toFunctionError(error, 'That image could not be saved. Try again.')
   if (!data?.success) throw new Error('That image could not be saved. Try again.')
+}
+
+/** Set the client's preferred time zone, or clear it with null. */
+export async function setWorkspaceClientTimeZone(
+  workspaceId: string,
+  clientId: string,
+  timeZone: string | null,
+): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('workspace-clients', {
+    body: { action: 'time-zone-set', workspace_id: workspaceId, client_id: clientId, time_zone: timeZone },
+  })
+  if (error) throw await toFunctionError(error, 'The time zone could not be saved. Try again.')
+  if (!data?.success) throw new Error('The time zone could not be saved. Try again.')
 }
 
 export async function createWorkspaceClientPortalSetupLink(

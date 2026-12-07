@@ -45,6 +45,7 @@ import { ClientFunnel } from '@/components/workspace/client/ClientFunnel'
 import { ClientHeaderActions } from '@/components/workspace/client/ClientHeaderActions'
 import { ShareApprovalLinkDialog } from '@/components/workspace/client/ShareApprovalLinkDialog'
 import { ClientHostBriefCard } from '@/components/workspace/client/ClientHostBriefCard'
+import { ClientTimeZoneCard } from '@/components/workspace/client/ClientTimeZoneCard'
 import { ClientSourceProfileCard } from '@/components/workspace/client/ClientSourceProfileCard'
 import { ClientSetupCard } from '@/components/workspace/client/ClientSetupCard'
 import { ClientUpcomingCard } from '@/components/workspace/client/ClientUpcomingCard'
@@ -975,6 +976,13 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                 </ConnectedResource>
               </CardContent>
             </Card>
+            <ClientTimeZoneCard
+              workspaceId={workspaceId}
+              clientId={client.id}
+              timeZone={client.time_zone}
+              canManage={canManage}
+              onSaved={() => detailQuery.refetch()}
+            />
             <ClientSourceProfileCard
               bio={client.bio}
               websiteUrl={websiteUrl}
@@ -1078,7 +1086,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                           <TableRow key={booking.id}>
                             <TableCell><div className="font-medium">{podcastUrl ? <a href={podcastUrl} target="_blank" rel="noreferrer" className="hover:text-primary hover:underline">{booking.podcast_name}</a> : booking.podcast_name}</div>{booking.notes && <p className="mt-1 max-w-md truncate text-xs text-muted-foreground">{booking.notes}</p>}</TableCell>
                             <TableCell>{booking.host_name || '—'}</TableCell>
-                            <TableCell>{formatDate(scheduledDate(booking))}</TableCell>
+                            <TableCell>{formatDate(scheduledDate(booking))}{booking.conversation_date && <p className="mt-1 whitespace-nowrap text-xs text-muted-foreground">Talking since {formatDate(booking.conversation_date)}</p>}</TableCell>
                             <TableCell><div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline" className={bookingStatusStyles[booking.status]}>{labelForStatus(booking.status)}</Badge>{overdueDays > 0 && <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-900" title={`${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} past its date. Update the status or the date.`}>Overdue</Badge>}</div></TableCell>
                             <TableCell>{episodeUrl ? <a href={episodeUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Listen<ExternalLink className="h-3.5 w-3.5" /></a> : '—'}</TableCell>
                             <TableCell className="whitespace-nowrap text-right">

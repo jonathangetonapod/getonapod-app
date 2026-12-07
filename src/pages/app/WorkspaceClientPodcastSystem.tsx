@@ -411,6 +411,7 @@ const WorkspaceClientPodcastSystem = ({ platformWorkspaceId }: WorkspaceClientPo
               podcast_name: placementItem.podcast.name,
               podcast_url: placementItem.podcast.url ?? null,
               host_name: placementItem.booking.host_name,
+              conversation_date: placementItem.booking.conversation_date,
               scheduled_date: placementItem.booking.scheduled_date,
               recording_date: placementItem.booking.recording_date,
               publish_date: placementItem.booking.publish_date,

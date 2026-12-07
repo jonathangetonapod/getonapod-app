@@ -84,6 +84,22 @@ describe('ClientBookingDialog', () => {
     ))
   })
 
+  it('keeps the conversation date when the placement moves on', async () => {
+    mockedSave.mockResolvedValue(booking)
+    renderDialog()
+
+    fireEvent.change(screen.getByLabelText('Conversation started'), { target: { value: '2026-07-18' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Booked' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(mockedSave).toHaveBeenCalledWith(
+      workspaceId,
+      clientId,
+      expect.objectContaining({ status: 'booked', conversation_date: '2026-07-18' }),
+      booking.id,
+    ))
+  })
+
   it('treats removing a placement that is already gone as removed', async () => {
     mockedDelete.mockRejectedValue(Object.assign(new Error('That placement no longer exists for this client'), {
       code: 'BOOKING_NOT_FOUND',

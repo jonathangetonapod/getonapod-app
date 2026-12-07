@@ -32,7 +32,7 @@ const STAGES: Array<{ value: Status; label: string; hint: string; dates: DateFie
   {
     value: 'conversation_started',
     label: 'Conversation',
-    hint: 'The host replied and you are talking. No dates needed yet.',
+    hint: 'The host replied and you are talking. Add the day it started.',
     dates: [],
   },
   {
@@ -89,6 +89,8 @@ interface BookingForm {
   host_name: string
   podcast_url: string
   status: Status
+  // When the host conversation began. Kept through every stage.
+  conversation_date: string
   scheduled_date: string
   recording_date: string
   publish_date: string
@@ -108,6 +110,7 @@ const emptyForm: BookingForm = {
   host_name: '',
   podcast_url: '',
   status: 'conversation_started',
+  conversation_date: '',
   scheduled_date: '',
   recording_date: '',
   publish_date: '',
@@ -179,6 +182,7 @@ export const ClientBookingDialog = ({
         host_name: booking.host_name || '',
         podcast_url: booking.podcast_url || '',
         status: booking.status,
+        conversation_date: booking.conversation_date || '',
         scheduled_date: booking.scheduled_date || '',
         recording_date: booking.recording_date || '',
         publish_date: booking.publish_date || '',
@@ -208,6 +212,7 @@ export const ClientBookingDialog = ({
           host_name: form.host_name.trim() || null,
           podcast_url: form.podcast_url.trim() || null,
           status: form.status,
+          conversation_date: form.conversation_date || null,
           scheduled_date: dateOrNull('scheduled_date'),
           recording_date: dateOrNull('recording_date'),
           publish_date: dateOrNull('publish_date'),
@@ -267,7 +272,7 @@ export const ClientBookingDialog = ({
             {isExisting ? form.podcast_name || 'Edit placement' : `Log a podcast for ${clientName}`}
           </DialogTitle>
           <DialogDescription>
-            Dates you add appear on {clientName}’s calendar, so leave one blank until it is real.
+            Target, recording and release dates appear on {clientName}’s calendar, so leave one blank until it is real.
           </DialogDescription>
         </DialogHeader>
 
@@ -353,6 +358,17 @@ export const ClientBookingDialog = ({
             <p className="text-xs text-muted-foreground">
               {clientName} sees this as <span className="font-medium text-foreground">{PLACEMENT_STATUS_LABELS[form.status]}</span>.
             </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="booking-conversation_date">Conversation started</Label>
+            <Input
+              id="booking-conversation_date"
+              type="date"
+              value={form.conversation_date}
+              onChange={(event) => setForm((current) => ({ ...current, conversation_date: event.target.value }))}
+            />
+            <p className="text-xs text-muted-foreground">Only your team sees this date.</p>
           </div>
 
           {stage.dates.length > 0 && (

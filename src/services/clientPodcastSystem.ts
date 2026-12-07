@@ -127,6 +127,7 @@ export interface ClientPodcastSystemItem {
     match: 'podcast_id' | 'podcast_name'
     status: 'conversation_started' | 'in_progress' | 'booked' | 'recorded' | 'published' | 'cancelled'
     host_name: string | null
+    conversation_date?: string | null
     scheduled_date: string | null
     recording_date: string | null
     publish_date: string | null

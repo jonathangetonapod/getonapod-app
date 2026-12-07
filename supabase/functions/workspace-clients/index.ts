@@ -187,6 +187,7 @@ const BOOKING_FIELDS = [
   'podcast_url',
   'host_name',
   'status',
+  'conversation_date',
   'scheduled_date',
   'recording_date',
   'publish_date',
@@ -215,6 +216,18 @@ function optionalUuid(value: unknown, field: string): string | null {
   return text.toLowerCase()
 }
 
+/** An IANA zone name the runtime knows; null clears it. */
+function optionalTimeZone(value: unknown): string | null {
+  const zone = optionalString(value, 'time_zone', 64)
+  if (!zone) return null
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone })
+  } catch {
+    throw new HttpError(400, 'INVALID_FIELD', 'time_zone is not a known time zone')
+  }
+  return zone
+}
+
 function bookingPayload(value: unknown): Record<string, string | boolean | null> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new HttpError(400, 'INVALID_BOOKING', 'booking must be an object')
@@ -240,6 +253,11 @@ function bookingPayload(value: unknown): Record<string, string | boolean | null>
     episode_url: optionalString(input.episode_url, 'episode_url', 2048),
     notes: optionalString(input.notes, 'notes', 10_000),
     prep_sent: input.prep_sent === true,
+  }
+  // Written only when named, so a page loaded before this field existed
+  // cannot erase it.
+  if (Object.prototype.hasOwnProperty.call(input, 'conversation_date')) {
+    payload.conversation_date = optionalDate(input.conversation_date, 'conversation_date')
   }
   // The journey links: which shortlist row and which outreach this placement
   // came from. Composite FKs reject a mismatched client. They are written only
@@ -392,6 +410,7 @@ serve(async (req) => {
     let scanToSave: StoredScanInput | null = null
     let scanId: string | null = null
     let imageChange: ClientImageChange | null = null
+    let timeZone: string | null = null
 
     if (action === 'research-get' || action === 'detail-get' || action === 'sdr-context-get') {
       requireOnlyKeys(body, ['action', 'workspace_id', 'client_id'])
@@ -455,6 +474,10 @@ serve(async (req) => {
       requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'profile_image'])
       clientId = requireUuid(body.client_id, 'client_id')
       imageChange = parseClientImage(body.profile_image)
+    } else if (action === 'time-zone-set') {
+      requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'time_zone'])
+      clientId = requireUuid(body.client_id, 'client_id')
+      timeZone = optionalTimeZone(body.time_zone)
     } else if (action === 'booking-create') {
       requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'booking'])
       clientId = requireUuid(body.client_id, 'client_id')
@@ -487,6 +510,31 @@ serve(async (req) => {
         metadata: { kind: imageChange!.kind },
       })
       return jsonResponse(req, METHODS, 200, { success: true, ...images })
+    }
+
+    if (action === 'time-zone-set') {
+      const access = await requireWorkspaceFeatureAccess(authContext, workspaceId)
+      if (!['owner', 'admin', 'platform_admin'].includes(access.role)) {
+        throw new HttpError(403, 'WORKSPACE_ACCESS_REQUIRED', 'Workspace manager access is required')
+      }
+      const { data: saved, error: saveError } = await admin
+        .from('clients')
+        .update({ time_zone: timeZone })
+        .eq('id', clientId!)
+        .eq('workspace_id', workspaceId)
+        .select('time_zone')
+        .maybeSingle()
+      if (saveError) throw new HttpError(500, 'CLIENT_OPERATION_FAILED', 'The time zone could not be saved')
+      if (!saved) throw new HttpError(404, 'CLIENT_NOT_FOUND', 'Workspace client not found')
+      await writeAudit(admin, {
+        workspaceId,
+        actorUserId: user.id,
+        action: 'client.time_zone.set',
+        entityType: 'client',
+        entityId: clientId,
+        metadata: { time_zone: timeZone },
+      })
+      return jsonResponse(req, METHODS, 200, { success: true, time_zone: saved.time_zone })
     }
 
     if (action === 'sdr-profile-draft') {
@@ -771,7 +819,7 @@ serve(async (req) => {
         return jsonResponse(req, METHODS, 200, { success: true })
       }
 
-      const columns = 'id,client_id,workspace_id,podcast_id,shortlist_podcast_id,campaign_target_id,podcast_name,podcast_url,host_name,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at'
+      const columns = 'id,client_id,workspace_id,podcast_id,shortlist_podcast_id,campaign_target_id,podcast_name,podcast_url,host_name,conversation_date,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at'
       const now = new Date().toISOString()
       // Read the prior state before writing so the notifier can tell a real
       // transition from a re-save of a row that was already in that stage.
@@ -942,7 +990,7 @@ serve(async (req) => {
       const access = await requireWorkspaceFeatureAccess(authContext, workspaceId)
       const { data: client, error: clientError } = await admin
         .from('clients')
-        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,status,notes,bio,photo_url,company_logo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,portal_invitation_sent_at,password_set_at,password_set_by,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
+        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,time_zone,status,notes,bio,photo_url,company_logo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,portal_invitation_sent_at,password_set_at,password_set_by,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
         .eq('id', clientId!)
         .eq('workspace_id', workspaceId)
         .maybeSingle()
@@ -957,7 +1005,7 @@ serve(async (req) => {
       const [bookingsResult, onboardingResult, dashboardPodcastsResult, dashboardFeedbackResult, outreachResult] = await Promise.all([
         admin
           .from('bookings')
-          .select('id,client_id,workspace_id,podcast_id,shortlist_podcast_id,campaign_target_id,podcast_name,podcast_url,host_name,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at')
+          .select('id,client_id,workspace_id,podcast_id,shortlist_podcast_id,campaign_target_id,podcast_name,podcast_url,host_name,conversation_date,scheduled_date,recording_date,publish_date,status,episode_url,prep_sent,notes,created_at,updated_at')
           .eq('client_id', clientId!)
           .order('scheduled_date', { ascending: false, nullsFirst: false })
           .order('created_at', { ascending: false })
