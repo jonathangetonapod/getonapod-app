@@ -260,6 +260,8 @@ assert.match(autopilotEdge, /entry\.score >= due\.min_score/u)
 assert.match(autopilotEdge, /\.slice\(0, due\.max_weekly_adds\)/u)
 assert.match(autopilotEdge, /onConflict: 'client_id,podcast_id', ignoreDuplicates: true/u)
 assert.match(autopilotEdge, /merge_global_podcast_catalog_batch_v1/u)
+// A malformed episode link is refused on save: the email would be lost.
+assert.match(readFileSync('supabase/functions/workspace-clients/index.ts', 'utf8'), /if \(episodeInput && !episodeUrl\) \{\s+throw new HttpError\(400, 'INVALID_FIELD'/u)
 // Shows autopilot adds are announced to the client, best-effort.
 assert.match(autopilotEdge, /if \(added > 0\) \{\s+await notifyShortlistReady\(admin, \{[\s\S]*?\}\)\.catch\(\(\) => null\)/u)
 // Saving settings reschedules only when autopilot is switched on; any other

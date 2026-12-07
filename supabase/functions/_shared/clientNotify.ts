@@ -11,7 +11,7 @@
 // the mutation that triggered it — callers await the promise but the promise
 // resolves rather than throws, and the send log carries the failure.
 
-import { type AppEmailEvent, sendAppEmail } from './appEmail.ts'
+import { type AppEmailEvent, sendAppEmail, validEmailAddress } from './appEmail.ts'
 import { workspaceLinkOrigin } from './workspaceOrigin.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -33,7 +33,7 @@ interface Recipient {
   email: string
   name: string
   workspaceName: string
-  /** The agency's contact address, or null when it has not set one. */
+  /** The agency's contact address, else its owner's; null when it has neither. */
   replyTo: string | null
   reviewUrl: string | null
   portalUrl: string | null
@@ -85,6 +85,56 @@ export function placementEventKey(bookingId: string, stage: 'booked' | 'publishe
   return `booking:${bookingId}:${stage}:${now.toISOString().slice(0, 10)}`
 }
 
+/*
+ * Where a client's reply lands: the agency's contact address, else its
+ * owner's. With neither the header is left off and the reply reaches the
+ * platform's own sending mailbox. Never throws: a missing reply-to must not
+ * stop the email.
+ */
+export async function workspaceReplyTo(admin: AdminClient, workspaceId: string): Promise<string | null> {
+  const { data: workspace, error } = await admin
+    .from('workspaces')
+    .select('client_contact_email')
+    .eq('id', workspaceId)
+    .maybeSingle()
+  if (error) {
+    // Unknown is not unset: the agency may have chosen another address.
+    console.error('[Client Notify] Workspace reply-to could not be read')
+    return null
+  }
+  const contact = validEmailAddress(workspace?.client_contact_email)
+  if (contact) return contact
+
+  const { data: owner, error: ownerError } = await admin
+    .from('workspace_memberships')
+    .select('email_normalized')
+    .eq('workspace_id', workspaceId)
+    .eq('role', 'owner')
+    .eq('status', 'active')
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle()
+  if (ownerError) console.error('[Client Notify] Workspace owner could not be read')
+  return validEmailAddress(owner?.email_normalized)
+}
+
+/*
+ * An episode link as the email workflow accepts it: absolute http(s). People
+ * paste "spotify.com/x", so a missing scheme is added. Null is not a link.
+ */
+export function normalizeEpisodeUrl(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed || /\s/u.test(trimmed)) return null
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed) ? trimmed : `https://${trimmed}`)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password || !/[^.]\.[^.]/u.test(url.hostname)) return null
+    return url.href.length <= 2_048 ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 async function resolveRecipient(
   admin: AdminClient,
   workspaceId: string,
@@ -106,7 +156,7 @@ async function resolveRecipient(
 
   const { data: workspace } = await admin
     .from('workspaces')
-    .select('id,name,client_contact_email')
+    .select('id,name')
     .eq('id', workspaceId)
     .maybeSingle()
 
@@ -129,9 +179,7 @@ async function resolveRecipient(
     workspaceName: String(workspace?.name || 'Your podcast team').trim() || 'Your podcast team',
     // Where a reply lands. The prospect page tells people to reply to the
     // email that brought them here; without this it went nowhere.
-    replyTo: typeof workspace?.client_contact_email === 'string' && workspace.client_contact_email.includes('@')
-      ? workspace.client_contact_email.trim()
-      : null,
+    replyTo: await workspaceReplyTo(admin, workspaceId),
     reviewUrl,
     portalUrl,
   }

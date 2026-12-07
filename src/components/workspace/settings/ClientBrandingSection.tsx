@@ -278,9 +278,9 @@ export const ClientBrandingSection = ({
                   className={cn(replyToMissing && 'border-amber-500 focus-visible:ring-amber-500')}
                 />
                 <FieldSaveError id="client-contact-email-error" error={replyTo.error} />
-                {/* Every client email takes its reply-to from here and sends
-                    none when it is empty, so the field says so and offers
-                    the owner's address. */}
+                {/* Every client email takes its reply-to from here, else from
+                    the owner's login address, so the field says which and
+                    offers to make it permanent. */}
                 {replyToMissing ? (
                   <div
                     id="client-contact-email-warning"
@@ -288,7 +288,9 @@ export const ClientBrandingSection = ({
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      Replies to your client emails go nowhere until you add an address.
+                      {ownerEmail
+                        ? `Client replies go to ${ownerEmail} until you add an address.`
+                        : 'Client replies do not reach your team until you add an address.'}
                     </span>
                     {ownerEmail && canManageClientBranding && (
                       <button

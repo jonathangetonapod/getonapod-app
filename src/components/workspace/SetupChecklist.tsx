@@ -187,8 +187,8 @@ export function useSetupProgress({
       unknown: staffUnknown,
     },
     {
-      // Every client email carries this as its reply-to, and the server
-      // sends none when it is empty, so a client's reply goes nowhere.
+      // Every client email carries this as its reply-to. Left empty, replies
+      // go to the owner's login address, which is rarely the one intended.
       key: 'reply-to',
       label: 'Set the email clients reply to',
       href: `${baseHref}/settings#client-contact-email`,

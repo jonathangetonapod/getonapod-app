@@ -20,6 +20,7 @@ import {
 import { chargeCredits, logOperationCost, refundCredits, retryWindowKey } from '../_shared/billing.ts'
 import { resolveTextAiKey, } from '../_shared/workspaceAiKeys.ts'
 import { loadWorkspaceAiModels, stepModel } from '../_shared/workspaceAiModels.ts'
+import { workspaceReplyTo } from '../_shared/clientNotify.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
 import {
   createOnboardingCapability,
@@ -307,25 +308,6 @@ async function replayedEmailOperationResponse(
     delivery: deliveryResponse({ ...delivery, operationId: String(operation.id) }, Boolean(result)),
     replayed: true,
   })
-}
-
-/*
- * The agency's own contact address, for reply-to. It lives on the workspace
- * (set under Settings, "Email clients reply to") and the milestone emails in
- * clientNotify.ts already use it; onboarding invitations went out without it.
- */
-async function workspaceReplyTo(admin: AdminClient, workspaceId: string): Promise<string | null> {
-  const { data, error } = await admin
-    .from('workspaces')
-    .select('client_contact_email')
-    .eq('id', workspaceId)
-    .maybeSingle()
-  if (error) {
-    console.error('[workspace-onboarding] Workspace reply-to could not be read', error.code ?? '')
-    return null
-  }
-  const value = typeof data?.client_contact_email === 'string' ? data.client_contact_email.trim() : ''
-  return value.includes('@') ? value : null
 }
 
 async function staffWorkspace(

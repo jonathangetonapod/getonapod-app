@@ -180,7 +180,7 @@ assert.match(shared, /experienceTitle\?: string \| null/u)
 // An unset webhook surfaces as not configured, not a silent skip.
 assert.match(shared, /reason\?: 'not_configured'/u)
 assert.match(shared, /delivery\.reason \? \{ reason: delivery\.reason \}/u)
-assert.match(staff, /select\('client_contact_email'\)/u)
+assert.match(staff, /import \{ workspaceReplyTo \} from '\.\.\/_shared\/clientNotify\.ts'/u)
 assert.match(staff, /email_delivery = \{ configured: onboardingEmailConfigured\(\) \}/u)
 // The stored kind is 'changes_requested'; asking for 'change_request'
 // matched nothing.

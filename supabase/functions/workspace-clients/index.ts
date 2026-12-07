@@ -21,7 +21,7 @@ import { chargeCredits, logOperationCost, refundCredits, retryWindowKey } from '
 import { resolveTextAiKey, workspaceAiKeyStatus } from '../_shared/workspaceAiKeys.ts'
 import { loadWorkspaceAiModels, stepModel, thinkingFields } from '../_shared/workspaceAiModels.ts'
 import { applyClientImage, type ClientImageChange, parseClientImage } from '../_shared/clientImages.ts'
-import { notifyBookingConfirmed, notifyEpisodePublished } from '../_shared/clientNotify.ts'
+import { normalizeEpisodeUrl, notifyBookingConfirmed, notifyEpisodePublished } from '../_shared/clientNotify.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
 import { type ClientPortalEnableStatus, enableClientPortalAccess } from '../_shared/clientPortalAccess.ts'
 import {
@@ -242,6 +242,13 @@ function bookingPayload(value: unknown): Record<string, string | boolean | null>
   if (!BOOKING_STATUSES.includes(status)) {
     throw new HttpError(400, 'INVALID_FIELD', 'status is not a known placement stage')
   }
+  // Emailed to the client, and the email is refused if the link is malformed,
+  // so it is caught here where someone can fix it.
+  const episodeInput = optionalString(input.episode_url, 'episode_url', 2048)
+  const episodeUrl = episodeInput ? normalizeEpisodeUrl(episodeInput) : null
+  if (episodeInput && !episodeUrl) {
+    throw new HttpError(400, 'INVALID_FIELD', 'The episode link is not a web address. Paste the full link, starting with https://')
+  }
   const payload: Record<string, string | boolean | null> = {
     podcast_name: podcastName,
     podcast_url: optionalString(input.podcast_url, 'podcast_url', 2048),
@@ -250,7 +257,7 @@ function bookingPayload(value: unknown): Record<string, string | boolean | null>
     scheduled_date: optionalDate(input.scheduled_date, 'scheduled_date'),
     recording_date: optionalDate(input.recording_date, 'recording_date'),
     publish_date: optionalDate(input.publish_date, 'publish_date'),
-    episode_url: optionalString(input.episode_url, 'episode_url', 2048),
+    episode_url: episodeUrl,
     notes: optionalString(input.notes, 'notes', 10_000),
     prep_sent: input.prep_sent === true,
   }

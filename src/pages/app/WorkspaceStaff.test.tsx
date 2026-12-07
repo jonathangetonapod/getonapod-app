@@ -352,12 +352,12 @@ describe('WorkspaceStaff', () => {
 
     const field = await screen.findByLabelText('Email clients reply to')
     expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByText('Replies to your client emails go nowhere until you add an address.')).toBeInTheDocument()
+    expect(screen.getByText('Client replies go to owner@example.com until you add an address.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Use owner@example.com' }))
     expect(field).toHaveValue('owner@example.com')
     expect(field).not.toHaveAttribute('aria-invalid')
-    expect(screen.queryByText(/go nowhere/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/until you add an address/)).not.toBeInTheDocument()
   })
 
   // 1Password offered a login for "Agency name shown to clients".
@@ -1011,7 +1011,7 @@ describe('WorkspaceStaff', () => {
     await openSection(/Client branding/)
     expect(await screen.findByText('Shown on client dashboards. Defaults to your workspace name.')).toBeInTheDocument()
     // The fixture has no reply-to yet, so its field shows the warning in place of its line.
-    expect(screen.getByText('Replies to your client emails go nowhere until you add an address.')).toBeInTheDocument()
+    expect(screen.getByText('Client replies go to owner@example.com until you add an address.')).toBeInTheDocument()
   })
 
   it('names the scheduler a link belongs to and offers to open it', async () => {

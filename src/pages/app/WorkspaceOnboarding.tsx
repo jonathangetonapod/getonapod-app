@@ -691,9 +691,9 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
             {canManage && emailConfigured && !data.workspace.client_contact_email && !replyToDismissed && (
               <Alert className="border-amber-200 bg-amber-50 pr-12 text-amber-900">
                 <MailWarning className="h-4 w-4" />
-                <AlertTitle>Client replies are not reaching you</AlertTitle>
+                <AlertTitle>Client replies go to the workspace owner</AlertTitle>
                 <AlertDescription className="space-y-2">
-                  <p>If a client replies to an invitation email, the reply goes to a shared sending address you cannot read. Add your own email so replies land in your inbox.</p>
+                  <p>Until you add a reply-to email, clients who reply to an invitation write to the owner’s login email. Add the address you want them to use.</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button asChild size="sm" className="h-8"><Link to={replyToSettingsHref}>Add reply-to email</Link></Button>
                     <Button type="button" size="sm" variant="ghost" className="h-8 text-amber-900 hover:bg-amber-100 hover:text-amber-950" onClick={() => setReplyToHelpOpen(true)}>What does this mean?</Button>

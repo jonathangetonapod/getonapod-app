@@ -252,7 +252,7 @@ describe('WorkspaceOnboarding', () => {
   it('asks for a reply-to address on the page when none is set', async () => {
     mockedList.mockResolvedValue(listData({ templates: [template], instances: [instance({})] }))
     renderPage()
-    expect(await screen.findByText('Client replies are not reaching you')).toBeInTheDocument()
+    expect(await screen.findByText('Client replies go to the workspace owner')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add reply-to email' })).toHaveAttribute('href', '/app/settings#client-contact-email')
     fireEvent.click(screen.getByRole('button', { name: 'What does this mean?' }))
     expect(await screen.findByRole('heading', { name: 'Where client replies go' })).toBeInTheDocument()
