@@ -60,6 +60,13 @@ describe('ClientPictures', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('gives a manager a visible way to upload when there is no picture', () => {
+    renderPictures({ canManage: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Upload headshot' }))
+    expect(screen.getByRole('button', { name: 'Upload profile picture' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upload company logo' })).toBeInTheDocument()
+  })
+
   it('still offers the original from onboarding beside a set photo', async () => {
     renderPictures({ photo: photoUrl, onboardingId: 'o' })
     fireEvent.click(screen.getByRole('button', { name: 'View photo and logo' }))

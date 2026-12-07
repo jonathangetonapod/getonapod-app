@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { Download, Pencil, Upload } from 'lucide-react'
 
 import { ProfileImageField } from '@/components/ProfileImageField'
 import { Button } from '@/components/ui/button'
@@ -96,6 +96,20 @@ export const ClientPictures = ({ workspaceId, client, initials, canManage, onboa
           </a>
         </Button>
       )}
+      {canManage && (
+        <Button
+          type="button"
+          variant={headshot ? 'ghost' : 'outline'}
+          size="sm"
+          className="h-7 px-2 text-xs"
+          aria-label={headshot ? 'Edit photo and logo' : 'Upload headshot'}
+          onClick={() => setOpen(true)}
+        >
+          {headshot
+            ? <><Pencil className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Edit</>
+            : <><Upload className="mr-1 h-3.5 w-3.5" aria-hidden="true" />Upload headshot</>}
+        </Button>
+      )}
       {logoUrl && <img src={logoUrl} alt={`${client.name} company logo`} className="h-8 max-w-20 object-contain" />}
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -130,7 +144,7 @@ export const ClientPictures = ({ workspaceId, client, initials, canManage, onboa
           )}
           {onboardingQuery.isError && <p className="text-sm text-muted-foreground">Pictures from the onboarding form could not be loaded.</p>}
           {canManage && (
-            <div className="space-y-5 border-t pt-5">
+            <div className={gallery.length > 0 ? 'space-y-5 border-t pt-5' : 'space-y-5'}>
               <ProfileImageField {...shared} kind="photo" label="Profile picture" detail="Cropped to a square." url={client.photo_url} />
               <ProfileImageField {...shared} kind="logo" label="Company logo" detail="A see-through background looks best." url={client.company_logo_url} />
             </div>
