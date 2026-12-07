@@ -17,6 +17,7 @@ import { BookingDetailDialog } from '@/components/portal/BookingDetailDialog'
 import { EmailPreferencesCard } from '@/components/portal/EmailPreferencesCard'
 import { JourneyStatusCard } from '@/components/portal/JourneyStatusCard'
 import { NextStepCard } from '@/components/portal/NextStepCard'
+import { PortalProfileCard } from '@/components/portal/PortalProfileCard'
 import { PortalStatTile } from '@/components/portal/PortalStatTile'
 import { dashboardStatTiles, statGridClasses } from '@/components/portal/portalStatTiles'
 import { RecentActivityCard } from '@/components/portal/RecentActivityCard'
@@ -587,6 +588,12 @@ export default function PortalDashboardMvp() {
             </CardContent>
           </Card>
         )}
+        <PortalProfileCard
+          clientId={client?.id}
+          photoUrl={overview?.profile.photo_url}
+          logoUrl={overview?.profile.company_logo_url}
+          readOnly={readOnly || !overview}
+        />
         <EmailPreferencesCard
           clientId={client?.id}
           // Off until the overview loads: never assert ON for a client who opted out.

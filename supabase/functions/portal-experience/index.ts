@@ -14,6 +14,7 @@ import {
 } from '../_shared/workspaceAuth.ts'
 import { ensureWorkspaceOriginAllowed } from '../_shared/cors.ts'
 import { reservePublicRate } from '../_shared/publicRateLimit.ts'
+import { applyClientImage, CLIENT_IMAGE_MAX_BODY_BYTES, parseClientImage } from '../_shared/clientImages.ts'
 import { sendAppEmail } from '../_shared/appEmail.ts'
 
 const METHODS = ['POST'] as const
@@ -44,6 +45,10 @@ const PORTAL_BOOKING_FIELDS = [
 // be able to turn it into a mail cannon or an unbounded log.
 const ADDON_REQUEST_DAILY_LIMIT = 5
 const ADDON_REQUEST_LIFETIME_LIMIT = 200
+
+// Only a picture upload needs more room than this.
+const DEFAULT_MAX_BODY_BYTES = 4_096
+const PROFILE_IMAGE_DAILY_LIMIT = 30
 
 function clampText(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.trim() ? value.slice(0, max) : null
@@ -168,8 +173,14 @@ serve(async (req) => {
       throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Only POST is allowed')
     }
 
-    const body = await parseJsonObject(req, 4_096)
-    requireOnlyKeys(body, ['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences'])
+    const body = await parseJsonObject(req, CLIENT_IMAGE_MAX_BODY_BYTES)
+    if (
+      body.profile_image === undefined
+      && new TextEncoder().encode(JSON.stringify(body)).byteLength > DEFAULT_MAX_BODY_BYTES
+    ) {
+      throw new HttpError(413, 'BODY_TOO_LARGE', 'Request body is too large')
+    }
+    requireOnlyKeys(body, ['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences', 'profile_image'])
     const clientId = requireUuid(body.clientId, 'clientId')
     const sessionToken = body.sessionToken === undefined
       ? null
@@ -204,7 +215,7 @@ serve(async (req) => {
       // looking only: it must never change the client's settings or calendar.
       const isPreviewSession = typeof session.user_agent === 'string'
         && session.user_agent.startsWith('workspace-preview:')
-      const wantsChange = ['addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences']
+      const wantsChange = ['addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences', 'profile_image']
         .some((key) => body[key] !== undefined)
       if (isPreviewSession && wantsChange) {
         throw new HttpError(403, 'PORTAL_PREVIEW_READ_ONLY', 'This is a preview. Changes are turned off so the client’s portal stays as they left it')
@@ -212,6 +223,26 @@ serve(async (req) => {
     } else {
       // No portal token means this is the explicit operator impersonation path.
       await requirePlatformAdmin(req)
+    }
+
+    if (body.profile_image !== undefined) {
+      // The client's own photo or company logo, on their own row only.
+      const change = parseClientImage(body.profile_image)
+      let allowed = false
+      try {
+        allowed = await reservePublicRate(admin, [{
+          bucket: `portal-image:${clientId}`,
+          limit: PROFILE_IMAGE_DAILY_LIMIT,
+          windowSeconds: 24 * 60 * 60,
+        }])
+      } catch {
+        throw new HttpError(503, 'IMAGE_SAVE_FAILED', 'That image could not be saved. Try again')
+      }
+      if (!allowed) {
+        throw new HttpError(429, 'IMAGE_RATE_LIMITED', 'You have changed your pictures many times today. Try again tomorrow')
+      }
+      const images = await applyClientImage(admin, change, clientId)
+      return jsonResponse(req, METHODS, 200, { success: true, ...images })
     }
 
     if (body.notification_preferences !== undefined) {
@@ -453,7 +484,7 @@ serve(async (req) => {
     ] = await Promise.all([
       admin
         .from('clients')
-        .select('id,name,photo_url,bio,media_kit_url,calendar_link,dashboard_slug,dashboard_tagline,notifications_enabled,notification_preferences')
+        .select('id,name,photo_url,company_logo_url,bio,media_kit_url,calendar_link,dashboard_slug,dashboard_tagline,notifications_enabled,notification_preferences')
         .eq('id', clientId)
         .maybeSingle(),
       admin
@@ -822,6 +853,7 @@ serve(async (req) => {
       profile: {
         name: clampText(clientRow.name, 200) ?? 'Client',
         photo_url: clampText(clientRow.photo_url, 2_000),
+        company_logo_url: clampText(clientRow.company_logo_url, 2_000),
         bio: clampText(clientRow.bio, 4_000),
         media_kit_url: clampText(clientRow.media_kit_url, 2_000),
         calendar_link: clampText(clientRow.calendar_link, 2_000),

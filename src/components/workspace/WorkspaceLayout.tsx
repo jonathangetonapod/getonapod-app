@@ -998,6 +998,13 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent side="top" align="start" className="w-56">
+                {/* Their own settings, even while viewing another workspace:
+                    that is where their picture lives. */}
+                {membership && (
+                  <DropdownMenuItem asChild>
+                    <Link to="/app/settings?section=profile"><User className="mr-2 h-4 w-4" />Profile picture</Link>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => void handleSignOut()}>
                   <LogOut className="mr-2 h-4 w-4" />Sign out
                 </DropdownMenuItem>

@@ -137,6 +137,9 @@ interface StaffMemberDto {
   suspended_at: string | null;
   pending_review: boolean;
   allowed_actions: PublicAction[];
+  // Set by the settings roster only.
+  avatar_path?: string | null;
+  avatar_updated_at?: string | null;
 }
 
 interface StaffPasswordResetClaim {
@@ -1152,13 +1155,27 @@ async function listWorkspaceSettings(
   actorUserId: string,
   tokenIssuedAt: number,
 ): Promise<StaffViewDto> {
-  const [staff, branding] = await Promise.all([
+  const [staff, branding, avatars] = await Promise.all([
     listWorkspaceStaff(admin, workspaceId, actorUserId, tokenIssuedAt),
     loadWorkspaceBranding(admin, workspaceId),
+    admin
+      .from("workspace_memberships")
+      .select("id,avatar_path,avatar_updated_at")
+      .eq("workspace_id", workspaceId)
+      .not("avatar_path", "is", null),
   ]);
+  // A failed read costs the pictures, never the roster.
+  const avatarById = new Map(
+    (avatars.data ?? []).map((row) => [row.id as string, row]),
+  );
   const canManageWorkspaceBranding = staff.capabilities.can_generate_password;
   return {
     ...staff,
+    members: staff.members.map((member) => ({
+      ...member,
+      avatar_path: avatarById.get(member.id)?.avatar_path ?? null,
+      avatar_updated_at: avatarById.get(member.id)?.avatar_updated_at ?? null,
+    })),
     workspace: {
       ...staff.workspace,
       name: branding.name,

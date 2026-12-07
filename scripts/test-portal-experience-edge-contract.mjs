@@ -14,7 +14,12 @@ const portalService = readFileSync('src/services/clientPortal.ts', 'utf8')
 // origin allowlist before answering with the shared CORS handling.
 assert.match(edge, /if \(req\.method === 'OPTIONS'\) \{[\s\S]{0,400}?ensureWorkspaceOriginAllowed\(createAdminClient\(\), req\)[\s\S]{0,100}?return optionsResponse\(req, METHODS\)/u)
 assert.match(edge, /ensureWorkspaceOriginAllowed\(admin, req\)/u)
-assert.match(edge, /requireOnlyKeys\(body, \['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences'\]\)/u)
+assert.match(edge, /requireOnlyKeys\(body, \['clientId', 'sessionToken', 'addon_request', 'calendar_event', 'delete_event_id', 'notifications_enabled', 'notification_preferences', 'profile_image'\]\)/u)
+// Pictures: read-only previews cannot change them, writes are rate limited and
+// land on the authenticated client, and only an upload may exceed the 4 KB cap.
+assert.match(edge, /wantsChange = \[[^\]]*'profile_image'\]/u)
+assert.match(edge, /portal-image:\$\{clientId\}[\s\S]{0,700}?applyClientImage\(admin, change, clientId\)/u)
+assert.match(edge, /body\.profile_image === undefined[\s\S]{0,120}?DEFAULT_MAX_BODY_BYTES[\s\S]{0,60}?BODY_TOO_LARGE/u)
 // Add-on requests are recorded before any notification is attempted, and the
 // notification failure never fails the request.
 assert.match(edge, /from\('client_portal_activity_log'\)[\s\S]*?action: 'addon_request'/u)
@@ -152,7 +157,7 @@ assert.match(migration, /REVOKE ALL ON FUNCTION public\.portal_target_reply_outc
 
 // Email preferences: preview sessions cannot change them, only known kinds
 // are accepted, and a change merges into what is stored.
-assert.match(edge, /const wantsChange = \[[^\]]*'notification_preferences'\]/u)
+assert.match(edge, /const wantsChange = \[[^\]]*'notification_preferences', 'profile_image'\]/u)
 assert.match(edge, /NOTIFICATION_PREFERENCE_KEYS\.includes\(key\) \|\| typeof changes\[key\] !== 'boolean'/u)
 assert.match(edge, /const merged = \{ \.\.\.notificationPreferences\(current\.notification_preferences\), \.\.\.changes \}/u)
 const notify = readFileSync('supabase/functions/_shared/clientNotify.ts', 'utf8')

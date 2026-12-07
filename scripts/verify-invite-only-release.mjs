@@ -120,7 +120,8 @@ const EXPECTED_COUNTS = Object.freeze({
   // is switched on, without a password, when the client is created (2026-12-06).
   // 251: _shared/clientNotify.test.ts, for per-kind client email
   // preferences (2026-12-06).
-  edgeTypeScriptFiles: 251,
+  // 253: _shared/clientImages.ts and its test, for client photos and logos
+  edgeTypeScriptFiles: 253,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useClientPortal } from '@/contexts/ClientPortalContext'
+import { usePortalExperience } from '@/hooks/usePortalExperience'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -26,6 +27,11 @@ interface PortalLayoutProps {
 
 export function PortalLayout({ children }: PortalLayoutProps) {
   const { client, branding, logout, isImpersonating, exitImpersonation } = useClientPortal()
+  // The overview is refetched after a picture changes; the session's copy of
+  // the client is only as new as the sign-in.
+  const profile = usePortalExperience().data?.profile
+  const photoUrl = safeExternalUrl(profile ? profile.photo_url : client?.photo_url)
+  const companyLogoUrl = safeExternalUrl(profile?.company_logo_url)
   const navigate = useNavigate()
   const location = useLocation()
   const agencyName = branding?.name || 'Client Portal'
@@ -140,13 +146,16 @@ export function PortalLayout({ children }: PortalLayoutProps) {
 
           {/* User Menu */}
           <div className="flex items-center gap-4">
+            {companyLogoUrl && (
+              <img src={companyLogoUrl} alt="Your company logo" className="hidden h-8 max-w-28 object-contain sm:block" />
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" className="flex items-center gap-2">
                   {/* On a phone the trigger is an avatar alone. */}
                   <span className="sr-only md:hidden">Account menu</span>
                   <Avatar className="h-8 w-8">
-                    {client?.photo_url && <AvatarImage src={client.photo_url} alt={client.name} />}
+                    {photoUrl && <AvatarImage src={photoUrl} alt={client?.name ?? ''} className="object-cover" />}
                     <AvatarFallback className="bg-primary/10 text-primary text-xs">
                       {client ? getInitials(client.name) : <User className="h-4 w-4" />}
                     </AvatarFallback>
@@ -165,6 +174,10 @@ export function PortalLayout({ children }: PortalLayoutProps) {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => navigate('/portal/dashboard#your-pictures')}>
+                  <User className="mr-2 h-4 w-4" />
+                  <span>Photo and logo</span>
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
                   <LogOut className="mr-2 h-4 w-4" />
                   <span>Sign Out</span>

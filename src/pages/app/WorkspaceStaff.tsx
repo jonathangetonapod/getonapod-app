@@ -896,7 +896,7 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                                     if (file) avatarMutation.mutate(file)
                                   }}
                                 />
-                                <p className="text-sm text-muted-foreground">PNG, JPEG, or WebP, up to 2 MB. Shown beside your name in the sidebar.</p>
+                                <p className="text-sm text-muted-foreground">PNG, JPEG, or WebP, up to 2 MB. Shown in your sidebar and to your team.</p>
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 <Button
@@ -1072,6 +1072,12 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                                 <li key={member.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
                                   <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
                                     <Avatar className="h-10 w-10">
+                                      {/* The path's second part is the member's own user id. */}
+                                      <AvatarImage
+                                        src={memberAvatarUrl(workspaceId, member.avatar_path?.split('/')[1], member.avatar_path, member.avatar_updated_at) || undefined}
+                                        alt=""
+                                        className="object-cover"
+                                      />
                                       <AvatarFallback>{(member.full_name || member.email || '?').charAt(0).toUpperCase()}</AvatarFallback>
                                     </Avatar>
                                     <div className="min-w-0">

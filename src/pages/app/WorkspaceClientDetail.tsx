@@ -75,6 +75,7 @@ import {
 } from '@/lib/clientNextStep'
 import { creditCostSuffix } from '@/lib/creditCosts'
 import { repairableExternalUrl, safeExternalUrl } from '@/lib/externalUrl'
+import { ClientPictures } from '@/components/workspace/client/ClientPictures'
 import { workspaceLogoUrl } from '@/lib/workspaceLogo'
 import { MY_WORKSPACE_BASE_HREF, selectedWorkspaceBaseHref } from '@/lib/workspaceRoutes'
 import {
@@ -871,11 +872,13 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
           <div className="h-1.5 bg-gradient-to-r from-primary via-violet-500 to-fuchsia-400" />
           <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 items-start gap-4">
-              {client.photo_url ? (
-                <img src={client.photo_url} alt={client.name} className="h-16 w-16 shrink-0 rounded-2xl border object-cover sm:h-20 sm:w-20" />
-              ) : (
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-xl font-bold text-primary sm:h-20 sm:w-20 sm:text-2xl">{clientInitials}</div>
-              )}
+              <ClientPictures
+                workspaceId={workspaceId}
+                client={client}
+                initials={clientInitials}
+                canManage={canManage}
+                onChanged={() => detailQuery.refetch()}
+              />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{client.name}</h1>

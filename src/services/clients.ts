@@ -1,6 +1,7 @@
 import { normalizeClientWebsite } from '@/lib/clientWebsite'
 import { supabase } from '@/lib/supabase'
 import { toFunctionError } from '@/lib/functionErrors'
+import type { ProfileImageChange } from '@/lib/profileImage'
 import { withDecodedPodcastName, withDecodedPodcastNames } from '@/lib/feedText'
 
 /**
@@ -92,6 +93,8 @@ export interface WorkspaceClient {
 export interface WorkspaceClientProfile extends WorkspaceClient {
   bio: string | null
   photo_url: string | null
+  /** The client's company logo. Absent from older responses. */
+  company_logo_url?: string | null
   calendar_link: string | null
   media_kit_url: string | null
   prospect_dashboard_slug: string | null
@@ -1221,6 +1224,19 @@ export async function removeClientPhoto(clientId: string, photoUrl: string) {
   }
 
   return data as Client
+}
+
+/** Set or remove a client's photo or company logo, as their agency. */
+export async function setWorkspaceClientImage(
+  workspaceId: string,
+  clientId: string,
+  profileImage: ProfileImageChange,
+): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('workspace-clients', {
+    body: { action: 'image-set', workspace_id: workspaceId, client_id: clientId, profile_image: profileImage },
+  })
+  if (error) throw await toFunctionError(error, 'That image could not be saved. Try again.')
+  if (!data?.success) throw new Error('That image could not be saved. Try again.')
 }
 
 export async function createWorkspaceClientPortalSetupLink(

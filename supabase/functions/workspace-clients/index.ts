@@ -20,6 +20,7 @@ import {
 import { chargeCredits, logOperationCost, refundCredits, retryWindowKey } from '../_shared/billing.ts'
 import { resolveTextAiKey, workspaceAiKeyStatus } from '../_shared/workspaceAiKeys.ts'
 import { loadWorkspaceAiModels, stepModel, thinkingFields } from '../_shared/workspaceAiModels.ts'
+import { applyClientImage, type ClientImageChange, parseClientImage } from '../_shared/clientImages.ts'
 import { notifyBookingConfirmed, notifyEpisodePublished } from '../_shared/clientNotify.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
 import { type ClientPortalEnableStatus, enableClientPortalAccess } from '../_shared/clientPortalAccess.ts'
@@ -33,7 +34,7 @@ import {
 const METHODS = ['POST'] as const
 // The roles that may switch a client portal on, as in manage-client-portal-password.
 const PORTAL_PROVISIONING_ROLES = new Set(['owner', 'platform_admin'])
-// Every action but a scan save keeps the shared 16 KB body cap.
+// Every action but a scan save or a picture upload keeps the shared 16 KB body cap.
 const DEFAULT_MAX_BODY_BYTES = 16_384
 const RECENT_SCANS_LIMIT = 5
 const SCAN_SUMMARY_FIELDS = 'id,workspace_id,client_id,queries,found_count,match_count,credits_used,created_at'
@@ -363,9 +364,11 @@ serve(async (req) => {
 
     const body = await parseJsonObject(req, MAX_SCAN_SAVE_BYTES)
     const action = typeof body.action === 'string' ? body.action : ''
-    // A saved scan carries up to 100 ranked podcasts; nothing else needs room.
+    // A saved scan carries up to 100 ranked podcasts, and a picture its bytes
+    // (CLIENT_IMAGE_MAX_BODY_BYTES, the same size); nothing else needs room.
     if (
       action !== 'finder-scan-save'
+      && action !== 'image-set'
       && new TextEncoder().encode(JSON.stringify(body)).byteLength > DEFAULT_MAX_BODY_BYTES
     ) {
       throw new HttpError(413, 'BODY_TOO_LARGE', 'Request body is too large')
@@ -388,6 +391,7 @@ serve(async (req) => {
     let prospectSlug: string | null = null
     let scanToSave: StoredScanInput | null = null
     let scanId: string | null = null
+    let imageChange: ClientImageChange | null = null
 
     if (action === 'research-get' || action === 'detail-get' || action === 'sdr-context-get') {
       requireOnlyKeys(body, ['action', 'workspace_id', 'client_id'])
@@ -447,6 +451,10 @@ serve(async (req) => {
       prospectSlug = body.prospect_slug === null || body.prospect_slug === undefined
         ? null
         : requireString(body.prospect_slug, 'prospect_slug', { max: 120 })
+    } else if (action === 'image-set') {
+      requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'profile_image'])
+      clientId = requireUuid(body.client_id, 'client_id')
+      imageChange = parseClientImage(body.profile_image)
     } else if (action === 'booking-create') {
       requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'booking'])
       clientId = requireUuid(body.client_id, 'client_id')
@@ -462,6 +470,23 @@ serve(async (req) => {
       bookingId = requireUuid(body.booking_id, 'booking_id')
     } else {
       throw new HttpError(400, 'INVALID_ACTION', 'Unknown workspace client action')
+    }
+
+    if (action === 'image-set') {
+      const access = await requireWorkspaceFeatureAccess(authContext, workspaceId)
+      if (!['owner', 'admin', 'platform_admin'].includes(access.role)) {
+        throw new HttpError(403, 'WORKSPACE_ACCESS_REQUIRED', 'Workspace manager access is required')
+      }
+      const images = await applyClientImage(admin, imageChange!, clientId!, workspaceId)
+      await writeAudit(admin, {
+        workspaceId,
+        actorUserId: user.id,
+        action: imageChange!.image ? 'client.image.set' : 'client.image.removed',
+        entityType: 'client',
+        entityId: clientId,
+        metadata: { kind: imageChange!.kind },
+      })
+      return jsonResponse(req, METHODS, 200, { success: true, ...images })
     }
 
     if (action === 'sdr-profile-draft') {
@@ -917,7 +942,7 @@ serve(async (req) => {
       const access = await requireWorkspaceFeatureAccess(authContext, workspaceId)
       const { data: client, error: clientError } = await admin
         .from('clients')
-        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,status,notes,bio,photo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,portal_invitation_sent_at,password_set_at,password_set_by,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
+        .select('id,workspace_id,name,email,contact_person,linkedin_url,website,calendar_link,status,notes,bio,photo_url,company_logo_url,media_kit_url,prospect_dashboard_slug,dashboard_slug,dashboard_tagline,dashboard_enabled,dashboard_view_count,dashboard_last_viewed_at,portal_access_enabled,portal_last_login_at,portal_invitation_sent_at,password_set_at,password_set_by,ai_sdr_profile,ai_sdr_profile_approved_fields,ai_sdr_profile_updated_at,ai_sdr_mode,created_at,updated_at')
         .eq('id', clientId!)
         .eq('workspace_id', workspaceId)
         .maybeSingle()

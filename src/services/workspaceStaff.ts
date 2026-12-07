@@ -33,6 +33,9 @@ export interface WorkspaceStaffMember {
   suspended_at: string | null
   pending_review: boolean
   allowed_actions: WorkspaceStaffAction[]
+  /** Their own picture. Absent from older responses. */
+  avatar_path?: string | null
+  avatar_updated_at?: string | null
 }
 
 export interface WorkspaceStaffCapabilities {
@@ -235,6 +238,9 @@ function parseMember(value: unknown): WorkspaceStaffMember {
     suspended_at: isoTimestamp(value.suspended_at, true),
     pending_review: value.pending_review,
     allowed_actions: allowedActions,
+    ...(typeof value.avatar_path === 'string' && typeof value.avatar_updated_at === 'string'
+      ? { avatar_path: value.avatar_path, avatar_updated_at: value.avatar_updated_at }
+      : {}),
   }
 }
 

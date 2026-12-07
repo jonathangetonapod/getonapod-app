@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { toFunctionError } from '@/lib/functionErrors'
+import type { ProfileImageChange } from '@/lib/profileImage'
 import { withDecodedPodcastNames } from '@/lib/feedText'
 import { createPortalSessionStore } from '@/lib/portalSessionStore'
 import type { Client } from './clients'
@@ -264,6 +265,8 @@ export interface PortalExperienceOverview {
   profile: {
     name: string
     photo_url: string | null
+    /** The client's company logo. Absent from older responses. */
+    company_logo_url?: string | null
     bio: string | null
     media_kit_url: string | null
     calendar_link: string | null
@@ -379,6 +382,15 @@ export async function removePortalCalendarEvent(clientId: string, eventId: strin
   })
   if (error) throw await toFunctionError(error, 'That event could not be removed — try again.')
   if (!data?.success) throw new Error('That event could not be removed — try again.')
+}
+
+/** Set or remove the client's own photo or company logo. */
+export async function setPortalProfileImage(clientId: string, profileImage: ProfileImageChange): Promise<void> {
+  const { data, error } = await supabase.functions.invoke('portal-experience', {
+    body: portalRequestBody(clientId, { profile_image: profileImage }),
+  })
+  if (error) throw await toFunctionError(error, 'That image could not be saved. Try again.')
+  if (!data?.success) throw new Error('That image could not be saved. Try again.')
 }
 
 /** Turn milestone emails on or off for this client. */
