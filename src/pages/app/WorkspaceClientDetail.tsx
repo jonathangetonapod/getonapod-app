@@ -100,7 +100,7 @@ import { openClientPortalPreview, PORTAL_POPUP_BLOCKED_MESSAGE } from '@/lib/cli
 import { ClientPortalAccessCard, type ClientPortalBusyAction } from '@/components/workspace/client/ClientPortalAccessCard'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const CLIENT_DETAIL_TABS = new Set(['overview', 'brief', 'shortlist', 'placements', 'sharing', 'intake'])
+const CLIENT_DETAIL_TABS = new Set(['overview', 'brief', 'shortlist', 'placements', 'sharing', 'outbound'])
 /*
  * The ids this page used before it became the one client record. Other
  * modules, bookmarks and the inbox still link with them, so each lands on the
@@ -113,7 +113,8 @@ const LEGACY_TAB_ALIASES: Record<string, string> = {
   podcasts: 'placements',
   calendar: 'placements',
   portal: 'sharing',
-  files: 'intake',
+  files: 'brief',
+  intake: 'brief',
 }
 
 function resolveClientDetailTab(requested: string | null): string {
@@ -877,6 +878,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
                 client={client}
                 initials={clientInitials}
                 canManage={canManage}
+                onboardingId={onboarding?.id ?? null}
                 onChanged={() => detailQuery.refetch()}
               />
               <div className="min-w-0">
@@ -922,7 +924,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
               <TabsTrigger value="shortlist">Shortlist</TabsTrigger>
               <TabsTrigger value="placements">Placements</TabsTrigger>
               <TabsTrigger value="sharing">Sharing</TabsTrigger>
-              <TabsTrigger value="intake">Intake &amp; files</TabsTrigger>
+              <TabsTrigger value="outbound">Outbound setup</TabsTrigger>
             </TabsList>
           </div>
 
@@ -957,8 +959,22 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
           </TabsContent>
 
           <TabsContent value="brief" className="mt-0 space-y-5">
-            {/* One flow, top to bottom: the source, the brief drafted from it,
+            {/* One flow, top to bottom: the intake, the source, the brief drafted from it,
                 and the prompts that read the brief, folded away by default. */}
+            <Card aria-labelledby="client-resources-heading" className="overflow-hidden">
+              <CardHeader className="pb-4">
+                <CardTitle id="client-resources-heading">Onboarding and connected files</CardTitle>
+                <CardDescription>The source material behind research, outreach, and client delivery.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid divide-y border-t p-0 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                <ConnectedResource icon={BookOpenCheck} title="Onboarding form" description={onboarding ? `Latest activity for ${onboarding.recipient_name}.` : 'Start or review this client’s intake and approved profile.'} status={onboarding ? labelForStatus(onboarding.status) : 'Not started'} statusClassName={onboarding ? onboardingStatusStyles[onboarding.status] : undefined}>
+                  <Button asChild variant="ghost" size="sm" className="-ml-3 h-8"><Link to={onboardingHref}>{onboarding ? 'Review onboarding' : 'Open onboarding'}</Link></Button>
+                </ConnectedResource>
+                <ConnectedResource icon={Activity} title="Media kit" description="Approved bio, positioning, and speaking assets shared with hosts." status={mediaKitUrl ? 'Connected' : 'Not connected'} statusClassName={mediaKitUrl ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : undefined}>
+                  {mediaKitUrl ? <Button asChild variant="ghost" size="sm" className="-ml-3 h-8"><a href={mediaKitUrl} target="_blank" rel="noreferrer">Open media kit<ExternalLink className="ml-2 h-3.5 w-3.5" /></a></Button> : <span className="text-xs text-muted-foreground">No file connected</span>}
+                </ConnectedResource>
+              </CardContent>
+            </Card>
             <ClientSourceProfileCard
               bio={client.bio}
               websiteUrl={websiteUrl}
@@ -1154,22 +1170,7 @@ const WorkspaceClientDetail = ({ platformWorkspaceId }: WorkspaceClientDetailPro
             </div>
           </TabsContent>
 
-          <TabsContent value="intake" className="mt-0 space-y-6">
-            <Card aria-labelledby="client-resources-heading" className="overflow-hidden">
-              <CardHeader className="pb-4">
-                <CardTitle id="client-resources-heading">Onboarding and connected files</CardTitle>
-                <CardDescription>The source material behind research, outreach, and client delivery.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid divide-y border-t p-0 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-                <ConnectedResource icon={BookOpenCheck} title="Onboarding form" description={onboarding ? `Latest activity for ${onboarding.recipient_name}.` : 'Start or review this client’s intake and approved profile.'} status={onboarding ? labelForStatus(onboarding.status) : 'Not started'} statusClassName={onboarding ? onboardingStatusStyles[onboarding.status] : undefined}>
-                  <Button asChild variant="ghost" size="sm" className="-ml-3 h-8"><Link to={onboardingHref}>{onboarding ? 'Review onboarding' : 'Open onboarding'}</Link></Button>
-                </ConnectedResource>
-                <ConnectedResource icon={Activity} title="Media kit" description="Approved bio, positioning, and speaking assets shared with hosts." status={mediaKitUrl ? 'Connected' : 'Not connected'} statusClassName={mediaKitUrl ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : undefined}>
-                  {mediaKitUrl ? <Button asChild variant="ghost" size="sm" className="-ml-3 h-8"><a href={mediaKitUrl} target="_blank" rel="noreferrer">Open media kit<ExternalLink className="ml-2 h-3.5 w-3.5" /></a></Button> : <span className="text-xs text-muted-foreground">No file connected</span>}
-                </ConnectedResource>
-              </CardContent>
-            </Card>
-
+          <TabsContent value="outbound" className="mt-0 space-y-6">
             <ClientInstantlyCampaignsCard
               workspaceId={workspaceId}
               clientId={client.id}

@@ -38,6 +38,7 @@ vi.mock('@/services/clients', () => ({
   createWorkspaceClientPortalPreview: vi.fn(),
   createWorkspaceClientPortalSetupLink: vi.fn(),
 }))
+vi.mock('@/components/workspace/client/ClientPictures', () => ({ ClientPictures: () => <div>Client pictures</div> }))
 vi.mock('@/services/prospectDashboards', () => ({
   getWorkspaceProspects: vi.fn().mockResolvedValue({ dashboards: [] }),
 }))
@@ -421,7 +422,7 @@ describe('WorkspaceClientDetail', () => {
     expect(screen.queryByText(/Client record/)).not.toBeInTheDocument()
     expect(screen.getByText('Added Jul 1, 2026')).toBeInTheDocument()
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Overview', 'Guest brief', 'Shortlist', 'Placements', 'Sharing', 'Intake & files',
+      'Overview', 'Guest brief', 'Shortlist', 'Placements', 'Sharing', 'Outbound setup',
     ])
     // Outreach is live, so the one primary action is the pipeline.
     expect(screen.getByRole('link', { name: 'View pipeline' })).toHaveAttribute(
@@ -497,12 +498,12 @@ describe('WorkspaceClientDetail', () => {
 
     // The guest brief tab holds the source profile and the host brief drafted from it.
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Guest brief' }), { button: 0 })
+    expect(screen.getByRole('link', { name: 'Review onboarding' })).toHaveAttribute('href', `/app/onboarding?client=${clientId}&instance=${onboardingId}`)
     expect(screen.getByText('Source profile')).toBeInTheDocument()
     expect(screen.getByText('Taylor helps founders build durable operations.')).toBeInTheDocument()
     expect(screen.getByText('Host brief')).toBeInTheDocument()
 
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Intake & files' }), { button: 0 })
-    expect(screen.getByRole('link', { name: 'Review onboarding' })).toHaveAttribute('href', `/app/onboarding?client=${clientId}&instance=${onboardingId}`)
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Outbound setup' }), { button: 0 })
     expect(screen.queryByText(/google sheet/i)).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Internal account notes' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'View full profile' })).not.toBeInTheDocument()
@@ -518,7 +519,8 @@ describe('WorkspaceClientDetail', () => {
       ['podcasts', 'Placements'],
       ['calendar', 'Placements'],
       ['portal', 'Sharing'],
-      ['files', 'Intake & files'],
+      ['files', 'Guest brief'],
+      ['intake', 'Guest brief'],
     ]
     for (const [legacy, tabName] of aliases) {
       const { unmount } = renderPageWithHandle(`/app/clients/${clientId}?tab=${legacy}`)
@@ -960,7 +962,7 @@ describe('WorkspaceClientDetail', () => {
   it('edits internal account notes without leaving the client record', async () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Taylor Client' })
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Intake & files' }), { button: 0 })
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Outbound setup' }), { button: 0 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }))
     fireEvent.change(screen.getByLabelText('Internal account notes'), {
