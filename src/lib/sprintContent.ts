@@ -281,6 +281,6 @@ export const SPRINT_FAQ: SprintQuestion[] = [
   },
   {
     q: 'Can you keep booking after the sprint?',
-    a: 'Yes. Ongoing guest booking is $1,000 per month and covers list refreshes, scheduling, reschedules and a brief on each guest. Recording, editing and publishing stay with you.',
+    a: 'Yes. Ongoing guest booking is $2,000 per month and covers list refreshes, scheduling, reschedules and a brief on each guest. Recording, editing and publishing stay with you.',
   },
 ]
