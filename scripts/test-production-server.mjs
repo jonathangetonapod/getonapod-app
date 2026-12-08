@@ -334,7 +334,7 @@ try {
 
   let indexHtml = ''
   // Every page in the sitemap must be indexable and cacheable.
-  for (const route of ['/', '/platform', '/clips', '/privacy', '/terms', '/blog', '/resources', '/blog/example-post', '/what-to-expect']) {
+  for (const route of ['/', '/platform', '/clips', '/dream-client-sprint', '/privacy', '/terms', '/blog', '/resources', '/blog/example-post', '/what-to-expect']) {
     const response = await fetch(`${origin}${route}`)
     assert.equal(response.status, 200, route)
     assertSecurityHeaders(response, route)
@@ -351,7 +351,7 @@ try {
   }
   // Every indexable marketing page is served prerendered: its own copy,
   // title, description and canonical URL in the HTML, before any script runs.
-  for (const route of ['/', '/platform', '/clips', '/resources', '/blog', '/what-to-expect', '/privacy', '/terms']) {
+  for (const route of ['/', '/platform', '/clips', '/dream-client-sprint', '/resources', '/blog', '/what-to-expect', '/privacy', '/terms']) {
     const html = await (await fetch(`${origin}${route}`)).text()
     assert.ok(html.includes(`<div id="root" data-prerendered="${route}">`), `${route} must be served prerendered`)
     assert.match(html, /<h1[\s>]/u, `${route} must carry its heading in the HTML`)

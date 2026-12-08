@@ -16,6 +16,11 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>https://getonapod.com/dream-client-sprint</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
     <loc>https://getonapod.com/blog</loc>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
