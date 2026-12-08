@@ -1,3 +1,5 @@
+import { PROMPT_VARIABLES } from '@/lib/promptVariables'
+
 /**
  * Whether a research run is still running, or only says it is.
  *
@@ -88,6 +90,22 @@ export function blockedClientFields(progress: BlockedResearchRecord | null | und
     .map((id) => (typeof id === 'string' ? CLIENT_RESEARCH_FIELDS[id] : undefined))
     .filter((field): field is ClientResearchField => Boolean(field))
   return (['bio', 'linkedin_url', 'website'] as const).filter((field) => fields.includes(field))
+}
+
+/**
+ * Every other field a blocked run is waiting on: what the show itself lacks.
+ * These can be run without, because not every show has them.
+ */
+export function blockedPodcastFields(progress: BlockedResearchRecord | null | undefined): string[] {
+  if (progress?.status !== 'blocked' || !Array.isArray(progress.missing_fields)) return []
+  return progress.missing_fields
+    .filter((id): id is string => typeof id === 'string' && PROMPT_VARIABLES.find((variable) => variable.id === id)?.group !== 'client')
+}
+
+/** "Podcast URL", "Podcast URL and Show website" — by the names the prompt editor shows. */
+export function describePodcastFields(ids: readonly string[]): string {
+  const names = ids.map((id) => PROMPT_VARIABLES.find((variable) => variable.id === id)?.label ?? id)
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
 const CLIENT_RESEARCH_FIELD_NAMES: Record<ClientResearchField, string> = {

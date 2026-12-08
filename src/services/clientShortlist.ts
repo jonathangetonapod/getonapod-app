@@ -21,6 +21,8 @@ export interface ClientShortlistResearchProgress {
   /** Set when status is 'blocked': the stage that stopped, and the field ids it lacked. */
   blocked_stage?: string | null
   missing_fields?: string[] | null
+  /** Required podcast fields the operator chose to run without. */
+  skipped_fields?: string[] | null
 }
 
 export interface ClientShortlistEmailUnlock {
@@ -425,6 +427,7 @@ export async function updateClientShortlistPodcast(
     is_featured?: boolean
     operator_notes?: string | null
     feedback_status?: ClientShortlistFeedbackStatus
+    podcast_url?: string
   },
   /**
    * The row as the caller already has it. The update action returns a
@@ -545,6 +548,8 @@ export async function runClientShortlistResearch(
   shortlistPodcastId: string,
   relationshipAcknowledged = false,
   onProgress?: (progress: ClientShortlistResearchProgress) => void,
+  /** Required podcast fields to run without, for a show that does not have them. */
+  skipMissingFields: string[] = [],
 ): Promise<ClientShortlistResearchProgress> {
   let progress: ClientShortlistResearchProgress | null = null
   // Proves to the backend that this call is the same run continuing, not a
@@ -561,6 +566,7 @@ export async function runClientShortlistResearch(
         client_id: clientId,
         shortlist_podcast_id: shortlistPodcastId,
         ...(relationshipAcknowledged ? { relationship_acknowledged: true } : {}),
+        ...(skipMissingFields.length > 0 ? { skip_missing_fields: skipMissingFields } : {}),
         ...(continueToken ? { continue_token: continueToken } : {}),
       },
     })

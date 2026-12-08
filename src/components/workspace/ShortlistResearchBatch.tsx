@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { supabase } from '@/lib/supabase'
 import { toFunctionError } from '@/lib/functionErrors'
-import { blockedClientFields, clientResearchInfoQueryKey, describeClientFields, type ClientResearchField } from '@/lib/researchProgress'
+import { blockedClientFields, blockedPodcastFields, clientResearchInfoQueryKey, describeClientFields, describePodcastFields, type ClientResearchField } from '@/lib/researchProgress'
 import { getWorkspaceClientDetail } from '@/services/clients'
 import { getResearchJobDraft, jobHasDraft, listResearchJobs, researchJobsQueryKey, researchJobsRefetchInterval, type ResearchJob } from '@/services/researchJobs'
 import { ClientResearchInfoForm } from '@/components/workspace/ClientResearchInfoForm'
@@ -199,7 +199,7 @@ export function ShortlistResearchBatch({workspaceId,clientId,selectedIds,pitchId
      {failedJobs.length>1 && <div className="flex justify-end"><Button size="sm" variant="outline" disabled={busy} onClick={()=>void retryJobs(failedJobs)}>Retry all {failedJobs.length}</Button></div>}
      <div className="divide-y">{visible.map(job=><div key={job.id} className="flex items-start gap-2 py-3 text-sm">
        {job.status==='running'?<Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-blue-600"/>:job.status==='completed'?<CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"/>:job.status==='failed'?<AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600"/>:<Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"/>}
-       <div className="min-w-0 flex-1"><p className="font-medium">{job.podcast_name}</p><p className="text-xs text-muted-foreground">{jobStatus(job)}{blockedClientFields(job.research_progress).length>0 && job.status==='failed' ? ` — waiting on the client’s ${describeClientFields(blockedClientFields(job.research_progress))}` : job.message?` — ${job.message}`:''}</p>{['queued','running'].includes(job.status) && <progress aria-label={`${job.kind==='pitch'?'Pitch':'Research'} progress for ${job.podcast_name}`} className="mt-2 h-1.5 w-full accent-primary" max={jobSteps(job)[1]} value={jobSteps(job)[0]}/>}</div>
+       <div className="min-w-0 flex-1"><p className="font-medium">{job.podcast_name}</p><p className="text-xs text-muted-foreground">{jobStatus(job)}{blockedClientFields(job.research_progress).length>0 && job.status==='failed' ? ` — waiting on the client’s ${describeClientFields(blockedClientFields(job.research_progress))}` : blockedPodcastFields(job.research_progress).length>0 && job.status==='failed' ? ` — ${describePodcastFields(blockedPodcastFields(job.research_progress))} missing for this show. Open its pitch to fix it or run without it.` : job.message?` — ${job.message}`:''}</p>{['queued','running'].includes(job.status) && <progress aria-label={`${job.kind==='pitch'?'Pitch':'Research'} progress for ${job.podcast_name}`} className="mt-2 h-1.5 w-full accent-primary" max={jobSteps(job)[1]} value={jobSteps(job)[0]}/>}</div>
        {job.status==='failed' && <Button size="sm" variant="outline" disabled={busy} onClick={()=>void act('research-batch-retry',{job_id:job.id})}>Retry</Button>}
        {jobHasDraft(job) && <Button size="sm" variant="outline" disabled={busy} onClick={()=>void openDraft(job)}>View draft</Button>}
      </div>)}</div>

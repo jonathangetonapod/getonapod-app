@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   blockedClientFields,
+  blockedPodcastFields,
+  describePodcastFields,
   describeClientFields,
   isResearchRunStale,
   RESEARCH_LOCK_STALE_AFTER_MS,
@@ -82,5 +84,13 @@ describe('blockedClientFields', () => {
   it('names fields for a sentence', () => {
     expect(describeClientFields(['bio'])).toBe('bio')
     expect(describeClientFields(['bio', 'linkedin_url', 'website'])).toBe('bio, LinkedIn URL and website')
+  })
+})
+
+describe('blockedPodcastFields', () => {
+  it('is everything missing that is not about the client', () => {
+    expect(blockedPodcastFields({ status: 'blocked', missing_fields: ['client_bio', 'podcast_url', 'client_name'] })).toEqual(['podcast_url'])
+    expect(blockedPodcastFields({ status: 'failed', missing_fields: ['podcast_url'] })).toEqual([])
+    expect(describePodcastFields(['podcast_url', 'podcast_website'])).toBe('Podcast URL and Show website')
   })
 })

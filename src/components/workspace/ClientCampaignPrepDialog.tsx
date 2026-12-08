@@ -95,8 +95,9 @@ import { PromptVariableTextarea } from './PromptVariableTextarea'
 import { PromptFieldPreview } from './PromptFieldPreview'
 import { PROMPT_VARIABLES } from '@/lib/promptVariables'
 import { unavailableVariableIds } from '@/lib/promptVariableMenu'
-import { blockedClientFields, describeClientFields, isResearchRunStale } from '@/lib/researchProgress'
+import { blockedClientFields, blockedPodcastFields, describeClientFields, describePodcastFields, isResearchRunStale } from '@/lib/researchProgress'
 import { ClientResearchInfoForm } from '@/components/workspace/ClientResearchInfoForm'
+import { PodcastResearchInfoForm } from '@/components/workspace/PodcastResearchInfoForm'
 import {
   RESEARCH_PROMPT_DEFAULTS,
   RESEARCH_PROMPT_DEFAULTS_BY_ID,
@@ -368,7 +369,7 @@ export function ClientCampaignPrep({
   const relationshipCanProceed = relationshipReady && !relationshipSuppressed
   const shortlistQueryKey = ['client-shortlist', workspaceId, clientId] as const
   const runResearchMutation = useMutation({
-    mutationFn: (shortlistPodcastId: string) => runClientShortlistResearch(
+    mutationFn: ({ shortlistPodcastId, skipMissingFields }: { shortlistPodcastId: string; skipMissingFields?: string[] }) => runClientShortlistResearch(
       workspaceId,
       clientId,
       shortlistPodcastId,
@@ -379,6 +380,7 @@ export function ClientCampaignPrep({
       () => {
         void queryClient.invalidateQueries({ queryKey: shortlistQueryKey })
       },
+      ...(skipMissingFields?.length ? [skipMissingFields] : []),
     ),
     onMutate: () => {
       setPreviewingSavedSequence(false)
@@ -421,6 +423,11 @@ export function ClientCampaignPrep({
       // Whatever just changed for this podcast, the editor's field values
       // changed with it.
       void queryClient.invalidateQueries({ queryKey: promptPreviewQueryKey })
+      // The panel on screen says what is missing and how to carry on.
+      if (errorCode(error) === 'RESEARCH_BLOCKED') {
+        toast.info('Research needs one more detail before it can run.')
+        return
+      }
       showOperationError(error, 'The research run could not be completed.', { billingHref, providerHref: `${campaignHref.split('/client-campaigns')[0]}/settings#ai-keys`, canManageProviders: viewerRole === 'owner' || viewerRole === 'platform_admin', canManageBilling: viewerRole !== 'member' })
     },
   })
@@ -804,7 +811,7 @@ export function ClientCampaignPrep({
   // Only the current prompt pipeline counts as research. A legacy
   // ai_analyzed_at from the retired analysis path no longer unlocks the
   // pitch flow — those shows re-run research through the real prompts.
-  const researchRegenerating = runResearchMutation.isPending && runResearchMutation.variables === podcast?.id
+  const researchRegenerating = runResearchMutation.isPending && runResearchMutation.variables?.shortlistPodcastId === podcast?.id
   // Says it is running, but has not written progress for longer than a live run
   // ever goes quiet. Treated as stopped rather than as working: the backend has
   // long since released the lock, so a re-run is available and the one thing
@@ -843,6 +850,11 @@ export function ClientCampaignPrep({
   // credit is spent; filling the field in and running again picks the run up.
   const researchBlocked = !researchRegenerating && researchProgress?.status === 'blocked'
   const researchBlockedFields = researchBlocked ? blockedClientFields(researchProgress) : []
+  // Client info first: it is needed for every show, and a run that still lacks
+  // something about this one stops again and says so.
+  const researchBlockedPodcastFields = researchBlocked && researchBlockedFields.length === 0
+    ? blockedPodcastFields(researchProgress)
+    : []
   const selectedPitchMeta = podcast?.id ? aiPitches[pitchKey(podcast.id, selectedAngleIndex)] : undefined
   // Style checks rerun on the copy actually in the editor, so an operator's
   // own edits are held to the same standard as the generated draft.
@@ -872,7 +884,7 @@ export function ClientCampaignPrep({
     : researchComplete
     ? 'Research complete'
     : researchBlocked
-      ? researchBlockedFields.length > 0 ? 'Research needs client info' : 'Research needs more information'
+      ? researchBlockedFields.length > 0 ? 'Research needs client info' : researchBlockedPodcastFields.length > 0 ? 'Research needs podcast info' : 'Research needs more information'
     : researchStale
       ? `Research stopped · ${completedResearchStepCount} of ${researchProgressSteps.length} steps complete`
     : researchFailed
@@ -889,6 +901,10 @@ export function ClientCampaignPrep({
     : researchBlocked
       ? researchBlockedFields.length > 0
         ? `${clientName}’s profile is missing ${describeClientFields(researchBlockedFields)}, which your research prompts require. Fill them in below and research continues. Nothing was charged.`
+        : researchBlockedPodcastFields.length > 0
+          ? `We don’t have the ${describePodcastFields(researchBlockedPodcastFields)} for this show. ${canManageCampaigns
+            ? researchBlockedPodcastFields.includes('podcast_url') ? 'Add it below, or run research without it.' : 'You can run research without it.'
+            : 'Ask a workspace owner or admin to fix it.'} Nothing was charged.`
         : researchProgress?.message || 'A field this research stage requires is empty. Nothing was charged.'
     : researchStale
       ? `This run stopped before it finished${failedResearchStep ? ` at ${failedResearchStep.title.toLowerCase()}` : ''} and is no longer going. Everything completed before that is saved — run research again to pick it up.`
@@ -1368,7 +1384,7 @@ export function ClientCampaignPrep({
       setPromptDraft(selectedPromptDefault.content)
     }
   }
-  const beginResearchRegeneration = () => {
+  const startResearch = (skipMissingFields?: string[]) => {
     if (!podcast) return
     if (!relationshipCanProceed) {
       toast.info(relationshipSuppressed
@@ -1397,9 +1413,10 @@ export function ClientCampaignPrep({
     setShowPromptSettings(false)
     setShowResearchSteps(true)
     setActiveStep('research')
-    runResearchMutation.mutate(podcast.id)
+    runResearchMutation.mutate({ shortlistPodcastId: podcast.id, skipMissingFields })
     toast.info('Research started — running your saved workspace prompts against live podcast data.')
   }
+  const beginResearchRegeneration = () => startResearch()
   const choosePitchAngle = (angleIndex: number) => {
     if (!relationshipCanProceed) return
     // Same guard as regeneration: choosing a sequence loads it over the draft
@@ -2006,9 +2023,9 @@ export function ClientCampaignPrep({
                             <p className={`hidden text-xs font-medium lg:block ${researchComplete ? 'text-emerald-800' : researchBlocked ? 'text-amber-800' : researchFailed ? 'text-destructive' : 'text-sky-800'}`}>
                               {researchComplete
                                 ? podcast.ai_analyzed_at ? `Last researched ${formatPodcastDate(podcast.ai_analyzed_at)}` : 'Saved to your workspace'
-                                : researchBlocked ? 'Waiting on client info' : researchFailed ? 'Completed work saved' : researchRegenerating ? 'Running prompts in order' : 'Working in the background'}
+                                : researchBlocked ? researchBlockedPodcastFields.length > 0 ? 'Waiting on podcast info' : 'Waiting on client info' : researchFailed ? 'Completed work saved' : researchRegenerating ? 'Running prompts in order' : 'Working in the background'}
                             </p>
-                            {canManageCampaigns && (
+                            {canManageCampaigns && researchBlockedPodcastFields.length === 0 && (
                               <Button
                                 type="button"
                                 variant={researchProgress || researchRegenerating ? 'ghost' : 'default'}
@@ -2054,6 +2071,21 @@ export function ClientCampaignPrep({
                               fields={researchBlockedFields}
                               saveLabel={canManageCampaigns ? 'Save and run research' : 'Save client info'}
                               onSaved={canManageCampaigns ? beginResearchRegeneration : undefined}
+                            />
+                          </div>
+                        )}
+
+                        {canManageCampaigns && podcast && researchBlockedPodcastFields.length > 0 && (
+                          <div aria-label="Missing podcast info" className="border-t border-amber-200 bg-background/80 p-4">
+                            <PodcastResearchInfoForm
+                              key={podcast.id}
+                              workspaceId={workspaceId}
+                              clientId={clientId}
+                              podcastId={podcast.podcast_id}
+                              fields={researchBlockedPodcastFields}
+                              disabled={researchWorking || !relationshipCanProceed}
+                              onSaved={() => beginResearchRegeneration()}
+                              onSkip={() => startResearch(researchBlockedPodcastFields)}
                             />
                           </div>
                         )}

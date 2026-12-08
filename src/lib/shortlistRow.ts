@@ -1,4 +1,4 @@
-import { isResearchRunStale } from '@/lib/researchProgress'
+import { blockedPodcastFields, blockedClientFields, isResearchRunStale } from '@/lib/researchProgress'
 import { isCorporateFeed, isRecentlyActive } from '@/lib/showQuality'
 import type { ClientShortlistPodcast } from '@/services/clientShortlist'
 
@@ -20,7 +20,9 @@ export function compactNumber(value: number | null | undefined): string {
 export function researchStatusLabel(progress: ClientShortlistPodcast['research_progress']): string | null {
   if (!progress) return null
   if (isResearchRunStale(progress)) return 'Research needs attention'
-  if (progress.status === 'blocked') return 'Needs client info'
+  if (progress.status === 'blocked') {
+    return blockedClientFields(progress).length === 0 && blockedPodcastFields(progress).length > 0 ? 'Needs podcast info' : 'Needs client info'
+  }
   if (progress.status === 'completed') return 'Research complete'
   if (progress.status === 'failed') return 'Research failed'
   return progress.status === 'queued' ? 'Research queued' : 'Research running'

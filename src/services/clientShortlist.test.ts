@@ -243,6 +243,12 @@ describe('clientShortlist service', () => {
     expect(invoke.mock.calls[2][1]?.body).toMatchObject({ continue_token: 'tok-2' })
   })
 
+  it('names the required fields to run without', async () => {
+    invoke.mockResolvedValueOnce({ data: { research_progress: { status: 'completed' } }, error: null } as never)
+    await runClientShortlistResearch(workspaceId, clientId, '33333333-3333-4333-8333-333333333333', false, undefined, ['podcast_url'])
+    expect(invoke.mock.calls[0][1]?.body).toMatchObject({ skip_missing_fields: ['podcast_url'] })
+  })
+
   it('returns after one call when the run finished in it', async () => {
     invoke.mockResolvedValueOnce({
       data: { research_progress: { status: 'completed', current_stage: null, completed_stages: [], started_at: 'x', updated_at: 'z' } },

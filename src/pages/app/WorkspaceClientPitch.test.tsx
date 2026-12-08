@@ -1659,6 +1659,55 @@ describe('WorkspaceClientPitch', () => {
     }))
   })
 
+  describe('research blocked on a field the show lacks', () => {
+    const openBlocked = async () => {
+      vi.mocked(getClientShortlist).mockResolvedValue({
+        client: { id: clientId, name: 'Taylor Client' },
+        podcasts: [podcast({
+          research_progress: {
+            status: 'blocked',
+            current_stage: null,
+            completed_stages: [],
+            started_at: '2026-11-04T12:00:00.000Z',
+            updated_at: '2026-11-04T12:00:01.000Z',
+            message: 'This podcast is missing Podcast URL (podcast_url), which the podcast_research stage is set to require. Nothing was generated and no credit was spent.',
+            missing_fields: ['podcast_url'],
+          },
+        })],
+      })
+      vi.mocked(runClientShortlistResearch).mockClear()
+      vi.mocked(runClientShortlistResearch).mockImplementation(() => new Promise(() => {}))
+      await renderPage()
+      fireEvent.click(await screen.findByRole('button', { name: 'Continue to research' }))
+      expect(screen.getByText('Research needs podcast info')).toBeInTheDocument()
+      expect(screen.queryByText(/podcast_research/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Waiting on client info')).not.toBeInTheDocument()
+    }
+
+    it('runs without the missing field', async () => {
+      await openBlocked()
+      fireEvent.click(screen.getByRole('button', { name: 'Run without it' }))
+      await waitFor(() => expect(vi.mocked(runClientShortlistResearch)).toHaveBeenCalledWith(
+        workspaceId, clientId, podcastRowId, false, expect.any(Function), ['podcast_url'],
+      ))
+    })
+
+    it('saves a typed URL and runs, and refuses one that is not an address', async () => {
+      vi.mocked(updateClientShortlistPodcast).mockClear()
+      vi.mocked(updateClientShortlistPodcast).mockResolvedValue({} as never)
+      await openBlocked()
+      fireEvent.change(screen.getByLabelText('Podcast URL'), { target: { value: 'not an address' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save and run research' }))
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a web address')
+      expect(vi.mocked(updateClientShortlistPodcast)).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByLabelText('Podcast URL'), { target: { value: 'show.example/ceo' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save and run research' }))
+      await waitFor(() => expect(vi.mocked(runClientShortlistResearch)).toHaveBeenCalled())
+      expect(vi.mocked(updateClientShortlistPodcast)).toHaveBeenCalledWith(workspaceId, clientId, expect.any(String), { podcast_url: 'https://show.example/ceo' })
+    })
+  })
+
   // A run that dies mid-flight — an edge function timeout, or a redeploy killing
   // the invocation — never writes a terminal status, so the record still says
   // "running". One stopped on 2026-07-29 and the modal was still animating its

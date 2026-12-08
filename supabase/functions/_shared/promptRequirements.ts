@@ -89,6 +89,20 @@ export function normalizeRequiredVariables(value: unknown): string[] {
   return PROMPT_VARIABLES.filter((variable) => wanted.has(variable.id)).map((variable) => variable.id)
 }
 
+/**
+ * Fields the operator chose to run one podcast without.
+ *
+ * Only what the show itself lacks may be skipped: a show with no website will
+ * never have one, while client details can always be filled in. Unknown ids
+ * are dropped, so a stored record is read the same way as a request.
+ */
+export function waivableVariables(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return PROMPT_VARIABLES
+    .filter((variable) => variable.group !== 'client' && value.includes(variable.id))
+    .map((variable) => variable.id)
+}
+
 /** The operator-facing reason a run stopped, naming the fields by their labels. */
 export function describeMissingRequirements(promptId: string, missing: readonly string[]): string {
   const labelled = missing.map((id) => {

@@ -52,6 +52,7 @@ import {
   missingRequiredVariables,
   type PromptRequirementRow,
   resolveRequiredVariables,
+  waivableVariables,
 } from '../_shared/promptRequirements.ts'
 
 /**
@@ -1347,7 +1348,7 @@ serve(async (req) => {
         throw new HttpError(400, 'INVALID_FIELD', 'changes must be an object')
       }
       const changes = body.changes as Record<string, unknown>
-      requireOnlyKeys(changes, ['visibility', 'is_featured', 'operator_notes', 'feedback_status'])
+      requireOnlyKeys(changes, ['visibility', 'is_featured', 'operator_notes', 'feedback_status', 'podcast_url'])
       if (Object.keys(changes).length === 0) {
         throw new HttpError(400, 'INVALID_FIELD', 'changes cannot be empty')
       }
@@ -1380,6 +1381,11 @@ serve(async (req) => {
           update.is_featured = false
           update.featured_order = null
         }
+      }
+      if (Object.hasOwn(changes, 'podcast_url')) {
+        const podcastUrl = optionalHttpUrl(changes.podcast_url, 'podcast_url')
+        if (!podcastUrl) throw new HttpError(400, 'INVALID_FIELD', 'Enter a full web address for the podcast')
+        update.podcast_url = podcastUrl
       }
       if (Object.hasOwn(changes, 'operator_notes')) {
         update.operator_notes = changes.operator_notes === null || changes.operator_notes === ''
@@ -1885,7 +1891,7 @@ serve(async (req) => {
     }
 
     if (action === 'research-run') {
-      requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'shortlist_podcast_id', 'relationship_acknowledged', 'continue_token'])
+      requireOnlyKeys(body, ['action', 'workspace_id', 'client_id', 'shortlist_podcast_id', 'relationship_acknowledged', 'continue_token', 'skip_missing_fields'])
       // Identifies the caller as the run already in progress rather than a
       // second one starting. Only the run's own started_at opens the lock.
       const continueToken = typeof body.continue_token === 'string' ? body.continue_token : null
@@ -1925,7 +1931,7 @@ serve(async (req) => {
       }
 
       const existingProgress = shortlistRow.research_progress as
-        | { status?: string; updated_at?: string; started_at?: string; completed_stages?: unknown }
+        | { status?: string; updated_at?: string; started_at?: string; completed_stages?: unknown; skipped_fields?: unknown }
         | null
       // The run hands itself on between stages, and every hand-off leaves the
       // record saying "running" with a timestamp a second old — exactly what
@@ -2019,10 +2025,16 @@ serve(async (req) => {
         ? existingProgress.started_at
         : new Date().toISOString())
       if (batchJob && !batchJob.research_run_started_at) await saveBatch({research_run_started_at:startedAt,continue_token:startedAt})
+      // Kept on the progress record, so the choice holds through every
+      // continuation and batch retry of this run, and ends with it.
+      const skippedFields = waivableVariables([
+        ...(Array.isArray(body.skip_missing_fields) ? body.skip_missing_fields : []),
+        ...(resuming && Array.isArray(existingProgress?.skipped_fields) ? existingProgress.skipped_fields : []),
+      ])
       const writeProgress = async (progress: Record<string, unknown>) => {
         await authContext.admin
           .from('client_dashboard_podcasts')
-          .update({ research_progress: { ...progress, started_at: startedAt, updated_at: new Date().toISOString() } })
+          .update({ research_progress: { ...progress, ...(skippedFields.length > 0 ? { skipped_fields: skippedFields } : {}), started_at: startedAt, updated_at: new Date().toISOString() } })
           .eq('id', shortlistPodcastId)
           .eq('client_id', clientId)
       }
@@ -2268,6 +2280,7 @@ serve(async (req) => {
           )
           if (required.length === 0) return
           const missing = missingRequiredVariables(required, stageVariables)
+            .filter((id) => !skippedFields.includes(id))
           if (missing.length === 0) return
           const reason = describeMissingRequirements(promptId, missing)
           await writeProgress({

@@ -1,6 +1,7 @@
 import { assertEquals, assertThrows } from 'https://deno.land/std@0.208.0/assert/mod.ts'
 import {
   describeMissingRequirements,
+  waivableVariables,
   isRequirementPromptId,
   missingRequiredVariables,
   normalizeRequiredVariables,
@@ -89,4 +90,10 @@ Deno.test('the blocked reason names the field an operator would look for', () =>
 
   const two = describeMissingRequirements('write_email', ['episode_transcript', 'podcast_name'])
   assertEquals(two.includes(' and '), true)
+})
+
+Deno.test('only what the show lacks can be run without', () => {
+  const waived = waivableVariables(['podcast_url', 'client_bio', 'nonsense', 4, 'podcast_url'])
+  if (waived.join() !== 'podcast_url') throw new Error(`unexpected: ${waived.join()}`)
+  if (waivableVariables(null).length !== 0) throw new Error('a non-list waives nothing')
 })
