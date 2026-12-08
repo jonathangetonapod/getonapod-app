@@ -1392,7 +1392,8 @@ for (const action of [
   )
 }
 assert.match(edge, /"prompt-requirements-set"[\s\S]{0,200}requireIntegrationOwner\(access\)/u)
-assert.match(edge, /"client-prompt-requirements-set"[\s\S]{0,220}requireIntegrationOwner\(access\)/u)
+assert.match(edge, /"client-prompt-requirements-set"[\s\S]{0,220}requireCampaignManager\(access\)/u)
+assert.match(edge, /"client-prompt-requirements-reset"[\s\S]{0,220}requireCampaignManager\(access\)/u)
 
 // The prompt editor's field preview is built by the same function the run uses.
 // A hand-written mirror of that mapping is what the editor carried before, and

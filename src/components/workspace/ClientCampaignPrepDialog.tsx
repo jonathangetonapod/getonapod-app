@@ -97,6 +97,7 @@ import { PROMPT_VARIABLES } from '@/lib/promptVariables'
 import { unavailableVariableIds } from '@/lib/promptVariableMenu'
 import { blockedClientFields, blockedPodcastFields, describeClientFields, describePodcastFields, isResearchRunStale } from '@/lib/researchProgress'
 import { ClientResearchInfoForm } from '@/components/workspace/ClientResearchInfoForm'
+import { ResearchRequirementSwitches } from '@/components/workspace/ResearchRequirementSwitches'
 import { PodcastResearchInfoForm } from '@/components/workspace/PodcastResearchInfoForm'
 import {
   RESEARCH_PROMPT_DEFAULTS,
@@ -1091,6 +1092,7 @@ export function ClientCampaignPrep({
     staleTime: 60_000,
   })
   const promptRequirements = requirementsQuery.data ?? {}
+  const requirementStage = (researchBlocked && researchProgress?.blocked_stage) || 'podcast_research'
 
   type PromptRequirementMap = Record<string, string[]>
 
@@ -2088,6 +2090,17 @@ export function ClientCampaignPrep({
                               onSkip={() => startResearch(researchBlockedPodcastFields)}
                             />
                           </div>
+                        )}
+
+                        {canManageCampaigns && requirementsQuery.data && (
+                          <ResearchRequirementSwitches
+                            workspaceId={workspaceId}
+                            clientId={clientId}
+                            clientName={clientName}
+                            promptId={requirementStage}
+                            workspaceRequired={promptRequirements[requirementStage] ?? []}
+                            disabled={researchWorking}
+                          />
                         )}
 
                         {researchStepsExpanded && (

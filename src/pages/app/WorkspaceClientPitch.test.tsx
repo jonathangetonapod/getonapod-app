@@ -24,7 +24,10 @@ import {
   getClientSdrPrompts,
   getWorkspaceCampaign,
   getWorkspacePromptModels,
+  getClientPromptRequirements,
   getWorkspacePromptRequirements,
+  resetClientPromptRequirements,
+  setClientPromptRequirements,
   getWorkspaceResearchPromptOverrides,
   prepareWorkspaceCampaignPodcast,
   removeWorkspaceCampaignLead,
@@ -65,6 +68,9 @@ vi.mock('@/services/workspaceCampaigns', () => ({
   setWorkspacePromptModel: vi.fn(),
   getWorkspacePromptRequirements: vi.fn(),
   setWorkspacePromptRequirements: vi.fn(),
+  getClientPromptRequirements: vi.fn(),
+  resetClientPromptRequirements: vi.fn(),
+  setClientPromptRequirements: vi.fn(),
   getWorkspaceResearchPromptOverrides: vi.fn(),
   getClientSdrPrompts: vi.fn(),
   setClientSdrPrompt: vi.fn(),
@@ -202,6 +208,7 @@ describe('WorkspaceClientPitch', () => {
     vi.mocked(getWorkspaceResearchPromptOverrides).mockResolvedValue({})
     vi.mocked(getWorkspacePromptModels).mockResolvedValue([])
     vi.mocked(getWorkspacePromptRequirements).mockResolvedValue({})
+    vi.mocked(getClientPromptRequirements).mockResolvedValue({})
     // restoreMocks wipes the factory default, so without this the client layer
     // resolves undefined and every other test exercises the prompt editor
     // against an ERRORED query rather than a client with no prompts of its own.
@@ -1683,6 +1690,27 @@ describe('WorkspaceClientPitch', () => {
       expect(screen.queryByText(/podcast_research/)).not.toBeInTheDocument()
       expect(screen.queryByText('Waiting on client info')).not.toBeInTheDocument()
     }
+
+    it('turns the requirement off and back on for this client', async () => {
+      vi.mocked(getWorkspacePromptRequirements).mockResolvedValue({ podcast_research: ['podcast_url', 'client_bio'] })
+      let saved: Record<string, string[]> = {}
+      vi.mocked(getClientPromptRequirements).mockImplementation(async () => saved)
+      vi.mocked(setClientPromptRequirements).mockImplementation(async (_w, _c, id, required) => { saved = { [id]: required } })
+      vi.mocked(resetClientPromptRequirements).mockImplementation(async () => { saved = {} })
+      await openBlocked()
+      const control = await screen.findByRole('switch', { name: 'Require Podcast URL' })
+      expect(control).toBeChecked()
+      expect(screen.getAllByRole('switch', { name: /^Require / })).toHaveLength(1)
+
+      fireEvent.click(control)
+      await waitFor(() => expect(vi.mocked(setClientPromptRequirements)).toHaveBeenCalledWith(workspaceId, clientId, 'podcast_research', ['client_bio']))
+      await waitFor(() => expect(control).toBeEnabled())
+      expect(control).not.toBeChecked()
+
+      fireEvent.click(control)
+      await waitFor(() => expect(vi.mocked(resetClientPromptRequirements)).toHaveBeenCalledWith(workspaceId, clientId, 'podcast_research'))
+      await waitFor(() => expect(control).toBeChecked())
+    })
 
     it('runs without the missing field', async () => {
       await openBlocked()

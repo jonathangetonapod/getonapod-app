@@ -5243,9 +5243,11 @@ serve(async (req) => {
       return jsonResponse(req, METHODS, 200, { requirements: requirementsDto(data) });
     }
 
+    // Admins run research, so they decide what one client's runs require. The
+    // workspace-wide set stays with the owner.
     if (action === "client-prompt-requirements-set") {
       requireOnlyKeys(body, ["action", "workspace_id", "client_id", "prompt_id", "required_variables"]);
-      requireIntegrationOwner(access);
+      requireCampaignManager(access);
       const promptId = requireClientPromptId(body.prompt_id);
       const requiredVariables = parseRequiredVariables(body.required_variables);
       const { error } = await context.admin
@@ -5274,7 +5276,7 @@ serve(async (req) => {
 
     if (action === "client-prompt-requirements-reset") {
       requireOnlyKeys(body, ["action", "workspace_id", "client_id", "prompt_id"]);
-      requireIntegrationOwner(access);
+      requireCampaignManager(access);
       const promptId = requireClientPromptId(body.prompt_id);
       // Deleting the row is not the same as storing an empty one: this client
       // goes back to inheriting the workspace set, rather than requiring
