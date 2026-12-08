@@ -8,7 +8,7 @@ import { SPRINT_CAL_URL, SPRINT_SAMPLES } from '@/lib/sprintContent'
 
 const renderPage = () => render(
   <HelmetProvider>
-    <MemoryRouter initialEntries={['/dream-client-sprint']}><DreamClientSprint /></MemoryRouter>
+    <MemoryRouter initialEntries={['/']}><DreamClientSprint /></MemoryRouter>
   </HelmetProvider>,
 )
 
@@ -18,6 +18,13 @@ describe('DreamClientSprint', () => {
     const links = screen.getAllByRole('link', { name: /^book a/iu })
     expect(links).toHaveLength(4)
     for (const link of links) expect(link).toHaveAttribute('href', SPRINT_CAL_URL)
+  })
+
+  it('keeps the doors clients and agencies use', () => {
+    renderPage()
+    expect(screen.getByRole('link', { name: 'Client sign-in' })).toHaveAttribute('href', '/portal/login')
+    expect(screen.getByRole('link', { name: 'Agency sign-in' })).toHaveAttribute('href', '/login')
+    expect(screen.getByRole('link', { name: 'Podcast guesting' })).toHaveAttribute('href', '/podcast-guesting')
   })
 
   it('shows the samples for the chosen industry and tab', () => {

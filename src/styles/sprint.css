@@ -1,5 +1,5 @@
 /*
- * getonapod.com/dream-client-sprint. Every selector is scoped under
+ * The homepage. Every selector is scoped under
  * .sprint-page so nothing here reaches the rest of the site.
  * Inter and Space Grotesk are self-hosted under names of their own
  * (licences: src/assets/sprint/FONT-LICENSES.txt).
@@ -1088,5 +1088,36 @@ html:has(.sprint-page) {
   }
   .sprint-page .industry-chips label {
     flex: none;
+  }
+}
+
+.sprint-page .footer {
+  flex-wrap: wrap;
+  padding-block: 18px;
+}
+.sprint-page .footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 22px;
+}
+.sprint-page .footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.sprint-page .footer-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 674px) {
+  .sprint-page .footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sprint-page .footer-links {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 }

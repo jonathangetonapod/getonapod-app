@@ -20,9 +20,9 @@ const Footer = () => {
 
         <div className="dfy-footer-col">
           <span className="dfy-footer-head">Navigate</span>
-          <a href="/#how">How it works</a>
-          <a href="/#pricing">Pricing</a>
-          <a href="/#faq">FAQ</a>
+          <a href="/podcast-guesting#how">How it works</a>
+          <a href="/podcast-guesting#pricing">Pricing</a>
+          <a href="/podcast-guesting#faq">FAQ</a>
           <Link to="/what-to-expect">What to expect</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/terms">Terms</Link>
@@ -30,7 +30,7 @@ const Footer = () => {
 
         <div className="dfy-footer-col">
           <span className="dfy-footer-head">Access</span>
-          <a href="/#shows">The shows</a>
+          <a href="/podcast-guesting#shows">The shows</a>
           <Link to="/platform">For agencies</Link>
           <Link to="/resources">Resources</Link>
           <Link to="/blog">Blog</Link>

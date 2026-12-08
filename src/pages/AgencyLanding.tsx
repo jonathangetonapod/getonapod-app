@@ -110,7 +110,7 @@ const FAQ = [
  *
  * This sells the platform to the people who run placement — agencies, PR firms,
  * freelancers, and anyone looking for an offer to sell. It is a different buyer
- * from the done-for-you booking service, which is the homepage at /.
+ * from the done-for-you booking service, which is at /podcast-guesting.
  */
 const AgencyLanding = () => {
   const { hash, key } = useLocation()

@@ -152,14 +152,14 @@ assert.doesNotMatch(clientShell, /application\/ld\+json|content="Marketing"|Get 
   assert.match(agencyShell, /favicon\.svg/u, 'the agency app keeps the platform icon')
 
   const builtIndex = readFileSync('index.html', 'utf8')
-  for (const type of ['Organization', 'Service', 'FAQPage']) {
+  for (const type of ['Organization', 'WebSite']) {
     assert.match(builtIndex, new RegExp(`"@type": "${type}"`, 'u'), `index.html must keep the ${type} JSON-LD for /`)
   }
   const marketingShell = marketingPageShell(builtIndex)
   assert.match(marketingShell, /"@type": "Organization"/u, 'marketing pages keep the Organization JSON-LD')
   assert.doesNotMatch(marketingShell, /"@type": "(?:Service|FAQPage)"/u, 'only / may carry the Service and FAQ JSON-LD')
   assert.match(marketingShell, /<title>Get On A Pod<\/title>/u, 'marketing pages drop the homepage title')
-  assert.doesNotMatch(marketingShell, /Podcast booking for tech founders/u)
+  assert.doesNotMatch(marketingShell, /Dream Client Podcast Sprint/u)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/portal/login'), /Get On A Pod|application\/ld\+json/iu)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/prospect/abc'), /Get On A Pod|application\/ld\+json/iu)
 }
@@ -170,6 +170,7 @@ assert.doesNotMatch(clientShell, /application\/ld\+json|content="Marketing"|Get 
   assert.equal(canonicalRedirectPath('/blog/some-post/'), '/blog/some-post')
   assert.equal(canonicalRedirectPath('/what-to-expect//'), '/what-to-expect')
   assert.equal(canonicalRedirectPath('/'), null)
+  assert.equal(canonicalRedirectPath('/dream-client-sprint'), '/')
   assert.equal(canonicalRedirectPath('/platform'), null)
   assert.equal(canonicalRedirectPath('/app/clients/'), null)
   assert.equal(canonicalRedirectPath('/portal/'), null)
@@ -334,7 +335,7 @@ try {
 
   let indexHtml = ''
   // Every page in the sitemap must be indexable and cacheable.
-  for (const route of ['/', '/platform', '/clips', '/dream-client-sprint', '/privacy', '/terms', '/blog', '/resources', '/blog/example-post', '/what-to-expect']) {
+  for (const route of ['/', '/platform', '/clips', '/podcast-guesting', '/privacy', '/terms', '/blog', '/resources', '/blog/example-post', '/what-to-expect']) {
     const response = await fetch(`${origin}${route}`)
     assert.equal(response.status, 200, route)
     assertSecurityHeaders(response, route)
@@ -346,12 +347,12 @@ try {
       continue
     }
     assert.doesNotMatch(html, /"@type": "(?:Service|FAQPage)"/u, `${route} must not carry the homepage FAQ or Service structured data`)
-    assert.doesNotMatch(html, /Podcast booking for tech founders/u, `${route} must not carry the homepage title`)
+    assert.doesNotMatch(html, /<title>[^<]*Dream Client Podcast Sprint/u, `${route} must not carry the homepage title`)
     assert.match(html, /"@type": "Organization"/u, `${route} keeps the Organization structured data`)
   }
   // Every indexable marketing page is served prerendered: its own copy,
   // title, description and canonical URL in the HTML, before any script runs.
-  for (const route of ['/', '/platform', '/clips', '/dream-client-sprint', '/resources', '/blog', '/what-to-expect', '/privacy', '/terms']) {
+  for (const route of ['/', '/platform', '/clips', '/podcast-guesting', '/resources', '/blog', '/what-to-expect', '/privacy', '/terms']) {
     const html = await (await fetch(`${origin}${route}`)).text()
     assert.ok(html.includes(`<div id="root" data-prerendered="${route}">`), `${route} must be served prerendered`)
     assert.match(html, /<h1[\s>]/u, `${route} must carry its heading in the HTML`)
@@ -362,7 +363,7 @@ try {
     assert.equal(html.match(/<title>/gu)?.length, 1, `${route} must have exactly one title`)
   }
 
-  for (const [route, location] of [['/platform/', '/platform'], ['/blog/?ref=x', '/blog?ref=x'], ['/blog/some-post/', '/blog/some-post']]) {
+  for (const [route, location] of [['/platform/', '/platform'], ['/blog/?ref=x', '/blog?ref=x'], ['/dream-client-sprint?ref=x', '/?ref=x'], ['/blog/some-post/', '/blog/some-post']]) {
     const response = await fetch(`${origin}${route}`, { redirect: 'manual' })
     assert.equal(response.status, 301, route)
     assert.equal(response.headers.get('location'), location, route)
@@ -382,10 +383,11 @@ try {
     assert.equal(response.headers.get('x-robots-tag'), null, `${file} is a public marketing image`)
     assert.equal(response.headers.get('cache-control'), 'public, max-age=86400', file)
   }
+  assert.equal((await fetch(`${origin}/sprint-og.png`)).headers.get('x-robots-tag'), null, 'the homepage social card is public')
   assert.equal((await fetch(`${origin}/clips-og.png`)).headers.get('x-robots-tag'), null, 'the clips social card is public')
 
   assert.match(indexHtml, /application\/ld\+json/u, '/ must keep its structured data for crawlers')
-  assert.match(indexHtml, /"@type": "FAQPage"/u, '/ must keep its FAQ structured data')
+  assert.match(indexHtml, /"@type":\s*"FAQPage"/u, '/ must keep its FAQ structured data')
 
   const assetPath = indexHtml.match(/src="(\/assets\/[^"]+\.js)"/u)?.[1]
   assert.ok(assetPath, 'built index must reference a hashed JavaScript asset')

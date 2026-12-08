@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { CLIENT_NAMES, CLIENT_QUOTES, FAQ, HERO, initials } from './landingContent'
+import { CLIENT_NAMES, CLIENT_QUOTES, initials } from './landingContent'
 
 /** The JSON-LD blocks in index.html, which crawlers read for the homepage. */
 const indexStructuredData = (): Array<Record<string, unknown>> => {
@@ -32,20 +32,6 @@ describe('CLIENT_NAMES', () => {
 })
 
 describe('homepage structured data in index.html', () => {
-  // index.html is hand-written, but Google treats FAQ markup that does not
-  // match the questions on the page as a structured-data violation. Changing
-  // the FAQ or the hero means changing index.html in the same commit.
-  it('carries exactly the FAQ the homepage shows', () => {
-    const faqPage = indexStructuredData().find((block) => block['@type'] === 'FAQPage')
-    const entities = (faqPage?.mainEntity ?? []) as Array<{ name: string; acceptedAnswer: { text: string } }>
-    expect(entities.map((entity) => ({ q: entity.name, a: entity.acceptedAnswer.text }))).toEqual(FAQ)
-  })
-
-  it('describes the service with the hero copy', () => {
-    const service = indexStructuredData().find((block) => block['@type'] === 'Service')
-    expect(service?.description).toBe(HERO.lead)
-  })
-
   it('names the site for search results', () => {
     const blocks = indexStructuredData()
     expect(blocks.find((block) => block['@type'] === 'WebSite')).toMatchObject({

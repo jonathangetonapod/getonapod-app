@@ -73,7 +73,7 @@ async function generateSitemap() {
     { url: '/', priority: '1.0', changefreq: 'daily' },
     { url: '/platform', priority: '0.9', changefreq: 'weekly' },
     { url: '/clips', priority: '0.9', changefreq: 'weekly' },
-    { url: '/dream-client-sprint', priority: '0.9', changefreq: 'weekly' },
+    { url: '/podcast-guesting', priority: '0.9', changefreq: 'weekly' },
     { url: '/blog', priority: '0.9', changefreq: 'daily' },
     { url: '/resources', priority: '0.8', changefreq: 'weekly' },
     { url: '/what-to-expect', priority: '0.8', changefreq: 'monthly' },

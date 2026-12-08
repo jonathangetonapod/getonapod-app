@@ -122,9 +122,9 @@ export const HERO: Hero = {
 }
 
 /**
- * The homepage's meta and social description: what search results and link
+ * The guesting page's meta and social description: what search results and link
  * previews show, so it fits their ~155 characters. HERO.lead stays the longer
- * description in index.html's structured data.
+ * description in that page's structured data.
  */
 export const HOMEPAGE_META_DESCRIPTION =
   'Done-for-you podcast guesting for tech founders and SaaS owners: we pitch you to the shows your buyers listen to and turn each episode into 5 clips.'

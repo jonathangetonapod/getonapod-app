@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Helmet } from 'react-helmet-async'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import deepakPhoto from '@/assets/sprint/deepak-sharma.webp'
 import jonathanPhoto from '@/assets/sprint/jonathan-garces.jpg'
@@ -21,7 +21,7 @@ const FAQ_JSON_LD = {
 }
 
 /**
- * getonapod.com/dream-client-sprint: the 45-Day Dream Client Podcast Sprint.
+ * The homepage: the 45-Day Dream Client Podcast Sprint.
  *
  * Self-contained: its own nav, footer, palette and fonts, all scoped under
  * .sprint-page. It states its price; every call to action books a call.
@@ -41,6 +41,8 @@ const DreamClientSprint = () => {
         title={SPRINT_SEO.title}
         description={SPRINT_SEO.description}
         path={SPRINT_PATH}
+        image={SPRINT_SEO.image}
+        imageAlt={SPRINT_SEO.imageAlt}
         themeColor="#f7f2e7"
       />
       <Helmet>
@@ -60,7 +62,7 @@ const DreamClientSprint = () => {
           <h1 id="hero-title">Get your<br />dream clients <span>on the mic.</span></h1>
           <p className="intro">We build your B2B podcast and get <strong>five buyers you want to work with</strong> on it in 45 days. We handle the invites and scheduling. You host the conversations.</p>
           <div className="hero-actions"><a className="button" href={SPRINT_CAL_URL}>Book a 30-minute fit call</a><a className="text-link" href="#sample-invite">See a guest invitation</a></div>
-          <p className="hero-note">For B2B owners selling $10K+ deals · $4,000 one time</p>
+          <p className="hero-note">For B2B owners selling $10K+ deals · $5,000 one time</p>
         </div>
         <figure className="art">
           <SprintHeroArt />
@@ -131,10 +133,10 @@ const DreamClientSprint = () => {
       <section className="wrap section offer" id="pricing">
         <div className="price-card">
           <div className="tag">One-time sprint price</div>
-          <p className="price">$4,000</p>
+          <p className="price">$5,000</p>
           <p className="price-scope">Five recorded interviews with guests who match the profile you approve. You keep the recordings, show assets and follow-up kit.</p>
-          <div className="payment"><strong>At signing</strong><span>$2,000</span></div>
-          <div className="payment"><strong>On Launch Day</strong><span>$2,000</span></div>
+          <div className="payment"><strong>At signing</strong><span>$2,500</span></div>
+          <div className="payment"><strong>On Launch Day</strong><span>$2,500</span></div>
           <a className="button" href={SPRINT_CAL_URL}>Book a 30-minute fit call</a>
         </div>
         <div className="guarantee">
@@ -159,7 +161,18 @@ const DreamClientSprint = () => {
       </section>
       <section className="close"><div className="wrap"><h2>Who would you put on the mic?</h2><p>Bring two or three dream accounts to a 30-minute fit call with Jonathan.</p><a className="button button-black" href={SPRINT_CAL_URL}>Book a fit call with Jonathan</a></div></section>
       </main>
-      <footer className="wrap footer"><a className="brand" href="#top">Get On A Pod</a><small>The Dream Client Podcast Sprint</small></footer>
+      <footer className="wrap footer"><a className="brand" href="#top">Get On A Pod</a>
+        <nav className="footer-links" aria-label="Footer">
+          <Link to="/podcast-guesting">Podcast guesting</Link>
+          <Link to="/clips">Clips</Link>
+          <Link to="/platform">For agencies</Link>
+          <Link to="/blog">Blog</Link>
+          <Link to="/portal/login">Client sign-in</Link>
+          <Link to="/login">Agency sign-in</Link>
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms">Terms</Link>
+        </nav>
+      </footer>
     </div>
   )
 }

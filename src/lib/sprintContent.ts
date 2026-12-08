@@ -1,9 +1,11 @@
-/** Copy for /dream-client-sprint that repeats: the sample outreach per industry, and the FAQ. */
+/** Copy for the homepage (the Dream Client Podcast Sprint) that repeats: the sample outreach per industry, and the FAQ. */
 
-export const SPRINT_PATH = '/dream-client-sprint'
+export const SPRINT_PATH = '/'
 export const SPRINT_CAL_URL = 'https://cal.com/jonathan-garces-x5v8tl/30minutes'
 
 export const SPRINT_SEO = {
+  image: '/sprint-og.png',
+  imageAlt: 'Get On A Pod: get your dream clients on the mic. Five recorded buyer interviews in 45 days.',
   title: 'The 45-Day Dream Client Podcast Sprint | Get On A Pod',
   description: 'Get On A Pod builds your B2B podcast and gets five approved dream clients on mic in 45 days.',
 }

@@ -4,13 +4,13 @@ import { Menu, X } from 'lucide-react';
 import { CALL_URL } from '@/lib/landingContent';
 import '@/styles/landing.css';
 
-// These anchors are sections of the homepage. Every href here must match an
+// These anchors are sections of the guesting page. Every href here must match an
 // id that page actually renders, or the reader lands on nothing.
 const navLinks = [
-  { href: '/#how', label: 'How it works' },
-  { href: '/#shows', label: 'The shows' },
-  { href: '/#pricing', label: 'Pricing' },
-  { href: '/#faq', label: 'FAQ' },
+  { href: '/podcast-guesting#how', label: 'How it works' },
+  { href: '/podcast-guesting#shows', label: 'The shows' },
+  { href: '/podcast-guesting#pricing', label: 'Pricing' },
+  { href: '/podcast-guesting#faq', label: 'FAQ' },
   { href: '/platform', label: 'For agencies' },
   // The resource library is still being written; it comes back here when it
   // has something to read. The footer keeps the link meanwhile.

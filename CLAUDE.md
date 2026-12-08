@@ -10,7 +10,7 @@ Podcast placement platform, mid-migration from a single-agency admin tool to a *
 - `/admin/*` — legacy single-agency admin pages (still live: podcast database, calendar, clients, guest resources)
 - `/portal/*` — end-client portal (custom bearer-token auth, NOT Supabase Auth)
 - `/prospect/:slug`, `/client/:slug`, `/onboarding/:token` — public capability-URL pages (the slug/token is the credential)
-- Public marketing site: `/` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to `/signup`); `/blog`, etc.
+- Public marketing site: `/` sells the Dream Client Podcast Sprint (one-time price, "Book a fit call" via Cal.com); `/podcast-guesting` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to `/signup`); `/blog`, etc.
 
 ## 2. Tech Stack
 
@@ -115,8 +115,8 @@ The legacy inline-CORS/`[Function Name]` logging style exists in ~50 older funct
 - Target audience: Entrepreneurs, founders, thought leaders seeking podcast guest appearances
 - Avoid: Overpromising, vague claims, exclamation marks in body copy
 - Pricing may be **stated** publicly, but nothing may be **sold** publicly.
-  - `/` (done-for-you service) states its monthly price; its calls to action
-    book a call — never a checkout.
+  - `/` (the sprint) and `/podcast-guesting` (done-for-you service) state their
+    price; their calls to action book a call — never a checkout.
   - `/platform` (workspace SaaS) names what each plan costs, and every call
     to action goes to `/signup`. Stripe Checkout opens only after the account
     exists, its email is confirmed and it is signed in; a public page

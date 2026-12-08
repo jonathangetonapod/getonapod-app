@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { Link, useLocation } from 'react-router-dom'
 import { Clapperboard, MessageSquare, Mic, Send, ThumbsUp } from 'lucide-react'
 
+import { Helmet } from 'react-helmet-async'
 import PageSEO from '@/components/seo/PageSEO'
 import Dither from '@/components/landing/Dither'
 import HomeVignettes from '@/components/landing/HomeVignettes'
@@ -13,7 +14,7 @@ import {
 import '@/styles/homepage.css'
 
 /*
- * The done-for-you homepage, after the pastel-dither system but held to near
+ * The done-for-you guesting page, after the pastel-dither system but held to near
  * monochrome: warm paper, near-black ink, warm-grey ordered-dither art that
  * dissolves into the page, and one accent colour on the last words of the
  * hero's and the closer's headlines.
@@ -475,6 +476,34 @@ const Footer = () => (
   </footer>
 )
 
+const SERVICE_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  name: 'Done-for-you podcast guesting',
+  serviceType: 'Podcast guest booking',
+  provider: { '@type': 'Organization', name: 'Get On A Pod', url: 'https://getonapod.com' },
+  areaServed: 'Worldwide',
+  description: HERO.lead,
+  offers: {
+    '@type': 'Offer',
+    price: '750',
+    priceCurrency: 'USD',
+    priceSpecification: { '@type': 'UnitPriceSpecification', price: '750', priceCurrency: 'USD', billingDuration: 'P1M' },
+    url: 'https://getonapod.com/podcast-guesting#pricing',
+  },
+}
+
+const FAQ_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: FAQ.map((item) => ({
+    '@type': 'Question',
+    name: item.q,
+    acceptedAnswer: { '@type': 'Answer', text: item.a },
+  })),
+}
+
+/** /podcast-guesting: the done-for-you guesting service, formerly the homepage. */
 const Landing = () => {
   const { hash, key } = useLocation()
 
@@ -493,9 +522,13 @@ const Landing = () => {
       <PageSEO
         title="Podcast booking for tech founders and SaaS owners | Get On A Pod"
         description={HOMEPAGE_META_DESCRIPTION}
-        path="/"
+        path="/podcast-guesting"
         keywords="podcast booking for SaaS founders, tech founder podcast guesting, B2B SaaS podcast marketing, done-for-you podcast booking, founder-led marketing"
       />
+      <Helmet>
+        <script type="application/ld+json">{JSON.stringify(SERVICE_JSON_LD)}</script>
+        <script type="application/ld+json">{JSON.stringify(FAQ_JSON_LD)}</script>
+      </Helmet>
       <a className="hp-skip" href="#main">Skip to content</a>
 
       <aside className="hp-announce" aria-label="New offer">

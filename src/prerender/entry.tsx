@@ -40,10 +40,10 @@ export interface PrerenderedRoute {
 // Every path here must also be in INDEXABLE_ROUTE_PATTERN in
 // scripts/serve-production.mjs and in the sitemap's static pages.
 export const PRERENDERED_ROUTES: PrerenderedRoute[] = [
-  { path: '/', file: 'index.html', source: 'src/pages/Landing.tsx', Page: Landing },
+  { path: '/', file: 'index.html', source: 'src/pages/DreamClientSprint.tsx', Page: DreamClientSprint },
   { path: '/platform', file: 'platform.html', source: 'src/pages/AgencyLanding.tsx', Page: AgencyLanding },
   { path: '/clips', file: 'clips.html', source: 'src/pages/Clips.tsx', Page: Clips },
-  { path: '/dream-client-sprint', file: 'dream-client-sprint.html', source: 'src/pages/DreamClientSprint.tsx', Page: DreamClientSprint },
+  { path: '/podcast-guesting', file: 'podcast-guesting.html', source: 'src/pages/Landing.tsx', Page: Landing },
   { path: '/resources', file: 'resources.html', source: 'src/pages/Resources.tsx', Page: Resources },
   { path: '/blog', file: 'blog.html', source: 'src/pages/Blog.tsx', Page: Blog },
   { path: '/what-to-expect', file: 'what-to-expect.html', source: 'src/pages/WhatToExpect.tsx', Page: WhatToExpect },

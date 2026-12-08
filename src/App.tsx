@@ -12,7 +12,7 @@ import { queryClient } from "@/lib/queryClient";
 import { lazyRoute } from "@/lib/lazyRoute";
 import { prerenderedMarkupFor, releasePrerenderedMarkup } from "@/lib/prerenderedShell";
 import { ClientProtectedRoute } from "@/components/ClientProtectedRoute";
-import Landing from "./pages/Landing";
+import DreamClientSprint from "./pages/DreamClientSprint";
 import NotFound from "./pages/NotFound";
 import { selectedWorkspaceBaseHref, workspaceModuleHref, type WorkspaceModule } from "@/lib/workspaceRoutes";
 
@@ -20,7 +20,7 @@ import { selectedWorkspaceBaseHref, workspaceModuleHref, type WorkspaceModule } 
 // request form should not ride along on every visit to the app.
 const AgencyLanding = lazyRoute(() => import("./pages/AgencyLanding"));
 const Clips = lazyRoute(() => import("./pages/Clips"));
-const DreamClientSprint = lazyRoute(() => import("./pages/DreamClientSprint"));
+const Landing = lazyRoute(() => import("./pages/Landing"));
 const SignUp = lazyRoute(() => import("./pages/account/SignUp"));
 const Resources = lazyRoute(() => import("./pages/Resources"));
 const Blog = lazyRoute(() => import("./pages/Blog"));
@@ -138,15 +138,16 @@ const App = () => (
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Suspense fallback={<RouteFallback />}>
             <Routes>
-            <Route path="/" element={<Landing />} />
+            <Route path="/" element={<DreamClientSprint />} />
+            <Route path="/podcast-guesting" element={<Landing />} />
             {/* The agency pitch sells the platform to the agencies who run
                 placement themselves, not to the founders who buy the booking
-                service at "/". It keeps its own page. */}
+                service at /podcast-guesting. It keeps its own page. */}
             <Route path="/platform" element={<AgencyLanding />} />
             <Route path="/clips" element={<Clips />} />
-            <Route path="/dream-client-sprint" element={<DreamClientSprint />} />
-            {/* The booking service is back at the root; its old path leads there. */}
-            <Route path="/podcast-booking" element={<Navigate to="/" replace />} />
+            <Route path="/dream-client-sprint" element={<Navigate to="/" replace />} />
+            {/* The booking service's old path. */}
+            <Route path="/podcast-booking" element={<Navigate to="/podcast-guesting" replace />} />
             <Route path="/docs" element={<Navigate to="/" replace />} />
             <Route path="/resources" element={<Resources />} />
             <Route path="/premium-placements" element={<Navigate to="/" replace />} />
