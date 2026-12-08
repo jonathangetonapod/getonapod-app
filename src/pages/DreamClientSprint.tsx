@@ -10,6 +10,16 @@ import { SprintSamples } from '@/components/sprint/SprintSamples'
 import { SPRINT_CAL_URL, SPRINT_FAQ, SPRINT_PATH, SPRINT_SEO } from '@/lib/sprintContent'
 import '@/styles/sprint.css'
 
+const SERVICE_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'Service',
+  name: 'The 45-Day Dream Client Podcast Sprint',
+  serviceType: 'B2B podcast launch and guest booking',
+  provider: { '@type': 'Organization', name: 'Get On A Pod', url: 'https://getonapod.com' },
+  description: SPRINT_SEO.description,
+  offers: { '@type': 'Offer', price: '5000', priceCurrency: 'USD', url: 'https://getonapod.com/#pricing' },
+}
+
 const FAQ_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'FAQPage',
@@ -46,6 +56,7 @@ const DreamClientSprint = () => {
         themeColor="#f7f2e7"
       />
       <Helmet>
+        <script type="application/ld+json">{JSON.stringify(SERVICE_JSON_LD)}</script>
         <script type="application/ld+json">{JSON.stringify(FAQ_JSON_LD)}</script>
       </Helmet>
 

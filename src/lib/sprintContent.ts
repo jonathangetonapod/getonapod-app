@@ -6,8 +6,8 @@ export const SPRINT_CAL_URL = 'https://cal.com/jonathan-garces-x5v8tl/30minutes'
 export const SPRINT_SEO = {
   image: '/sprint-og.png',
   imageAlt: 'Get On A Pod: get your dream clients on the mic. Five recorded buyer interviews in 45 days.',
-  title: 'The 45-Day Dream Client Podcast Sprint | Get On A Pod',
-  description: 'Get On A Pod builds your B2B podcast and gets five approved dream clients on mic in 45 days.',
+  title: 'Get Dream Clients on Your Podcast in 45 Days | Get On A Pod',
+  description: 'We build your B2B podcast, invite the buyers you want to work with and book five of them as guests in 45 days. You host the conversations. $5,000 one time.',
 }
 
 export interface SprintSample {
