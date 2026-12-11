@@ -199,3 +199,65 @@ html:has(.goap-home){scroll-padding-top:90px}.goap-home .site-header{background:
 @media(max-width:780px){.goap-home #opportunity.tension{padding-block:64px}.goap-home #opportunity .section-intro{font-size:17px}.goap-home #opportunity .tension-grid{grid-template-columns:1fr;gap:14px;margin-top:28px}.goap-home #opportunity .tension-card{padding:22px}.goap-home #opportunity .timing-journey{margin-top:34px}.goap-home #opportunity .timing-steps{grid-template-columns:1fr;gap:22px}.goap-home #opportunity .timing-steps li{padding:0 0 0 58px!important}.goap-home #opportunity .timing-stage{margin-bottom:8px}.goap-home #opportunity .timing-node{position:absolute;top:0;left:0;margin:0;width:36px;height:36px}.goap-home #opportunity .timing-steps li:not(:last-child):after{left:17px;top:36px;bottom:-22px;right:auto;width:2px;height:auto}.goap-home #opportunity .timing-journey h3{margin-bottom:26px}.goap-home #opportunity .timing-caption{font-size:11px}}
 
 
+
+/*
+ * Phone legibility and tap targets. The design draws its mockup labels at
+ * 8-10px, which is fine on a desktop canvas and too small in a hand. On
+ * phones: readable text is at least 12px, uppercase labels at least 11px,
+ * artwork captions 10px, and every inline link has a 44px tap area.
+ * !important because the design's own rules reach these with up to four
+ * classes; this block only ever raises sizes.
+ */
+@media (max-width: 780px) {
+  /* Artwork captions inside the illustrations. */
+  .goap-home .poster-header > span, .goap-home .poster-no, .goap-home .rec-tag,
+  .goap-home .poster-footer > span, .goap-home .art-sticker > small, .goap-home .art-caption > span,
+  .goap-home .cover-art > span, .goap-home .cover-art > small, .goap-home .photo-caption,
+  .goap-home .calendar-grid > div, .goap-home .target-header > span {
+    font-size: 10px !important;
+  }
+
+  /* Uppercase labels and small tags. */
+  .goap-home .hero-audience, .goap-home .signal-inner span, .goap-home .signal-inner b,
+  .goap-home .timing-stage, .goap-home .timing-flag, .goap-home .paths .eyebrow,
+  .goap-home .pipeline-label > span, .goap-home .pipe-table-head > span, .goap-home .pipe-pill,
+  .goap-home .pipe-status, .goap-home .pipe-detail > small, .goap-home .pipe-bottom > span,
+  .goap-home .pipe-bottom i, .goap-home .invite-choice > span, .goap-home .studio-target > small,
+  .goap-home .studio-top > span, .goap-home .stage-tabs button > span, .goap-home .mail-meta > span,
+  .goap-home .studio-insight > small, .goap-home .studio-brief small, .goap-home .studio-bottom span,
+  .goap-home .stage-cover > small, .goap-home .stage-cover > span, .goap-home .follow-message > small,
+  .goap-home .relationship-result > small, .goap-home .outcome-action > small,
+  .goap-home .deliver-copy .smallcaps, .goap-home .mini-top > span, .goap-home .mini-tag,
+  .goap-home .show-preview-text > span, .goap-home .fake-play small, .goap-home .brief-question > small,
+  .goap-home .follow-flow i, .goap-home .team-issue, .goap-home .profile-note,
+  .goap-home .handoff-steps span, .goap-home .cal-event {
+    font-size: 11px !important;
+  }
+
+  /* Text people read. */
+  .goap-home .pipe-head small, .goap-home .pipe-summary small, .goap-home .pipe-summary b span,
+  .goap-home .pipe-profile b, .goap-home .pipe-profile small, .goap-home .pipe-detail p,
+  .goap-home .pipeline-caption, .goap-home .mini-foot, .goap-home .fake-play,
+  .goap-home .brief-profile small, .goap-home .target-row, .goap-home .pipe-float small {
+    font-size: 12px !important;
+  }
+
+  /* 44px tap areas for inline links and small controls. */
+  .goap-home .hero-foot > a, .goap-home .text-link, .goap-home .path a, .goap-home .referral-roles a,
+  .goap-home .pipe-bottom a, .goap-home .studio-bottom a,
+  .goap-home .profile-links a, .goap-home .footer-links a, .goap-home .market-card > a,
+  .goap-home .team-fit-link {
+    display: inline-flex !important;
+    align-items: center;
+    min-height: 44px;
+  }
+  .goap-home .pipe-bottom a { font-size: 12px !important; }
+  .goap-home .copy-btn, .goap-home .math-control button, .goap-home .pipe-tabs button,
+  .goap-home .custom-fee input, .goap-home .mobile-toggle {
+    min-height: 44px;
+  }
+  .goap-home .footer-links { column-gap: 18px; row-gap: 0; }
+  .goap-home .brand { min-height: 44px; }
+  .goap-home .pipe-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .goap-home .pipe-summary small { white-space: normal; line-height: 1.25; }
+}
