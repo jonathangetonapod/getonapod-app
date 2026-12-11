@@ -2,8 +2,8 @@
  * Copy for the homepage: the 45-day podcast sprint, sold to M&A firms.
  *
  * House rules for this page: no em dashes, no exclamation marks, no hype, no
- * promise of deals. The guarantee covers recorded interviews. Clips, social
- * posting and ads are not part of this offer and are not mentioned.
+ * promise of deals. The guarantee covers recorded interviews with approved
+ * guests. Every guest profile below is fictional.
  */
 
 export const SPRINT_PATH = '/'
@@ -13,279 +13,299 @@ export const SPRINT_SEO = {
   title: 'Meet Business Owners Before They Sell | Get On A Pod',
   description: 'For M&A firms: we build your podcast and book five business owners you want to work with as guests in 45 days. You host. $5,000 one time.',
   image: '/sprint-og.png',
-  imageAlt: 'Get On A Pod for M&A firms: meet hard-to-reach owners years before they sell.',
+  imageAlt: 'Get On A Pod for M&A firms: meet owners before the deal.',
 }
 
-export interface SprintPoint {
+export type SprintAudience = 'sell' | 'buy' | 'referral'
+export const SPRINT_AUDIENCES: SprintAudience[] = ['sell', 'buy', 'referral']
+
+export interface SprintGuestProfile {
+  initial: string
+  company: string
+  role: string
+  show: string
+  subject: string
+  question: string
+  /** Finishes "I'd love to hear your perspective on ...". */
+  topic: string
+  /** Finishes "I especially appreciated your perspective on ...". */
+  takeaway: string
+  /** The verified detail the invitation opens with (a placeholder to research). */
+  hook: string
+  followUps: [string, string]
+  why: string
+}
+
+export const SPRINT_PROFILES: Record<SprintAudience, SprintGuestProfile[]> = {
+  sell: [
+    {
+      initial: 'M', company: 'Industrial manufacturer', role: 'Founder & CEO', show: 'Built to Last',
+      subject: 'The decisions behind a second manufacturing facility',
+      question: 'How did you decide when the leadership team was ready to run a second facility?',
+      topic: 'the leadership decisions that come with expanding a manufacturing business',
+      takeaway: 'developing leaders who can run the business independently',
+      hook: '[verified facility expansion or production milestone]',
+      followUps: ['What was the hardest part of keeping both sites aligned?', 'What would you tell another owner who is considering a second location?'],
+      why: 'An expansion is a concrete achievement an owner can discuss with pride, without revealing transaction plans.',
+    },
+    {
+      initial: 'H', company: 'Commercial contractor', role: 'Second-generation owner', show: 'The Business Behind the Build',
+      subject: 'What changes when a family business moves to the next generation?',
+      question: 'Which decisions did the next generation need to make differently?',
+      topic: 'the decisions that help a family-owned contracting business grow across generations',
+      takeaway: 'how the next generation earns trust from the team',
+      hook: '[verified family leadership transition or major project]',
+      followUps: ['Which responsibility was hardest to hand over?', 'What traditions have you deliberately kept as the company grows?'],
+      why: 'A generational leadership story recognizes the owner’s work without treating succession as a signal they want to sell.',
+    },
+    {
+      initial: 'D', company: 'Specialty distributor', role: 'President & owner', show: 'The Owner’s Playbook',
+      subject: 'Building a distribution business that can grow beyond the founder',
+      question: 'What did you need to put in place before you could step away from day-to-day operations?',
+      topic: 'the systems and relationships behind a durable distribution business',
+      takeaway: 'building a company that can operate independently of its founder',
+      hook: '[verified new branch, product line or distribution milestone]',
+      followUps: ['Which customer relationships were hardest to delegate?', 'What do you wish you had documented earlier?'],
+      why: 'Operational independence is a real business challenge, not an assumption about the owner’s exit plans.',
+    },
+  ],
+  buy: [
+    {
+      initial: 'H', company: 'Commercial HVAC', role: 'Founder & owner', show: 'Built for the Long Run',
+      subject: 'Growing an HVAC business without losing its culture',
+      question: 'How do you keep the culture that made your company successful as the team grows?',
+      topic: 'the challenge of growing a commercial services business while preserving its culture',
+      takeaway: 'the importance of preserving culture as the business grows',
+      hook: '[verified new market, branch opening or team milestone]',
+      followUps: ['How do you teach new technicians the standards customers expect?', 'What would you refuse to compromise on as you expand?'],
+      why: 'The owner gets to explain what makes their company distinctive. The investor listens instead of opening with an acquisition pitch.',
+    },
+    {
+      initial: 'I', company: 'Industrial services', role: 'Owner / president', show: 'The Long Game',
+      subject: 'What is worth protecting as a business modernizes?',
+      question: 'Which parts of the business would you never change, even as you modernize?',
+      topic: 'how independent industrial services owners balance modernization with the traditions that work',
+      takeaway: 'what you choose to modernize and what you choose to preserve',
+      hook: '[verified equipment investment or service expansion]',
+      followUps: ['How did your team respond when you introduced a new way of working?', 'What makes a modernization decision worth the disruption?'],
+      why: 'A conversation about change and continuity gives the owner room to describe their priorities in their own words.',
+    },
+    {
+      initial: 'S', company: 'Specialty distribution', role: 'CEO & shareholder', show: 'Beyond the Warehouse',
+      subject: 'The customer relationships that endure',
+      question: 'How do you protect customer relationships as the business adds new markets?',
+      topic: 'the choices that keep customer trust intact as distributors expand',
+      takeaway: 'maintaining customer trust while entering new markets',
+      hook: '[verified regional expansion or new distribution partnership]',
+      followUps: ['What tells you a new market is ready for your company?', 'How do you keep service consistent as the network grows?'],
+      why: 'Customer trust is a topic the owner can own, without sharing financials or entertaining an offer.',
+    },
+  ],
+  referral: [
+    {
+      initial: 'C', company: 'Regional CPA firm', role: 'Managing partner', show: 'The Owner’s Table',
+      subject: 'What owners wish they had discussed earlier',
+      question: 'What conversations should owners have with their advisors years before succession?',
+      topic: 'the conversations that help privately held business owners plan ahead',
+      takeaway: 'the importance of early succession conversations',
+      hook: '[verified advisory article, succession event or relevant practice focus]',
+      followUps: ['What is one question owners should ask their accountant sooner?', 'Where do you see advisors working together particularly well?'],
+      why: 'A CPA can share useful expertise without disclosing confidential client information.',
+    },
+    {
+      initial: 'L', company: 'Transaction law firm', role: 'Partner', show: 'Before the Handshake',
+      subject: 'The decisions owners make long before a transaction',
+      question: 'What legal or governance decisions do founders tend to postpone too long?',
+      topic: 'the governance and ownership decisions that shape privately held companies',
+      takeaway: 'the governance issues owners benefit from addressing early',
+      hook: '[verified article, speaking engagement or private-company practice]',
+      followUps: ['What is a governance issue that can be addressed before it becomes urgent?', 'How can owners coordinate legal and financial advice earlier?'],
+      why: 'A transaction attorney can share practical expertise without revealing any client matter.',
+    },
+    {
+      initial: 'W', company: 'Wealth advisory firm', role: 'Founder & advisor', show: 'The Owner’s Next Chapter',
+      subject: 'Separating personal goals from business goals',
+      question: 'How do you help owners think about their personal future while still running a company?',
+      topic: 'the personal decisions that business owners face as their companies mature',
+      takeaway: 'the balance between personal and business goals',
+      hook: '[verified owner-focused article, event or advisory practice]',
+      followUps: ['How can an owner distinguish company wealth from personal financial goals?', 'When is a good time to bring other advisors into the conversation?'],
+      why: 'A wealth advisor can educate owners and establish common ground without disclosing client information.',
+    },
+  ],
+}
+
+/** The example status shown beside each row of the guest pipeline. */
+export const SPRINT_PIPELINE_STATUS = [
+  { label: 'Interview booked', tone: '', avatar: '' },
+  { label: 'Invitation accepted', tone: 'pending', avatar: 'gold' },
+  { label: 'Ready for approval', tone: 'review', avatar: 'blue' },
+]
+
+export const SPRINT_AUDIENCE_GOAL: Record<SprintAudience, string> = {
+  sell: 'Build familiarity before the owner considers an exit.',
+  buy: 'Build a direct relationship before a deal process.',
+  referral: 'Build relationships with the people owners already trust.',
+}
+
+export const sprintInvitationEmail = (audience: SprintAudience, guest: SprintGuestProfile) => {
+  const intro = audience === 'referral'
+    ? 'I’m putting together a series about the advisors behind privately held businesses.'
+    : 'I’m putting together a series about the decisions behind enduring privately owned businesses.'
+  return `Hi [First Name],\n\nI came across ${guest.hook} and thought it would make a great conversation. ${intro} I’d love to hear your perspective on ${guest.topic}.\n\nOne question I’d like to explore: ${guest.question}\n\nWould you be open to a 45-minute interview? Happy to share a few questions beforehand.\n\nBest,\n[Your Name]`
+}
+
+export const sprintFollowUpEmail = (guest: SprintGuestProfile) =>
+  `Hi [First Name],\n\nThanks again for joining me. I especially appreciated your perspective on ${guest.takeaway}.\n\nHere’s the recording we discussed: [agreed recording link]. I’ll keep you posted on publication if you’ve approved it.\n\nI enjoyed getting to know you. Would you be comfortable if I stayed in touch?\n\nBest,\n[Your Name]`
+
+export const sprintGuestReply = (audience: SprintAudience) =>
+  `Thanks for reaching out. ${audience === 'referral' ? 'That’s a topic I spend a lot of time discussing with business owners.' : 'That’s a topic we’ve spent a lot of time thinking about as a team.'} I’d be happy to hear more about the format. Could you send the questions and a few times that work?`
+
+export type SprintOutcome = 'later' | 'open' | 'silent'
+
+export const sprintOutcome = (outcome: SprintOutcome, audience: SprintAudience, guest: SprintGuestProfile) => {
+  if (outcome === 'later') {
+    return {
+      label: 'EXAMPLE GUEST RESPONSE',
+      reply: 'Really enjoyed it. Happy to keep in touch.',
+      action: 'Follow their lead.',
+      message: `Absolutely. I’ll send the episode when it’s ready, and if I come across something relevant to ${guest.topic}, I’ll pass it along. No need to rush another meeting.`,
+    }
+  }
+  if (outcome === 'open') {
+    return {
+      label: 'EXAMPLE GUEST RESPONSE',
+      reply: {
+        sell: 'I’ve actually started thinking about my options down the road. Could we talk separately?',
+        buy: 'I’m curious about how you approach ownership partnerships. Can we talk separately?',
+        referral: 'I think there might be some overlap between our practices. Would you be open to comparing notes?',
+      }[audience],
+      action: 'Schedule a separate conversation, with their permission.',
+      message: {
+        sell: 'Of course. We advise owners on ownership transitions. Happy to set up a separate call, understand your goals and explain what options may be worth exploring.',
+        buy: 'Happy to. We invest in businesses in your industry. Let’s set up a separate conversation about what you’re looking for and whether there might be a fit.',
+        referral: 'Absolutely. Let’s compare the types of owners we each work with and where our services might complement each other.',
+      }[audience],
+    }
+  }
+  return {
+    label: 'NO REPLY',
+    reply: 'The guest has not replied to your thank-you.',
+    action: 'Respect their time.',
+    message: 'Send the agreed recording or publication update when appropriate. Don’t infer interest in a transaction or launch an automated deal pitch. Leave the door open.',
+  }
+}
+
+export const SPRINT_STAGES = [
+  { id: 'email', label: 'Invitation' },
+  { id: 'show', label: 'Show page' },
+  { id: 'reply', label: 'Owner says yes' },
+  { id: 'interview', label: 'Interview' },
+  { id: 'follow', label: 'Follow-up' },
+  { id: 'relationship', label: 'Stay in touch' },
+] as const
+
+export type SprintStage = (typeof SPRINT_STAGES)[number]['id']
+
+export interface SprintProcessStep {
   title: string
   body: string
-}
-
-export const SPRINT_PROBLEMS: SprintPoint[] = [
-  {
-    title: 'Referrals are lumpy.',
-    body: 'A good quarter of introductions is followed by a quiet one. You cannot schedule the next referral.',
-  },
-  {
-    title: 'Owners ignore “I have a buyer.”',
-    body: 'The owners worth representing get these letters every week. They delete them, and they remember who sent them.',
-  },
-  {
-    title: 'Nothing reaches owners two to five years out.',
-    body: 'By the time an owner is ready, a banker who called last month is often already in the room. The relationship had to start years earlier.',
-  },
-]
-
-export interface SprintPath {
-  side: string
-  headline: string
-  points: string[]
-}
-
-export const SPRINT_PATHS: SprintPath[] = [
-  {
-    side: 'Sell-side advisors, boutique banks and business brokers',
-    headline: 'Be the advisor they call when they’re ready.',
-    points: [
-      'Interview owners in your industry or region about how they built the company.',
-      'Stay in touch through the years before a sale, with a reason to call that isn’t a pitch.',
-      'When succession or a sale comes up, you are the advisor who already knows the business.',
-    ],
-  },
-  {
-    side: 'Independent sponsors, search funds, holdcos and small PE',
-    headline: 'Meet owners before the deal goes to auction.',
-    points: [
-      'Talk to owners of the businesses you would like to buy, long before a banker runs a process.',
-      'Learn the business from the owner, in their words, on the record.',
-      'Build the trust that turns into a proprietary conversation when the time comes.',
-    ],
-  },
-]
-
-export const SPRINT_REFERRAL_SOURCES = ['CPAs', 'Estate and business attorneys', 'Wealth managers', 'Commercial bankers']
-
-export interface SprintStep {
-  title: string
-  body: string
-}
-
-export const SPRINT_STEPS: SprintStep[] = [
-  { title: 'Strategy call', body: 'A 75-minute call to set the show angle, the owner profile you want and the questions owners will want to answer.' },
-  { title: 'Practice episode', body: 'You record a coached practice interview before your first owner joins, so episode one is not your first time hosting.' },
-  { title: 'Target list approval', body: 'We build a list of 150+ owners who fit your criteria. You approve every name and every invitation before anything is sent.' },
-  { title: 'Invites go out', body: 'On Launch Day we send the invitations, book the guests, handle reschedules and send you a short brief before each recording.' },
-  { title: 'You record', body: 'Five owners in 45 days. About 45 minutes each. You keep every recording and the follow-up kit.' },
-]
-
-export interface SprintIncluded {
-  item: string
-  detail: string
-}
-
-export const SPRINT_INCLUDED: SprintIncluded[] = [
-  { item: '75-minute podcast call with Deepak', detail: 'Show angle, guest profile, interview questions and a setup review' },
-  { item: 'Coached practice episode', detail: 'Rehearse with Deepak before your first real guest' },
-  { item: 'Show name, cover + page', detail: 'A show page with your short trailer for prospective guests' },
-  { item: '150+ target accounts', detail: 'A list you approve before outreach starts' },
-  { item: 'Outreach + guest logistics', detail: 'Invites, booking, reminders, rebooking and guest briefs' },
-  { item: 'Guest-to-client follow-up kit', detail: 'An off-air script and follow-up emails' },
-]
-
-export interface SprintMathCase {
-  side: string
-  steps: Array<{ label: string; value: string }>
-  result: string
-}
-
-export const SPRINT_MATH: SprintMathCase[] = [
-  {
-    side: 'Sell-side',
-    steps: [
-      { label: 'Sale of a business', value: '$12,000,000' },
-      { label: 'Success fee at 3%', value: '$360,000' },
-      { label: 'The sprint', value: '$5,000' },
-    ],
-    result: 'The sprint is about 1.4% of one success fee.',
-  },
-  {
-    side: 'Buy-side',
-    steps: [
-      { label: 'Acquisition', value: '$8,000,000' },
-      { label: 'Closing fee at 2%', value: '$160,000' },
-      { label: 'The sprint', value: '$5,000' },
-    ],
-    result: 'The sprint is about 3.1% of one closing fee.',
-  },
-]
-
-export const SPRINT_FIT = {
-  yes: [
-    'A partner or founder hosts every episode.',
-    'You focus on a clear industry, region or both.',
-    'One mandate or acquisition is worth far more than the sprint.',
-    'You can open six recording slots a week for 45 days.',
-  ],
-  no: [
-    'Very small deals, where one fee would not cover the sprint.',
-    'Junior staff hosting in place of a partner.',
-    'Firms that want to pitch on air.',
-    'Firms that need a guaranteed number of deals. We guarantee recorded interviews.',
-  ],
-  territory: 'We take one firm per industry focus in each region, so two of our clients are never inviting the same owners.',
-}
-
-export interface SprintSample {
-  id: string
+  /** The part of the body set in bold. */
+  bold?: string
   label: string
-  intro: string
-  invite: { subject: string; body: string[] }
-  show: { name: string; premise: string; question: string }
-  followUp: { subject: string; body: string[] }
+  output: string
+  note: string
 }
 
-export const SPRINT_SAMPLES: SprintSample[] = [
+export const SPRINT_PROCESS: SprintProcessStep[] = [
   {
-    id: 'sell-side',
-    label: 'Sell-side advisor',
-    intro: 'You advise owners of family-held industrial services companies. The guest is a second-generation owner who has not thought about selling yet.',
-    invite: {
-      subject: 'The year you added commercial service',
-      body: [
-        'Hi Rob, I saw Northline added a commercial division in 2019 and now covers three counties. I host The Second Generation, a show where owners of family-held businesses talk through the decisions that built the company.',
-        'Would you tell the story of the commercial launch in a 45-minute interview? I’ll send the questions ahead.',
-      ],
-    },
-    show: {
-      name: 'The Second Generation',
-      premise: 'Owners of family-held businesses on the decisions that built the company they run today.',
-      question: 'Take us back to the year you added commercial work. What had to change, and who did you trust to run it?',
-    },
-    followUp: {
-      subject: 'The service manager you promoted',
-      body: [
-        'Rob, the story about promoting your first service manager from the field has stayed with me. Thank you for being so open about it.',
-        'You mentioned you have started to picture the business without you in the day to day. If it would help to hear how other owners have planned that, I’m glad to compare notes.',
-      ],
-    },
+    title: 'Shape the show with a seasoned host',
+    body: 'A 75-minute one-on-one strategy call with Deepak to define the show angle, owner profile, questions and recording setup.',
+    bold: '75-minute one-on-one strategy call',
+    label: 'Before launch · Step 1 of 5',
+    output: 'Your show strategy',
+    note: 'Leave the strategy session with a clear show angle, target owner profile and question framework.',
   },
   {
-    id: 'broker',
-    label: 'Business broker',
-    intro: 'You broker veterinary practices. The guest is a founding vet who owns two clinics and gets acquisition letters every month.',
-    invite: {
-      subject: 'When you hired your first associate',
-      body: [
-        'Hi Dr. Patel, I saw Harbor Animal Hospital opened its second location last spring. I host Inside the Practice, interviews with independent owners about how they grew.',
-        'Would you walk me through the decision to hire your first associate vet? It’s a 45-minute conversation and I’ll send the questions first.',
-      ],
-    },
-    show: {
-      name: 'Inside the Practice',
-      premise: 'Independent practice owners on the hires, sites and choices that shaped their business.',
-      question: 'Tell us about the week you decided to open a second clinic. What did you know, and what were you guessing?',
-    },
-    followUp: {
-      subject: 'Your Saturday clinic',
-      body: [
-        'Dr. Patel, opening on Saturdays to keep your best associate was a great detail. Thanks for sharing the numbers behind it.',
-        'You said the building lease comes up in 2028. If it’s useful, I can share how a few other practice owners have handled that decision.',
-      ],
-    },
+    title: 'Rehearse before the first real guest',
+    body: 'Host a coached practice episode with Deepak as your guest. We prepare the name, cover art, show page and trailer framework.',
+    label: 'Before launch · Step 2 of 5',
+    output: 'Your practice recording',
+    note: 'Rehearse a real interview with Deepak and review your camera, mic, lighting and delivery.',
   },
   {
-    id: 'buy-side',
-    label: 'Independent sponsor or search fund',
-    intro: 'You want to buy a specialty distribution business. The guest is a founder in year 25 who has never taken an outside call about the company.',
-    invite: {
-      subject: 'Keeping your biggest customer for 20 years',
-      body: [
-        'Hi Carol, Atlas Supply has served the same regional hospital system since 2004. I host Built to Last, a show about the owners behind durable businesses.',
-        'Would you share how you’ve kept that relationship in a 45-minute interview? I’ll send the questions ahead.',
-      ],
-    },
-    show: {
-      name: 'Built to Last',
-      premise: 'Founders of long-running private companies on what kept customers, staff and margins steady.',
-      question: 'Pick the year the business nearly changed course. What did you decide, and who helped you decide it?',
-    },
-    followUp: {
-      subject: 'Your warehouse team',
-      body: [
-        'Carol, the way you cross-trained your warehouse team before the 2020 rush was a great story. Thank you for telling it.',
-        'If you ever start thinking about what comes next for Atlas, I would value being one of the calls you make. Either way, I would like to stay in touch.',
-      ],
-    },
+    title: 'Approve your target list',
+    body: 'Review 150+ target accounts and the invitation copy. You decide which companies and owner profiles count.',
+    bold: '150+ target accounts',
+    label: 'Before launch · Step 3 of 5',
+    output: 'Your approved target list',
+    note: 'Review the guest criteria, 150+ accounts and outreach copy. Nothing goes out until launch.',
   },
   {
-    id: 'referral',
-    label: 'Inviting a referral source',
-    intro: 'Your best mandates come through accountants. The guest is a CPA partner whose clients are business owners in your market.',
-    invite: {
-      subject: 'What owners miss in the year before a sale',
-      body: [
-        'Hi James, your firm works with a lot of owner-led companies in the region. I host The Second Generation, and I would like an episode on what owners overlook in their books before they ever talk to a buyer.',
-        'Would you join me for 45 minutes? I’ll send the questions ahead.',
-      ],
-    },
-    show: {
-      name: 'The Second Generation',
-      premise: 'Owners of family-held businesses, and the advisors they trust, on the decisions that built the company.',
-      question: 'What is the first thing you look at when an owner says they might sell in a few years?',
-    },
-    followUp: {
-      subject: 'Your point on add-backs',
-      body: [
-        'James, your point about cleaning up add-backs two years early was the clearest explanation I have heard.',
-        'Could we have lunch next month? I would like to hear which of your clients are thinking about the next five years, and share what I am seeing on my side.',
-      ],
-    },
+    title: 'We send the invitations',
+    body: 'Our team runs outreach, handles replies, scheduling, reminders, reschedules and a short brief for each guest.',
+    label: 'Launch Day to day 14 · Step 4 of 5',
+    output: 'Your first five bookings',
+    note: 'Once the second payment clears and invites go out, the booking guarantee starts.',
+  },
+  {
+    title: 'You record the conversations',
+    body: 'Show up for roughly 45 minutes per interview. Keep the recordings, publish on your terms and use the follow-up kit if there’s a genuine business fit.',
+    bold: '45 minutes per interview',
+    label: 'Launch Day to day 45 · Step 5 of 5',
+    output: 'Five recorded conversations',
+    note: 'Host the interviews. Keep your recordings and use your follow-up kit when it is appropriate.',
   },
 ]
 
 export interface SprintQuestion {
   q: string
   a: string
-  /** An in-page link shown after the answer. */
-  link?: { href: string; label: string }
 }
 
 export const SPRINT_FAQ: SprintQuestion[] = [
   {
-    q: 'How long until this pays off?',
-    a: 'The relationships start in the first 45 days. Deals take longer. Most owners you meet are two to five years from a transaction, so expect mandates and acquisitions to come, if they come, over the next 6 to 24 months. We guarantee recorded interviews, not deals.',
+    q: 'Are these owners actually looking to sell?',
+    a: 'Not necessarily, and that’s intentional. The show is designed to build relationships with owners before they enter a sale process. We don’t represent guests as active sellers or promise that interviews will turn into mandates or acquisitions.',
   },
   {
-    q: 'Do I need an audience?',
-    a: 'No. The show exists to meet the guests, not to win downloads. The show page and a short trailer give owners enough to say yes. Any audience you build later is a bonus.',
+    q: 'Do I approve who gets invited?',
+    a: 'Yes. We agree on the companies and owner profiles that count, then you approve the target-account list and the invitation copy before outreach starts.',
   },
   {
-    q: 'How much of my time?',
-    a: 'The 75-minute strategy call and five 45-minute interviews add up to five hours. Also set aside time for one coached practice episode, a three-minute trailer, approvals and publishing. During the sprint, open at least six recording slots per week so guests can choose a time.',
+    q: 'Won’t owners see through a podcast invitation?',
+    a: 'The interview has to stand on its own merits. We help you build a credible show angle around the guest’s experience, not a disguised request to discuss a transaction. If a business discussion makes sense, keep it separate and ask permission afterward.',
   },
   {
-    q: 'What about compliance review?',
-    a: 'You approve the target list, every invitation, the show page and the questions before anything goes out, so your compliance team can review the same materials. The show is a conversation about how owners built their businesses, not an offer or a solicitation. Your compliance team decides what is allowed. Build their review into the five business days you have to approve the list and invites.',
+    q: 'What if someone cancels or doesn’t record?',
+    a: 'We handle rescheduling. A guest counts toward your five recordings once the interview happens. If we miss either guaranteed milestone, we keep working free until five approved guests record and add two more on us, subject to the participation conditions above.',
   },
   {
-    q: 'Will owners think I’m pitching them?',
-    a: 'Not if the interview stays on the story you invited them to tell, and it does. The questions are about how they built the business, never about selling it. If an owner raises succession or a sale, the follow-up kit gives you an off-air script for asking permission to continue the conversation later.',
-    link: { href: '#sample-invite', label: 'Read a sample invitation.' },
-  },
-  {
-    q: 'What happens if someone cancels or misses a recording?',
-    a: 'We handle rescheduling. A guest counts toward your five recordings once the interview happens. Keep at least six slots open each week and attend the sessions. If we miss either guaranteed milestone, we keep working free until five approved guests record and add two more on us.',
+    q: 'How much time does this take from me?',
+    a: 'The 75-minute strategy call and five 45-minute interviews add up to five hours. Also allow time for the coached practice episode, a short trailer, approvals and publishing. During the sprint, keep at least six recording slots open per week.',
   },
   {
     q: 'When is the second payment due?',
-    a: 'Once your strategy session is complete, the angle and name are set, the cover and page are ready, you’ve approved the guest list and invites, and the recording room and booking calendar are set up. We send invites when the payment clears.',
+    a: 'On Launch Day, after your strategy session, show angle and name, cover and show page, approved list and invites, and recording room and calendar are ready. Invitations begin once the second $2,500 payment clears.',
+  },
+  {
+    q: 'Are the 40+ bookings from M&A?',
+    a: 'No. They’re from The Deep End, a non-M&A podcast. We show that campaign as evidence of our ability to generate guest interest and bookings, not as proof of M&A mandates, closed transactions or guaranteed response rates.',
   },
   {
     q: 'Do you edit or publish episodes?',
-    a: 'No. You keep the raw recordings and handle editing and publishing.',
+    a: 'No. You keep the raw recordings and handle editing and publishing. Clips and social posting aren’t included.',
   },
   {
-    q: 'Can you keep booking after the sprint?',
-    a: 'Yes. Ongoing guest booking is $2,000 per month and covers list refreshes, scheduling, reschedules and a brief on each guest. Recording, editing and publishing stay with you.',
+    q: 'Can we keep booking guests after the sprint?',
+    a: 'Yes. Ongoing guest booking is $2,000 per month and covers list refreshes, scheduling, reschedules and a brief on each guest. Recording, editing and publishing stay with you. The first month is included as the founding bonus.',
+  },
+  {
+    q: 'What if an owner wants to keep sensitive information private?',
+    a: 'Build the show around the owner’s experience, not confidential financials or a potential transaction. Agree on interview topics and publishing permissions in advance, and keep any sensitive business discussion separate from the recording.',
+  },
+  {
+    q: 'Can the show be relevant to both owners and referral partners?',
+    a: 'Yes. During strategy we can agree on a show angle that serves your target owner and the trusted professionals around them. Agree on the guest mix before the list is approved so the five recordings align with your goals.',
   },
 ]

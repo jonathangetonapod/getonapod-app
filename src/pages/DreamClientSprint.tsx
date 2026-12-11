@@ -1,16 +1,24 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Helmet } from 'react-helmet-async'
 import { Link, useLocation } from 'react-router-dom'
 
 import PageSEO from '@/components/seo/PageSEO'
-import { SprintCta } from '@/components/sprint/SprintCta'
-import { SprintHeroVisual } from '@/components/sprint/SprintHeroVisual'
-import { SprintFaq, SprintFit, SprintMath, SprintPricing } from '@/components/sprint/SprintOffer'
-import { SprintHow, SprintIncluded } from '@/components/sprint/SprintProcess'
-import { SprintProofSection, SprintTeam } from '@/components/sprint/SprintProof'
-import { SprintSamples } from '@/components/sprint/SprintSamples'
-import { SprintPaths, SprintProblem, SprintReferral, SprintWhy } from '@/components/sprint/SprintStory'
-import { SPRINT_CAL_URL, SPRINT_FAQ, SPRINT_PATH, SPRINT_SEO } from '@/lib/sprintContent'
+import { SprintIncluded, SprintProofSection, SprintStandards, SprintTeam } from '@/components/sprint/SprintDetails'
+import { SprintHero, SprintSignalStrip } from '@/components/sprint/SprintHero'
+import { SprintFaq, SprintFinal, SprintFit, SprintPricing } from '@/components/sprint/SprintOffer'
+import { SprintPipeline, type SprintGuestSelection } from '@/components/sprint/SprintPipeline'
+import { SprintMath, SprintProcess } from '@/components/sprint/SprintProcess'
+import { SprintOpportunity, SprintPaths, SprintReferral, SprintWalkthrough, SprintWhy } from '@/components/sprint/SprintStory'
+import { SprintStudio } from '@/components/sprint/SprintStudio'
+import {
+  SPRINT_CAL_URL,
+  SPRINT_FAQ,
+  SPRINT_PATH,
+  SPRINT_PROFILES,
+  SPRINT_SEO,
+  type SprintAudience,
+  type SprintStage,
+} from '@/lib/sprintContent'
 import '@/styles/sprint.css'
 
 const SERVICE_JSON_LD = {
@@ -33,20 +41,32 @@ const FAQ_JSON_LD = {
   })),
 }
 
+const NAV = [
+  ['#opportunity', 'The opportunity'],
+  ['#how', 'How it works'],
+  ['#invitation', 'Outreach studio'],
+  ['#team', 'The team'],
+  ['#pricing', 'Investment'],
+]
+
 const Brand = () => (
-  <>
-    <svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#16202e" /><path d="M8 18v-4m5 12V10m5 20V6m5 20V10m5 8v-4" stroke="#f4efe6" strokeWidth="2" strokeLinecap="square" /></svg>
-    Get On A Pod
-  </>
+  <><span aria-hidden="true" className="brand-mark"><i /></span><span>get<span>on</span>apod<span style={{ color: 'var(--orange)' }}>.</span></span></>
 )
 
 /**
- * The homepage: the 45-day podcast sprint for M&A firms. Every visitor arrives
- * cold, so the page explains the idea before it asks, and the booking button
- * is in the header, the hero and after sections 4, 9 and 12.
+ * The homepage: the 45-day podcast sprint for M&A firms. The guest pipeline
+ * and the outreach studio share one selected guest, so picking an owner in
+ * one shows the same owner in the other.
  */
 const DreamClientSprint = () => {
   const { hash } = useLocation()
+  const [selection, setSelection] = useState<SprintGuestSelection>({ audience: 'sell', index: 0 })
+  const [stage, setStage] = useState<SprintStage>('email')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [showMobileCta, setShowMobileCta] = useState(false)
+  const [activeNav, setActiveNav] = useState('')
+  const progressRef = useRef<HTMLDivElement>(null)
+  const toggleRef = useRef<HTMLButtonElement>(null)
 
   // A hash arriving with the page (a shared #pricing link) has nothing to land
   // on until the route has rendered.
@@ -54,82 +74,128 @@ const DreamClientSprint = () => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
   }, [hash])
 
+  // ?audience=buy&guest=2 opens the studio on that example.
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search)
+    const audience = query.get('audience') as SprintAudience
+    if (!SPRINT_PROFILES[audience]) return
+    const index = Number(query.get('guest') || 0)
+    setSelection({ audience, index: SPRINT_PROFILES[audience][index] ? index : 0 })
+  }, [])
+
+  useEffect(() => {
+    const onScroll = () => {
+      const root = document.documentElement
+      if (progressRef.current) {
+        progressRef.current.style.width = `${(root.scrollTop / (root.scrollHeight - root.clientHeight || 1)) * 100}%`
+      }
+      const hero = document.querySelector('.goap-home .new-hero')
+      const final = document.querySelector('.goap-home .final')
+      if (hero && final) {
+        setShowMobileCta(hero.getBoundingClientRect().bottom <= 90 && final.getBoundingClientRect().top >= window.innerHeight)
+      }
+      let active = ''
+      for (const [target] of NAV) {
+        const el = document.querySelector(target)
+        if (el && el.getBoundingClientRect().top < 130) active = target
+      }
+      setActiveNav(active)
+    }
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [])
+
+  useEffect(() => {
+    document.body.classList.toggle('goap-menu-open', menuOpen)
+    if (!menuOpen) return undefined
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      toggleRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.classList.remove('goap-menu-open')
+    }
+  }, [menuOpen])
+
+  const onInvite = useCallback((audience: SprintAudience, index = 0) => {
+    setSelection({ audience, index })
+    setStage('email')
+  }, [])
+
   return (
-    <div className="sprint-page">
+    <div className="goap-home">
       <PageSEO
         title={SPRINT_SEO.title}
         description={SPRINT_SEO.description}
         path={SPRINT_PATH}
         image={SPRINT_SEO.image}
         imageAlt={SPRINT_SEO.imageAlt}
-        themeColor="#f7f4ee"
+        themeColor="#fffaf1"
       />
       <Helmet>
         <script type="application/ld+json">{JSON.stringify(SERVICE_JSON_LD)}</script>
         <script type="application/ld+json">{JSON.stringify(FAQ_JSON_LD)}</script>
       </Helmet>
 
-      <a className="skip" href="#main">Skip to content</a>
-      <header id="top" className="nav">
-        <div className="wrap nav-in">
-          <a className="brand" href="#top" aria-label="Get On A Pod, top of page"><Brand /></a>
-          <nav className="nav-links" aria-label="Main navigation">
-            <a href="#how">How it works</a>
-            <a href="#sample-invite">Sample invite</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">FAQ</a>
-          </nav>
-          <a className="button button-small" href={SPRINT_CAL_URL}>Book a fit call</a>
-        </div>
+      <div ref={progressRef} aria-hidden="true" id="progress" />
+      <header className="site-header" id="top">
+        <nav aria-label="Main navigation" className="nav container">
+          <a aria-label="Get On A Pod home" className="brand" href="#top"><Brand /></a>
+          <div className={menuOpen ? 'nav-links open' : 'nav-links'} id="nav-links">
+            {NAV.map(([target, label]) => (
+              <a key={target} href={target} aria-current={activeNav === target ? 'true' : undefined} onClick={() => setMenuOpen(false)}>{label}</a>
+            ))}
+          </div>
+          <a className="button nav-cta" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Book a fit call <span className="arrow-icon">↗</span></a>
+          <button
+            ref={toggleRef}
+            aria-controls="nav-links"
+            aria-expanded={menuOpen}
+            aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+            className="mobile-toggle"
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+          >{menuOpen ? '✕' : '☰'}</button>
+        </nav>
       </header>
 
-      <main id="main">
-        <section className="hero" aria-labelledby="hero-title">
-          <div className="wrap hero-in">
-            <div className="hero-copy">
-              <p className="eyebrow">Podcast origination for M&amp;A firms</p>
-              <h1 id="hero-title">Meet hard-to-reach owners years before they sell.</h1>
-              <p className="intro">We build your podcast and book five business owners you want to work with as guests within 45 days. We handle invites and scheduling. You host.</p>
-              <div className="hero-actions">
-                <a className="button" href={SPRINT_CAL_URL}>Book a 30-minute fit call</a>
-                <a className="text-link" href="#sample-invite">See a guest invitation</a>
-              </div>
-              <p className="hero-note">For sell-side advisors, business brokers and buy-side firms. $5,000 one time.</p>
-            </div>
-            <SprintHeroVisual />
-          </div>
-        </section>
-
-        <SprintProblem />
+      <main>
+        <SprintHero />
+        <SprintSignalStrip />
+        <SprintOpportunity />
         <SprintWhy />
-        <SprintPaths />
-        <SprintCta line="See whether the owners you want would say yes to an invitation." />
-        <SprintReferral />
-        <SprintHow />
+        <SprintWalkthrough />
+        <SprintPaths onInvite={onInvite} />
+        <SprintReferral onInvite={onInvite} />
+        <SprintPipeline selection={selection} onSelect={setSelection} onInvite={onInvite} />
+        <SprintStudio selection={selection} stage={stage} onSelect={setSelection} onStage={setStage} />
+        <SprintStandards />
+        <SprintProcess />
         <SprintIncluded />
-        <SprintSamples />
         <SprintProofSection />
-        <SprintCta line="Bring two or three owners you would like to meet. We will tell you honestly whether an invitation would reach them." />
         <SprintTeam />
         <SprintMath />
         <SprintPricing />
-        <SprintCta line="Thirty minutes with Jonathan. No deck, no pressure." />
         <SprintFit />
         <SprintFaq />
-
-        <section className="close" aria-labelledby="close-title">
-          <div className="wrap">
-            <h2 id="close-title">Which owners would you put on the mic?</h2>
-            <p>Bring two or three owners you would like to represent or acquire to a 30-minute fit call with Jonathan.</p>
-            <a className="button button-light" href={SPRINT_CAL_URL}>Book a 30-minute fit call</a>
-          </div>
-        </section>
+        <SprintFinal />
       </main>
 
       <footer className="footer">
-        <div className="wrap footer-in">
-          <a className="brand" href="#top"><Brand /></a>
-          <nav className="footer-links" aria-label="Footer">
+        <div className="container footer-row">
+          <div>
+            <a className="brand" href="#top"><Brand /></a>
+            <p>Meet owners before the deal exists. © {new Date().getFullYear()} Get On A Pod.</p>
+          </div>
+          <div className="footer-links">
             <Link to="/podcast-guesting">Podcast guesting</Link>
             <Link to="/platform">For agencies</Link>
             <Link to="/blog">Blog</Link>
@@ -137,9 +203,14 @@ const DreamClientSprint = () => {
             <Link to="/login">Agency sign-in</Link>
             <Link to="/privacy">Privacy</Link>
             <Link to="/terms">Terms</Link>
-          </nav>
+            <a href="#top">Back to top ↑</a>
+          </div>
         </div>
       </footer>
+      <div className="mobile-fit" hidden={!showMobileCta}>
+        <div><strong>Meet your next owner.</strong><small>30-minute fit call</small></div>
+        <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Book a fit call ↗</a>
+      </div>
     </div>
   )
 }
