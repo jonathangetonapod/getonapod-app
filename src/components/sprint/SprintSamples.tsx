@@ -17,7 +17,7 @@ interface SampleEmailProps {
 
 const SampleEmail = ({ tag, email }: SampleEmailProps) => (
   <div className="sample-panel">
-    <span className="tag">{tag}</span>
+    <span className="panel-label">{tag}</span>
     <h3>{email.subject}</h3>
     {email.body.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
   </div>
@@ -30,11 +30,14 @@ export const SprintSamples = () => {
   const sample = SPRINT_SAMPLES.find((item) => item.id === industry) ?? SPRINT_SAMPLES[0]
 
   return (
-    <section className="studio-example" id="sample-invite" aria-labelledby="example-title">
+    <section className="section samples" id="sample-invite" aria-labelledby="example-title">
       <div className="wrap">
+        <p className="eyebrow">Sample guest invitation</p>
+        <h2 id="example-title">What lands in an owner’s inbox.</h2>
+        <p className="lead">Pick a firm. Read the invitation, the show page the owner sees and the note you send after the recording.</p>
         <fieldset className="example-shell industry-chooser">
-          <legend className="sr-only">Choose the industry for your sample outreach</legend>
-          <span className="tag">Choose your industry</span>
+          <legend className="sr-only">Choose the kind of firm for the sample outreach</legend>
+          <span className="chooser-label">Choose your firm</span>
           <div className="industry-chips">
             {SPRINT_SAMPLES.map((item) => (
               <label key={item.id}>
@@ -53,8 +56,6 @@ export const SprintSamples = () => {
         </fieldset>
         <div className="example-grid">
           <div>
-            <span className="tag heading-tag">Sample outreach</span>
-            <h2 id="example-title">What would land in your buyer’s inbox?</h2>
             <p className="example-intro">{sample.intro}</p>
           </div>
           <fieldset className="sample-desk">
@@ -77,7 +78,7 @@ export const SprintSamples = () => {
             {tab === 'invite' ? <SampleEmail tag="Sample email · Subject line" email={sample.invite} /> : null}
             {tab === 'show' ? (
               <div className="sample-panel sample-show">
-                <span className="tag">Sample show page</span>
+                <span className="panel-label">Sample show page</span>
                 <h3>{sample.show.name}</h3>
                 <p>{sample.show.premise}</p>
                 <p className="show-topic"><strong>For your interview</strong><br />{sample.show.question}</p>

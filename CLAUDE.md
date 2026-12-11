@@ -10,7 +10,7 @@ Podcast placement platform, mid-migration from a single-agency admin tool to a *
 - `/admin/*` — legacy single-agency admin pages (still live: podcast database, calendar, clients, guest resources)
 - `/portal/*` — end-client portal (custom bearer-token auth, NOT Supabase Auth)
 - `/prospect/:slug`, `/client/:slug`, `/onboarding/:token` — public capability-URL pages (the slug/token is the credential)
-- Public marketing site: `/` sells the Dream Client Podcast Sprint (one-time price, "Book a fit call" via Cal.com); `/podcast-guesting` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to `/signup`); `/blog`, etc.
+- Public marketing site: `/` sells the 45-day podcast sprint to M&A firms (one-time price, "Book a 30-minute fit call" via Cal.com); `/podcast-guesting` sells the done-for-you podcast guesting service (one monthly price, "Book a call" via Cal.com); `/platform` describes the workspace SaaS (plans listed, every CTA goes to `/signup`); `/blog`, etc.
 
 ## 2. Tech Stack
 

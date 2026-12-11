@@ -159,7 +159,7 @@ assert.doesNotMatch(clientShell, /application\/ld\+json|content="Marketing"|Get 
   assert.match(marketingShell, /"@type": "Organization"/u, 'marketing pages keep the Organization JSON-LD')
   assert.doesNotMatch(marketingShell, /"@type": "(?:Service|FAQPage)"/u, 'only / may carry the Service and FAQ JSON-LD')
   assert.match(marketingShell, /<title>Get On A Pod<\/title>/u, 'marketing pages drop the homepage title')
-  assert.doesNotMatch(marketingShell, /Get Dream Clients on Your Podcast/u)
+  assert.doesNotMatch(marketingShell, /Meet Business Owners Before They Sell/u)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/portal/login'), /Get On A Pod|application\/ld\+json/iu)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/prospect/abc'), /Get On A Pod|application\/ld\+json/iu)
 }
@@ -347,7 +347,7 @@ try {
       continue
     }
     assert.doesNotMatch(html, /"@type": "(?:Service|FAQPage)"/u, `${route} must not carry the homepage FAQ or Service structured data`)
-    assert.doesNotMatch(html, /<title>[^<]*Get Dream Clients on Your Podcast/u, `${route} must not carry the homepage title`)
+    assert.doesNotMatch(html, /<title>[^<]*Meet Business Owners Before They Sell/u, `${route} must not carry the homepage title`)
     assert.match(html, /"@type": "Organization"/u, `${route} keeps the Organization structured data`)
   }
   // Every indexable marketing page is served prerendered: its own copy,
