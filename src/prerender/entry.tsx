@@ -20,6 +20,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import Landing from '@/pages/Landing'
 import AgencyLanding from '@/pages/AgencyLanding'
 import Clips from '@/pages/Clips'
+import PodcastShow from '@/pages/PodcastShow'
 import DreamClientSprint from '@/pages/DreamClientSprint'
 import Resources from '@/pages/Resources'
 import Blog from '@/pages/Blog'
@@ -43,6 +44,7 @@ export const PRERENDERED_ROUTES: PrerenderedRoute[] = [
   { path: '/', file: 'index.html', source: 'src/pages/DreamClientSprint.tsx', Page: DreamClientSprint },
   { path: '/platform', file: 'platform.html', source: 'src/pages/AgencyLanding.tsx', Page: AgencyLanding },
   { path: '/clips', file: 'clips.html', source: 'src/pages/Clips.tsx', Page: Clips },
+  { path: '/podcast', file: 'podcast.html', source: 'src/pages/PodcastShow.tsx', Page: PodcastShow },
   { path: '/podcast-guesting', file: 'podcast-guesting.html', source: 'src/pages/Landing.tsx', Page: Landing },
   { path: '/resources', file: 'resources.html', source: 'src/pages/Resources.tsx', Page: Resources },
   { path: '/blog', file: 'blog.html', source: 'src/pages/Blog.tsx', Page: Blog },

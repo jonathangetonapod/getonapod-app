@@ -11,7 +11,7 @@ const MODULE_PATH = fileURLToPath(import.meta.url)
 const DEFAULT_PUBLIC_DIRECTORY = path.resolve(path.dirname(MODULE_PATH), '..', 'dist')
 // Every page listed in scripts/generate-sitemap.ts must match this pattern, or
 // it is served noindex and private, no-store.
-const INDEXABLE_ROUTE_PATTERN = /^\/(?:$|platform\/?$|clips\/?$|podcast-guesting\/?$|privacy\/?$|terms\/?$|resources\/?$|blog(?:\/[^/]+)?\/?$|what-to-expect\/?$)/
+const INDEXABLE_ROUTE_PATTERN = /^\/(?:$|platform\/?$|clips\/?$|podcast\/?$|podcast-guesting\/?$|privacy\/?$|terms\/?$|resources\/?$|blog(?:\/[^/]+)?\/?$|what-to-expect\/?$)/
 // Marketing images (screenshots, show artwork, testimonial portraits, social
 // cards) are public: they must be cacheable and may appear in image search.
 const PUBLIC_FILE_PATTERN = /^\/(?:assets\/[^/]+|apple-touch-icon\.png|client-dashboard-share\.png|clips-og\.png|favicon(?:-16x16|-32x32)?\.(?:ico|png|svg)|icon-(?:192|512)\.png|og-image\.png|platform-og\.png|sprint-og\.png|onboarding-link-(?:icon|preview)\.png|placeholder\.svg|robots\.txt|site\.webmanifest|sitemap\.xml|(?:shots|shows|testimonials|people)\/[a-z0-9-]+\.(?:png|jpe?g|webp|avif|svg))$/
@@ -27,6 +27,7 @@ const PRERENDERED_FILES = Object.freeze({
   '/': 'index.html',
   '/platform': 'platform.html',
   '/clips': 'clips.html',
+  '/podcast': 'podcast.html',
   '/podcast-guesting': 'podcast-guesting.html',
   '/resources': 'resources.html',
   '/blog': 'blog.html',

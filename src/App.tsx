@@ -20,6 +20,7 @@ import { selectedWorkspaceBaseHref, workspaceModuleHref, type WorkspaceModule } 
 // request form should not ride along on every visit to the app.
 const AgencyLanding = lazyRoute(() => import("./pages/AgencyLanding"));
 const Clips = lazyRoute(() => import("./pages/Clips"));
+const PodcastShow = lazyRoute(() => import("./pages/PodcastShow"));
 const Landing = lazyRoute(() => import("./pages/Landing"));
 const SignUp = lazyRoute(() => import("./pages/account/SignUp"));
 const Resources = lazyRoute(() => import("./pages/Resources"));
@@ -145,6 +146,7 @@ const App = () => (
                 service at /podcast-guesting. It keeps its own page. */}
             <Route path="/platform" element={<AgencyLanding />} />
             <Route path="/clips" element={<Clips />} />
+            <Route path="/podcast" element={<PodcastShow />} />
             <Route path="/dream-client-sprint" element={<Navigate to="/" replace />} />
             {/* The booking service's old path. */}
             <Route path="/podcast-booking" element={<Navigate to="/podcast-guesting" replace />} />

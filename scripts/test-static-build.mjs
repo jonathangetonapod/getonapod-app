@@ -52,7 +52,7 @@ assert.equal(
 
 // The build prerenders every indexable marketing page, even with no Supabase
 // credentials, and does not publish the Vite manifest it used to do so.
-for (const file of ['index.html', 'platform.html', 'clips.html', 'podcast-guesting.html', 'resources.html', 'blog.html', 'what-to-expect.html', 'privacy.html', 'terms.html']) {
+for (const file of ['index.html', 'platform.html', 'clips.html', 'podcast.html', 'podcast-guesting.html', 'resources.html', 'blog.html', 'what-to-expect.html', 'privacy.html', 'terms.html']) {
   const page = readFileSync(path.resolve('dist', 'prerender', file), 'utf8')
   assert.match(page, /<div id="root" data-prerendered="\/[^"]*">\s*\S/u, `dist/prerender/${file} must carry the page markup`)
 }
