@@ -575,6 +575,60 @@ resource DTO and their exact `client_ids` assignments.
 
 ---
 
+### workspace-podcast-catalog-export
+
+Downloads the Podcast Database as CSV: the selected shows, or every show the
+current search and filters match across all pages, in the chosen sort.
+
+**Endpoint:** `/functions/v1/workspace-podcast-catalog-export`
+**Method:** `POST`
+**Authentication:** Supabase Auth JWT with an active owner or admin membership
+of `workspace_id` (or a platform admin in that workspace). Members get `403
+EXPORT_NOT_ALLOWED`; any other workspace gets the usual workspace refusal.
+
+#### Request
+
+The same filter fields as `workspace-podcast-catalog` (`search`, `category`,
+`exclude_category`, `exclude_terms`, `contact`, `activity`, `audience`,
+`guests`, `research`, `b2b_fit`, `audiences`, `formats`, `junk`, `language`,
+`region`, `sort`), read by the same shared parser
+(`_shared/podcastCatalogQuery.ts`), without `action`, `page` or `page_size`.
+
+```json
+{
+  "workspace_id": "123e4567-e89b-12d3-a456-426614174000",
+  "search": "sustainability",
+  "contact": "verified",
+  "sort": "audience"
+}
+```
+
+Add `podcast_ids` (1 to 500 Podscan ids) to export exactly those shows; the
+filters are then ignored and only the sort applies.
+
+#### Response
+
+`200` with `Content-Type: text/csv; charset=utf-8`, `Content-Disposition:
+attachment; filename="podcasts-<search|all|selected>-<YYYY-MM-DD>.csv"` and
+`X-Export-Row-Count`. The body starts with a UTF-8 BOM and is streamed in
+batches of 1,000 rows read through `workspace_podcast_catalog_page_v3`
+(`p_export`), so it holds exactly what the page lists.
+
+Columns, raw values with empty cells for missing data: show name, host name,
+publisher, audience, rating, rating source (Apple or Spotify), reach score,
+last episode date, podcast inbox email and its status (deliverable, catch-all,
+public unverified, not available), host email, host email verified, host
+LinkedIn URL, category, language, region, show URL, RSS feed URL, website,
+internal podcast ID, episode count, takes guests, format, research data saved
+and its date. Text cells that start with `=`, `+`, `-`, `@`, a tab or a
+carriage return get a leading `'` so a spreadsheet never runs them.
+
+More than 10,000 matching shows is refused before any CSV is sent with `422
+EXPORT_TOO_LARGE`. Every export writes `podcast_catalog.exported` to the
+workspace audit log.
+
+---
+
 ## Error Handling
 
 All functions implement comprehensive error handling with:

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const edge = readFileSync('supabase/functions/workspace-podcast-catalog/index.ts', 'utf8')
+// The list reads its filters through the shared module the CSV export also
+// uses, so the filter contract is checked across both files.
+const edgeEntry = readFileSync('supabase/functions/workspace-podcast-catalog/index.ts', 'utf8')
+const catalogQuery = readFileSync('supabase/functions/_shared/podcastCatalogQuery.ts', 'utf8')
+const edge = `${edgeEntry}\n${catalogQuery}`
 const shortlistEdge = readFileSync('supabase/functions/workspace-client-shortlist/index.ts', 'utf8')
 const searchHelper = readFileSync('supabase/functions/_shared/podcastSearch.ts', 'utf8')
 const foundationMigration = readFileSync('supabase/migrations/20260725000600_workspace_podcast_catalog.sql', 'utf8')

@@ -50,6 +50,10 @@ export interface WorkspacePodcastCatalogItem {
   direct_verified_at: string | null
   shortlist_uses: number
   workspace_uses: number
+  /** Absent from responses before the CSV export migration (20261216000100). */
+  takes_guests?: boolean | null
+  format?: string | null
+  research_saved_at?: string | null
 }
 
 export interface WorkspacePodcastCatalogSummary {
@@ -139,6 +143,29 @@ function cleanCatalogItem(item: WorkspacePodcastCatalogItem): WorkspacePodcastCa
   }
 }
 
+/** The search and filters as both catalogue functions read them. */
+function catalogFilterBody(params: WorkspacePodcastCatalogParams) {
+  return {
+    search: params.search?.trim() || undefined,
+    category: params.category || undefined,
+    contact: params.contact || 'all',
+    activity: params.activity || 'active',
+    audience: params.audience || 'all',
+    guests: params.guests || 'all',
+    // Only when set: a function build from before the filter refuses the key.
+    ...(params.research && params.research !== 'all' ? { research: params.research } : {}),
+    ...(params.excludeCategory ? { exclude_category: params.excludeCategory } : {}),
+    ...(params.excludeTerms ? { exclude_terms: params.excludeTerms } : {}),
+    ...(params.b2bFit && params.b2bFit !== 'all' ? { b2b_fit: params.b2bFit } : {}),
+    ...(params.listeners ? { audiences: params.listeners } : {}),
+    ...(params.formats ? { formats: params.formats } : {}),
+    ...(params.junk === 'show' ? { junk: 'show' } : {}),
+    language: params.language || undefined,
+    region: params.region || undefined,
+    sort: params.sort || 'best_fit',
+  }
+}
+
 /**
  * One page of the catalogue. Pass the query's AbortSignal so a search that has
  * been typed past is cancelled instead of finishing and spending a request.
@@ -153,23 +180,7 @@ export async function getWorkspacePodcastCatalog(
     body: {
       action: 'list',
       workspace_id: canonicalWorkspaceId,
-      search: params.search?.trim() || undefined,
-      category: params.category || undefined,
-      contact: params.contact || 'all',
-      activity: params.activity || 'active',
-      audience: params.audience || 'all',
-      guests: params.guests || 'all',
-      // Only when set: a function build from before the filter refuses the key.
-      ...(params.research && params.research !== 'all' ? { research: params.research } : {}),
-      ...(params.excludeCategory ? { exclude_category: params.excludeCategory } : {}),
-      ...(params.excludeTerms ? { exclude_terms: params.excludeTerms } : {}),
-      ...(params.b2bFit && params.b2bFit !== 'all' ? { b2b_fit: params.b2bFit } : {}),
-      ...(params.listeners ? { audiences: params.listeners } : {}),
-      ...(params.formats ? { formats: params.formats } : {}),
-      ...(params.junk === 'show' ? { junk: 'show' } : {}),
-      language: params.language || undefined,
-      region: params.region || undefined,
-      sort: params.sort || 'best_fit',
+      ...catalogFilterBody(params),
       page: params.page || 1,
       page_size: params.pageSize || 24,
     },
@@ -189,4 +200,56 @@ export async function getWorkspacePodcastCatalog(
     throw new Error('The podcast database response did not match the workspace address.')
   }
   return { ...response, items: response.items.map(cleanCatalogItem) }
+}
+
+/** The most shows one export holds; the server refuses more. */
+export const PODCAST_EXPORT_MAX_ROWS = 10_000
+/** The most selected shows one export takes. */
+export const PODCAST_EXPORT_MAX_SELECTED = 500
+
+export interface WorkspacePodcastCatalogExport {
+  /** The CSV, starting with a UTF-8 BOM so Excel reads accents correctly. */
+  blob: Blob
+  filename: string
+  rowCount: number | null
+}
+
+const CSV_BOM = '\uFEFF'
+
+function exportFilename(response: Response | undefined, fallback: string): string {
+  const header = response?.headers.get('Content-Disposition') || ''
+  const match = header.match(/filename="([^"]+)"/u)
+  return match && /^[a-z0-9._-]+$/u.test(match[1]) ? match[1] : fallback
+}
+
+/**
+ * The catalogue as CSV: the selected shows when podcastIds is given (any
+ * search or page they came from), otherwise every show the search and filters
+ * match, in the chosen sort. Owners and admins only; the server checks.
+ */
+export async function exportWorkspacePodcastCatalog(
+  workspaceId: string,
+  params: Omit<WorkspacePodcastCatalogParams, 'page' | 'pageSize'> = {},
+  podcastIds?: string[],
+): Promise<WorkspacePodcastCatalogExport> {
+  const selected = Array.isArray(podcastIds)
+  const { data, error, response } = await supabase.functions.invoke('workspace-podcast-catalog-export', {
+    body: {
+      workspace_id: workspaceId.toLowerCase(),
+      ...catalogFilterBody(params),
+      ...(selected ? { podcast_ids: podcastIds } : {}),
+    },
+  })
+  if (error) throw await toFunctionError(error, 'The podcast export could not be created.')
+  if (typeof data !== 'string') throw new Error('The podcast export did not return a CSV file.')
+
+  // Reading the body as text drops the BOM; put it back for Excel.
+  const csv = data.startsWith(CSV_BOM) ? data : `${CSV_BOM}${data}`
+  const rowCountHeader = Number(response?.headers.get('X-Export-Row-Count') ?? Number.NaN)
+  const day = new Date().toISOString().slice(0, 10)
+  return {
+    blob: new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+    filename: exportFilename(response, `podcasts-${selected ? 'selected' : 'all'}-${day}.csv`),
+    rowCount: Number.isFinite(rowCountHeader) ? rowCountHeader : null,
+  }
 }

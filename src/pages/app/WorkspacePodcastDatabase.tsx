@@ -28,13 +28,17 @@ import { PodcastAddDialog } from '@/components/workspace/catalog/PodcastAddDialo
 import type { PodcastPrimaryActionState } from '@/components/workspace/catalog/PodcastPrimaryAction'
 import { PodcastSelectionBar } from '@/components/workspace/catalog/PodcastSelectionBar'
 import { useDeferredShortlistAdd } from '@/hooks/useDeferredShortlistAdd'
+import { usePodcastCatalogExport } from '@/hooks/usePodcastCatalogExport'
 import { CLEAR_ALL_FILTERS, usePodcastCatalogParams } from '@/hooks/usePodcastCatalogParams'
 import { captureException } from '@/lib/sentry'
 import { getClientShortlist } from '@/services/clientShortlist'
 import { getWorkspaceClients } from '@/services/clients'
 import {
   getWorkspacePodcastCatalog,
+  PODCAST_EXPORT_MAX_ROWS,
+  PODCAST_EXPORT_MAX_SELECTED,
   type WorkspacePodcastCatalogItem,
+  type WorkspacePodcastCatalogParams,
 } from '@/services/workspacePodcastCatalog'
 import { PodcastCatalogDetailsDialog } from '@/components/workspace/PodcastCatalogDetailsDialog'
 import { relationshipBadge } from '@/lib/relationshipLabels'
@@ -112,6 +116,31 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
   const [view, setView] = useState<CatalogView>(readStoredView)
   const [clientHintDismissed, setClientHintDismissed] = useState(() => readStoredFlag(CLIENT_HINT_STORAGE_KEY))
   const [detailsPodcast, setDetailsPodcast] = useState<WorkspacePodcastCatalogItem | null>(null)
+  const catalogExport = usePodcastCatalogExport(workspaceId)
+
+  // The search and filters as the catalogue takes them: one object for the
+  // page, the next-page prefetch and the CSV export, so they always agree.
+  const catalogFilters = useMemo<Omit<WorkspacePodcastCatalogParams, 'page' | 'pageSize'>>(() => ({
+    search,
+    category: category || undefined,
+    excludeCategory: excludeCategory || undefined,
+    excludeTerms: excludeTerms || undefined,
+    b2bFit,
+    listeners: listeners || undefined,
+    formats: formats || undefined,
+    junk,
+    contact,
+    activity,
+    audience,
+    guests,
+    research,
+    language: language === 'all' ? undefined : language,
+    region: region === 'all' ? undefined : region,
+    sort,
+  }), [
+    search, category, excludeCategory, excludeTerms, b2bFit, listeners, formats, junk,
+    contact, activity, audience, guests, research, language, region, sort,
+  ])
 
   const catalogQuery = useQuery({
     queryKey: [
@@ -140,26 +169,7 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
     // The signal cancels a request the person has already typed past; each
     // answer also lands in its own cache slot, so a late one can never
     // replace the results of a newer search.
-    queryFn: ({ signal }) => getWorkspacePodcastCatalog(workspaceId, {
-      search,
-      category: category || undefined,
-      excludeCategory: excludeCategory || undefined,
-      excludeTerms: excludeTerms || undefined,
-      b2bFit,
-      listeners: listeners || undefined,
-      formats: formats || undefined,
-      junk,
-      contact,
-      activity,
-      audience,
-      guests,
-      research,
-      language: language === 'all' ? undefined : language,
-      region: region === 'all' ? undefined : region,
-      sort,
-      page,
-      pageSize,
-    }, signal),
+    queryFn: ({ signal }) => getWorkspacePodcastCatalog(workspaceId, { ...catalogFilters, page, pageSize }, signal),
     enabled: validWorkspaceId,
     retry: false,
     // Catalogue rows change when somebody adds a show, not continuously, so a
@@ -206,31 +216,13 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
         nextPage,
         pageSize,
       ],
-      queryFn: ({ signal }) => getWorkspacePodcastCatalog(workspaceId, {
-        search,
-        category: category || undefined,
-      excludeCategory: excludeCategory || undefined,
-      excludeTerms: excludeTerms || undefined,
-      b2bFit,
-      listeners: listeners || undefined,
-      formats: formats || undefined,
-      junk,
-        contact,
-        activity,
-        audience,
-        guests,
-        research,
-        language: language === 'all' ? undefined : language,
-        region: region === 'all' ? undefined : region,
-        sort,
-        page: nextPage,
-        pageSize,
-      }, signal),
+      queryFn: ({ signal }) => getWorkspacePodcastCatalog(workspaceId, { ...catalogFilters, page: nextPage, pageSize }, signal),
       staleTime: 5 * 60_000,
     })
   }, [
     queryClient, validWorkspaceId, catalogQuery.isFetching, page, totalPages,
     user?.id, workspaceId, search, category, excludeCategory, excludeTerms, b2bFit, listeners, formats, junk, contact, activity, audience, guests, research, language, region, sort, pageSize,
+    catalogFilters,
   ])
 
   // A failed load is shown to the person and reported, not only shown.
@@ -463,6 +455,26 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
     />
   )
 
+  /*
+   * Export all: the button names the count the page shows, so it waits for a
+   * settled answer, and a match the server would refuse says so up front.
+   */
+  const exportAllReason = catalogQuery.isLoading || refreshing || !catalog
+    ? 'Wait for the results to load.'
+    : total === 0
+    ? 'No shows match these filters.'
+    : total > PODCAST_EXPORT_MAX_ROWS
+    ? `${total.toLocaleString()} shows match. Narrow the search or filters to ${PODCAST_EXPORT_MAX_ROWS.toLocaleString()} or fewer to export.`
+    : null
+
+  const exportSelection = () => {
+    if (selectedPodcasts.size > PODCAST_EXPORT_MAX_SELECTED) {
+      toast.error(`Select ${PODCAST_EXPORT_MAX_SELECTED.toLocaleString()} or fewer shows to export, or use Export all.`)
+      return
+    }
+    void catalogExport.exportCsv('selected', catalogFilters, Array.from(selectedPodcasts.keys()))
+  }
+
   const copyEmail = async (email: string) => {
     try {
       await navigator.clipboard.writeText(email)
@@ -560,6 +572,11 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
             onViewChange={changeView}
             sort={sort}
             onSortChange={(next) => update({ sort: next })}
+            exportAll={canAddToClient ? {
+              onExport: () => void catalogExport.exportCsv('all', catalogFilters),
+              exporting: catalogExport.pending === 'all',
+              disabledReason: catalogExport.pending === 'selected' ? 'An export is already running.' : exportAllReason,
+            } : undefined}
           />
 
           {catalogQuery.isLoading ? (
@@ -633,6 +650,8 @@ const WorkspacePodcastDatabase = ({ platformWorkspaceId }: WorkspacePodcastDatab
             onClear={() => setSelectedPodcasts(new Map())}
             onAdd={addSelection}
             onAddElsewhere={targetClient ? () => openAddDialog(Array.from(selectedPodcasts.values())) : undefined}
+            onExport={exportSelection}
+            exporting={catalogExport.pending !== null}
           />
           <PodcastAddDialog
             open={addDialogOpen}

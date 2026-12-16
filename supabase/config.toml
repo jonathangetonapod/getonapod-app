@@ -179,6 +179,9 @@ verify_jwt = true
 [functions.workspace-podcast-catalog]
 verify_jwt = true
 
+[functions.workspace-podcast-catalog-export]
+verify_jwt = true
+
 [functions.workspace-client-campaigns]
 verify_jwt = true
 

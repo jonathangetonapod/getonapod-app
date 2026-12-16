@@ -9,14 +9,19 @@ import { toast } from 'sonner'
 import { addWorkspaceProspectPodcasts, getWorkspaceProspects, PartialShortlistAddError } from '@/services/prospectDashboards'
 import { listHostRelationships } from '@/services/hostRelationships'
 import { getWorkspaceClients } from '@/services/clients'
-import { getWorkspacePodcastCatalog } from '@/services/workspacePodcastCatalog'
+import { exportWorkspacePodcastCatalog, getWorkspacePodcastCatalog } from '@/services/workspacePodcastCatalog'
 import { readWorkingClient, writeWorkingClient } from '@/lib/workingClient'
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('@/components/workspace/WorkspaceLayout', () => ({
   WorkspaceLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
-vi.mock('@/services/workspacePodcastCatalog', () => ({ getWorkspacePodcastCatalog: vi.fn() }))
+vi.mock('@/services/workspacePodcastCatalog', () => ({
+  getWorkspacePodcastCatalog: vi.fn(),
+  exportWorkspacePodcastCatalog: vi.fn(),
+  PODCAST_EXPORT_MAX_ROWS: 10_000,
+  PODCAST_EXPORT_MAX_SELECTED: 500,
+}))
 vi.mock('@/services/clients', () => ({ getWorkspaceClients: vi.fn() }))
 vi.mock('@/services/clientShortlist', () => ({ addClientShortlistPodcasts: vi.fn(), getClientShortlist: vi.fn() }))
 vi.mock('@/services/hostRelationships', () => ({ listHostRelationships: vi.fn() }))
@@ -29,6 +34,7 @@ vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), info:
 
 const mockedUseAuth = vi.mocked(useAuth)
 const mockedCatalog = vi.mocked(getWorkspacePodcastCatalog)
+const mockedExport = vi.mocked(exportWorkspacePodcastCatalog)
 const mockedClients = vi.mocked(getWorkspaceClients)
 const mockedAdd = vi.mocked(addClientShortlistPodcasts)
 const mockedShortlist = vi.mocked(getClientShortlist)
@@ -378,6 +384,109 @@ describe('WorkspacePodcastDatabase', () => {
     expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Added to Dallas Fontaine.', expect.anything())
     vi.advanceTimersByTime(8000)
     await waitFor(() => expect(mockedAdd).toHaveBeenCalledWith(workspaceId, clientId, [expect.objectContaining({ podcast_id: 'podcast-one' })]))
+  })
+
+  describe('CSV export', () => {
+    const threeShows = {
+      ...catalogResponse,
+      pagination: { page: 1, page_size: 24, total: 3, total_pages: 1 },
+      items: ['one', 'two', 'three'].map((suffix) => ({
+        ...catalogResponse.items[0],
+        podcast_id: `podcast-${suffix}`,
+        podcast_name: `Show ${suffix}`,
+      })),
+    }
+
+    beforeEach(() => {
+      window.URL.createObjectURL = vi.fn(() => 'blob:export')
+      window.URL.revokeObjectURL = vi.fn()
+      mockedExport.mockResolvedValue({ blob: new Blob(['x']), filename: 'podcasts-all-2026-12-16.csv', rowCount: 3 })
+    })
+
+    it('exports the selected shows, exactly those, from the selection bar', async () => {
+      mockedCatalog.mockResolvedValue(threeShows as never)
+      renderPage('/app/podcast-database?q=founders&sort=name')
+      for (const suffix of ['one', 'two', 'three']) {
+        fireEvent.click(await screen.findByRole('checkbox', { name: `Select Show ${suffix}` }))
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
+
+      await waitFor(() => expect(mockedExport).toHaveBeenCalledWith(
+        workspaceId,
+        expect.objectContaining({ search: 'founders', sort: 'name' }),
+        ['podcast-one', 'podcast-two', 'podcast-three'],
+      ))
+      expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Exported 3 shows.')
+    })
+
+    it('exports every match with the current search and filters, and no ids', async () => {
+      renderPage('/app/podcast-database?q=sustainability&email=verified&activity=last_year&guests=yes&lang=en&sort=audience')
+      await screen.findByText('The Founder Show')
+      fireEvent.click(screen.getByRole('button', { name: 'Export all 1 result' }))
+
+      await waitFor(() => expect(mockedExport).toHaveBeenCalledTimes(1))
+      const [calledWorkspace, filters, ids] = mockedExport.mock.calls[0]
+      expect(calledWorkspace).toBe(workspaceId)
+      expect(filters).toEqual(expect.objectContaining({
+        search: 'sustainability',
+        contact: 'verified',
+        activity: 'last_year',
+        guests: 'yes',
+        language: 'en',
+        sort: 'audience',
+      }))
+      expect(filters).not.toHaveProperty('page')
+      expect(ids).toBeUndefined()
+      // The export reads the same filters the list was loaded with.
+      const listFilters = { ...mockedCatalog.mock.calls.at(-1)?.[1] }
+      delete listFilters.page
+      delete listFilters.pageSize
+      expect(filters).toEqual(listFilters)
+    })
+
+    it('disables the button and shows progress while the file is made', async () => {
+      let finish: (value: Awaited<ReturnType<typeof exportWorkspacePodcastCatalog>>) => void = () => undefined
+      mockedExport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      renderPage()
+      await screen.findByText('The Founder Show')
+      fireEvent.click(screen.getByRole('button', { name: 'Export all 1 result' }))
+
+      const busy = await screen.findByRole('button', { name: 'Exporting…' })
+      expect(busy).toBeDisabled()
+      fireEvent.click(busy)
+      expect(mockedExport).toHaveBeenCalledTimes(1)
+
+      await act(async () => finish({ blob: new Blob(['x']), filename: 'podcasts-all.csv', rowCount: 1 }))
+      expect(await screen.findByRole('button', { name: 'Export all 1 result' })).toBeEnabled()
+      expect(vi.mocked(toast.success)).toHaveBeenCalledWith('Exported 1 show.')
+    })
+
+    it('says why an export failed', async () => {
+      mockedExport.mockRejectedValueOnce(Object.assign(new Error('12,000 shows match. Narrow the search.'), { code: 'EXPORT_TOO_LARGE' }))
+      renderPage()
+      await screen.findByText('The Founder Show')
+      fireEvent.click(screen.getByRole('button', { name: 'Export all 1 result' }))
+      await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith('12,000 shows match. Narrow the search.'))
+    })
+
+    it('refuses up front a match larger than one export holds', async () => {
+      mockedCatalog.mockResolvedValue({ ...catalogResponse, pagination: { page: 1, page_size: 24, total: 12_000, total_pages: 500 } } as never)
+      renderPage()
+      await screen.findByText('The Founder Show')
+      expect(screen.getByRole('button', { name: 'Export all 12,000 results' })).toBeDisabled()
+    })
+
+    it('offers no export to members', async () => {
+      mockedUseAuth.mockReturnValue({
+        user: { id: userId },
+        workspace: { id: workspaceId, name: 'Acme Workspace' },
+        membership: { role: 'member' },
+        isPlatformAdmin: false,
+      } as never)
+      renderPage()
+      await screen.findByText('The Founder Show')
+      expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument()
+    })
   })
 
   it('gives members without add rights the details as their one action', async () => {

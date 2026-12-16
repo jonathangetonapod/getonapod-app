@@ -24,8 +24,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // already unscheduled and its sending switched off (2026-11-04).
   // 124 and 122 with the remote MCP server for agents (2026-11-30).
   // 125 and 123 with self-serve workspace sign-up (2026-12-06).
-  changedFunctions: 125,
-  deployedFunctions: 123,
+  // 126 and 124 with the Podcast Database CSV export (2026-12-16).
+  changedFunctions: 126,
+  deployedFunctions: 124,
   excludedFunctions: 2,
   // 45 after the legacy Email Bison inbox, matching experiments, and other
   // admin-era functions with no caller in the app, the other functions, the
@@ -121,7 +122,10 @@ const EXPECTED_COUNTS = Object.freeze({
   // 251: _shared/clientNotify.test.ts, for per-kind client email
   // preferences (2026-12-06).
   // 253: _shared/clientImages.ts and its test, for client photos and logos
-  edgeTypeScriptFiles: 253,
+  // 258: workspace-podcast-catalog-export/index.ts, and
+  // _shared/podcastCatalogQuery.ts and _shared/podcastCsv.ts with their Deno
+  // tests, for the Podcast Database CSV export (2026-12-16).
+  edgeTypeScriptFiles: 258,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([
@@ -273,6 +277,7 @@ const EXPECTED_EXPLICIT_JWT_FUNCTIONS = Object.freeze([
   'workspace-host-relationships',
   'workspace-client-shortlist',
   'workspace-podcast-catalog',
+  'workspace-podcast-catalog-export',
   'workspace-clients',
   'workspace-guest-resources',
   'workspace-credit-checkout',

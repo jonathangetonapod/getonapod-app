@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Download, Loader2, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /*
@@ -12,12 +12,17 @@ export const PodcastSelectionBar = ({
   onClear,
   onAdd,
   onAddElsewhere,
+  onExport,
+  exporting = false,
 }: {
   count: number
   clientShortName: string | null
   onClear: () => void
   onAdd: () => void
   onAddElsewhere?: () => void
+  /** Download the selected shows as CSV. */
+  onExport?: () => void
+  exporting?: boolean
 }) => {
   if (count === 0) return null
   return (
@@ -33,6 +38,14 @@ export const PodcastSelectionBar = ({
         {onAddElsewhere && (
           <Button type="button" variant="outline" size="sm" onClick={onAddElsewhere}>
             <span className="sm:hidden">Other</span><span className="hidden sm:inline">Add elsewhere</span>
+          </Button>
+        )}
+        {onExport && (
+          <Button type="button" variant="outline" size="sm" onClick={onExport} disabled={exporting} aria-busy={exporting}>
+            {exporting
+              ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1.5" aria-hidden="true" />
+              : <Download className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />}
+            <span className="sr-only sm:not-sr-only">{exporting ? 'Exporting…' : 'Export CSV'}</span>
           </Button>
         )}
         <Button type="button" size="sm" onClick={onAdd}>

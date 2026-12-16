@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { supabase } from '@/lib/supabase'
-import { getWorkspacePodcastCatalog } from '@/services/workspacePodcastCatalog'
+import { exportWorkspacePodcastCatalog, getWorkspacePodcastCatalog } from '@/services/workspacePodcastCatalog'
 
 vi.mock('@/lib/supabase', () => ({
   supabase: { functions: { invoke: vi.fn() } },
@@ -148,5 +148,111 @@ describe('workspacePodcastCatalog service', () => {
     await expect(getWorkspacePodcastCatalog(workspaceId)).rejects.toThrow(
       'did not match the workspace address',
     )
+  })
+
+  describe('CSV export', () => {
+    const csvResponse = (body: string, rows: number) => new Response(body, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="podcasts-sustainability-2026-12-16.csv"',
+        'X-Export-Row-Count': String(rows),
+      },
+    })
+
+    it('exports every match with the same filters the list sends, and no page', async () => {
+      invoke.mockResolvedValueOnce({ data: 'Show name\r\n', error: null, response: csvResponse('', 763) } as never)
+
+      const result = await exportWorkspacePodcastCatalog(workspaceId.toUpperCase(), {
+        search: ' sustainability ',
+        category: 'business|marketing',
+        excludeTerms: 'crypto',
+        b2bFit: 'good',
+        listeners: 'founders',
+        contact: 'verified',
+        activity: 'last_year',
+        guests: 'yes',
+        research: 'saved',
+        language: 'en',
+        region: 'us',
+        sort: 'audience',
+      })
+
+      expect(invoke).toHaveBeenCalledWith('workspace-podcast-catalog-export', {
+        body: {
+          workspace_id: workspaceId,
+          search: 'sustainability',
+          category: 'business|marketing',
+          contact: 'verified',
+          activity: 'last_year',
+          audience: 'all',
+          guests: 'yes',
+          research: 'saved',
+          exclude_terms: 'crypto',
+          b2b_fit: 'good',
+          audiences: 'founders',
+          language: 'en',
+          region: 'us',
+          sort: 'audience',
+        },
+      })
+      expect(result.filename).toBe('podcasts-sustainability-2026-12-16.csv')
+      expect(result.rowCount).toBe(763)
+      expect(result.blob.type).toBe('text/csv;charset=utf-8')
+    })
+
+    it('exports exactly the selected shows', async () => {
+      invoke.mockResolvedValueOnce({ data: '\uFEFFShow name\r\n', error: null, response: csvResponse('', 3) } as never)
+
+      await exportWorkspacePodcastCatalog(workspaceId, { sort: 'name' }, ['pd_a', 'pd_b', 'pd_c'])
+
+      expect(invoke).toHaveBeenCalledWith('workspace-podcast-catalog-export', {
+        body: expect.objectContaining({ workspace_id: workspaceId, podcast_ids: ['pd_a', 'pd_b', 'pd_c'], sort: 'name' }),
+      })
+    })
+
+    // jsdom's Blob has no arrayBuffer(); FileReader reads the bytes the browser saves.
+    const blobBytes = (blob: Blob) => new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(blob)
+    })
+
+    it('keeps exactly one BOM at the start of the file', async () => {
+      invoke.mockResolvedValueOnce({ data: 'Show name\r\nCaf\u00e9,1\r\n', error: null, response: csvResponse('', 1) } as never)
+      const withoutBom = await blobBytes((await exportWorkspacePodcastCatalog(workspaceId)).blob)
+      expect(Array.from(withoutBom.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf])
+      expect(Array.from(withoutBom.slice(3, 6))).not.toEqual([0xef, 0xbb, 0xbf])
+
+      invoke.mockResolvedValueOnce({ data: '\uFEFFShow name\r\n', error: null, response: csvResponse('', 0) } as never)
+      const withBom = await blobBytes((await exportWorkspacePodcastCatalog(workspaceId)).blob)
+      expect(Array.from(withBom.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf])
+      expect(Array.from(withBom.slice(3, 6))).not.toEqual([0xef, 0xbb, 0xbf])
+    })
+
+    it('falls back to its own filename when the header is missing or odd', async () => {
+      invoke.mockResolvedValueOnce({
+        data: 'x',
+        error: null,
+        response: new Response('', { headers: { 'Content-Disposition': 'attachment; filename="../evil.sh"' } }),
+      } as never)
+      const result = await exportWorkspacePodcastCatalog(workspaceId)
+      expect(result.filename).toMatch(/^podcasts-all-\d{4}-\d{2}-\d{2}\.csv$/u)
+      expect(result.rowCount).toBeNull()
+    })
+
+    it('surfaces the server refusal', async () => {
+      const refusal = new Response(JSON.stringify({ error: '12,000 shows match. Narrow the search.', code: 'EXPORT_TOO_LARGE' }), {
+        status: 422,
+        headers: { 'Content-Type': 'application/json' },
+      })
+      invoke.mockResolvedValueOnce({ data: null, error: Object.assign(new Error('Edge Function returned a non-2xx status code'), { context: refusal }) } as never)
+
+      await expect(exportWorkspacePodcastCatalog(workspaceId)).rejects.toMatchObject({
+        message: '12,000 shows match. Narrow the search.',
+        code: 'EXPORT_TOO_LARGE',
+        status: 422,
+      })
+    })
   })
 })

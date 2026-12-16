@@ -1,4 +1,4 @@
-import { LayoutGrid, List, RefreshCw } from 'lucide-react'
+import { Download, LayoutGrid, List, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -11,6 +11,46 @@ import { cn } from '@/lib/utils'
 import type { WorkspacePodcastCatalogSort } from '@/services/workspacePodcastCatalog'
 
 export type CatalogView = 'list' | 'cards'
+
+/** "Export all N results": every show the search and filters match. */
+export interface CatalogExportAll {
+  onExport: () => void
+  exporting: boolean
+  /** Why it cannot run right now (too many shows, none); null when it can. */
+  disabledReason: string | null
+}
+
+const ExportAllButton = ({ total, exportAll }: { total: number; exportAll: CatalogExportAll }) => {
+  const disabled = exportAll.exporting || exportAll.disabledReason !== null
+  const button = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-9"
+      onClick={exportAll.onExport}
+      disabled={disabled}
+      aria-busy={exportAll.exporting}
+    >
+      {exportAll.exporting
+        ? <Loader2 className="h-4 w-4 animate-spin sm:mr-1.5" aria-hidden="true" />
+        : <Download className="h-4 w-4 sm:mr-1.5" aria-hidden="true" />}
+      <span className="sr-only sm:not-sr-only">
+        {exportAll.exporting ? 'Exporting…' : `Export all ${total.toLocaleString()} ${total === 1 ? 'result' : 'results'}`}
+      </span>
+    </Button>
+  )
+  if (!exportAll.disabledReason || exportAll.exporting) return button
+  // A disabled button takes no pointer events, so the reason hangs off a wrapper.
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{button}</span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">{exportAll.disabledReason}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 /*
  * One line over the results: how many, how fresh, and how they are laid out
@@ -34,6 +74,7 @@ export const PodcastResultsHeader = ({
   onViewChange,
   sort,
   onSortChange,
+  exportAll,
 }: {
   selectable: boolean
   allPageSelected: boolean
@@ -53,6 +94,8 @@ export const PodcastResultsHeader = ({
   onViewChange: (view: CatalogView) => void
   sort: WorkspacePodcastCatalogSort
   onSortChange: (sort: WorkspacePodcastCatalogSort) => void
+  /** Owners and admins only; left out, there is no export button. */
+  exportAll?: CatalogExportAll
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -95,6 +138,7 @@ export const PodcastResultsHeader = ({
       </div>
     </div>
     <div className="flex items-center gap-2">
+      {exportAll && <ExportAllButton total={total} exportAll={exportAll} />}
       <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Refresh podcast database" onClick={onRefresh} disabled={fetching}>
         <RefreshCw className={cn('h-4 w-4', fetching && 'animate-spin')} />
       </Button>

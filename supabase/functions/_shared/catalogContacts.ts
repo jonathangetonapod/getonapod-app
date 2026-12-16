@@ -1,3 +1,6 @@
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3'
+
+import { HttpError } from './httpError.ts'
 import { linkedinProfileUrl } from './hostContactDiscovery.ts'
 
 export interface CatalogDirectContact {
@@ -22,4 +25,27 @@ export function withCurrentCatalogContacts(
       direct_linkedin_url: linkedinProfileUrl(contact?.provider_reference),
     }
   })
+}
+
+/**
+ * Catalogue rows with their current verified host contact, read for these
+ * rows only. Call it after the workspace check: contacts are the paid part of
+ * the shared catalogue.
+ */
+export async function withLoadedCatalogContacts(
+  admin: SupabaseClient,
+  items: Array<Record<string, unknown>>,
+): Promise<Array<Record<string, unknown>>> {
+  const ids = items.map(item => item.podcast_id).filter((id): id is string => typeof id === 'string')
+  let currentContacts: CatalogDirectContact[] = []
+  if (ids.length) {
+    const { data: contacts, error: contactsError } = await admin
+      .from('podcast_direct_contacts')
+      .select('email,last_verified_at,provider_reference,podcast:podcasts!inner(podscan_id)')
+      .eq('verification_status', 'verified')
+      .in('podcast.podscan_id', ids)
+    if (contactsError) throw new HttpError(500, 'PODCAST_CATALOG_UNAVAILABLE', 'The shared podcast contacts could not be loaded')
+    currentContacts = (contacts ?? []) as unknown as CatalogDirectContact[]
+  }
+  return withCurrentCatalogContacts(items, currentContacts)
 }
