@@ -27,6 +27,15 @@ export function withCurrentCatalogContacts(
   })
 }
 
+/*
+ * Ids per contacts query. The ids travel in the request URL
+ * (podcast.podscan_id=in.(...)), about 28 bytes each once encoded, and the
+ * gateway refuses a URL somewhere past 16 KB: a 1,000-row export batch
+ * (about 28 KB) failed while 313 rows (about 9 KB) went through. 200 keeps
+ * each URL near 6 KB.
+ */
+export const CONTACT_LOOKUP_CHUNK = 200
+
 /**
  * Catalogue rows with their current verified host contact, read for these
  * rows only. Call it after the workspace check: contacts are the paid part of
@@ -36,16 +45,16 @@ export async function withLoadedCatalogContacts(
   admin: SupabaseClient,
   items: Array<Record<string, unknown>>,
 ): Promise<Array<Record<string, unknown>>> {
-  const ids = items.map(item => item.podcast_id).filter((id): id is string => typeof id === 'string')
-  let currentContacts: CatalogDirectContact[] = []
-  if (ids.length) {
+  const ids = [...new Set(items.map(item => item.podcast_id).filter((id): id is string => typeof id === 'string'))]
+  const currentContacts: CatalogDirectContact[] = []
+  for (let start = 0; start < ids.length; start += CONTACT_LOOKUP_CHUNK) {
     const { data: contacts, error: contactsError } = await admin
       .from('podcast_direct_contacts')
       .select('email,last_verified_at,provider_reference,podcast:podcasts!inner(podscan_id)')
       .eq('verification_status', 'verified')
-      .in('podcast.podscan_id', ids)
+      .in('podcast.podscan_id', ids.slice(start, start + CONTACT_LOOKUP_CHUNK))
     if (contactsError) throw new HttpError(500, 'PODCAST_CATALOG_UNAVAILABLE', 'The shared podcast contacts could not be loaded')
-    currentContacts = (contacts ?? []) as unknown as CatalogDirectContact[]
+    currentContacts.push(...((contacts ?? []) as unknown as CatalogDirectContact[]))
   }
   return withCurrentCatalogContacts(items, currentContacts)
 }
