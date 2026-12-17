@@ -469,3 +469,13 @@ assert.match(readReplies, /outreach\.listReplies\(id, \{ limit: 100 \}\)/u)
 assert.match(readReplies, /MAX_REPLY_CAMPAIGNS/u)
 assert.doesNotMatch(readReplies, /\.(insert|update|upsert|delete)\(/u)
 assert.match(service, /action: 'campaign-replies'/u)
+
+// Two saves of the same show racing past the duplicate lookup (two tabs, two
+// teammates) end in one row: the primary-key conflict answers with the row
+// that won, never a second relationship and never a 500.
+const createAction = relationships.slice(
+  relationships.indexOf("if (action === 'create')"),
+  relationships.indexOf("workspace.host_relationship.created"),
+)
+assert.match(createAction, /error\?\.code === '23505' && requestedPodcastId/u)
+assert.match(createAction, /\{ relationship: winner, created: false \}/u)

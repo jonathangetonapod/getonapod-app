@@ -896,6 +896,14 @@ serve(async (req) => {
         summary,
         created_by: authContext.user.id,
       }).select('podcast_id, podcast_name, host_name, contact_email, manual_stage, summary, updated_at').single()
+      if (error?.code === '23505' && requestedPodcastId) {
+        // Another save of the same show landed between the lookup and this
+        // insert (two tabs, two teammates). The row it made is the answer.
+        const { data: winner } = await admin.from('workspace_host_relationships')
+          .select('podcast_id, podcast_name, host_name, contact_email, manual_stage, summary, updated_at')
+          .eq('workspace_id', workspaceId).eq('podcast_id', requestedPodcastId).maybeSingle()
+        if (winner) return jsonResponse(req, METHODS, 200, { relationship: winner, created: false })
+      }
       if (error || !data) {
         throw new HttpError(500, 'RELATIONSHIP_CREATE_FAILED', 'The relationship could not be created')
       }
