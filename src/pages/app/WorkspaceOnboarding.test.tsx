@@ -204,7 +204,7 @@ describe('WorkspaceOnboarding', () => {
     }))
     renderPage()
     expect(await screen.findByRole('radio', { name: /^All/u })).toHaveTextContent('All3')
-    expect(screen.getByRole('radio', { name: /^Needs chasing/u })).toHaveTextContent('Needs chasing1')
+    expect(screen.getByRole('radio', { name: /^Needs follow-up/u })).toHaveTextContent('Needs follow-up1')
     expect(screen.getByRole('radio', { name: /^In progress/u })).toHaveTextContent('In progress1')
     expect(screen.getByRole('radio', { name: /^Awaiting review/u })).toHaveTextContent('Awaiting review1')
     expect(screen.getAllByText('Not opened').length).toBeGreaterThan(0)

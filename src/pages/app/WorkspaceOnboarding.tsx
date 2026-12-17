@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Copy, ExternalLink, FilePlus2, Loader2, LogOut, MailWarning, Plus, RefreshCw, Search, Send, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { toast } from 'sonner'
+import ClientIntakeView from '@/components/onboarding/ClientIntakeView'
 import IntakeTable, { IntakeFilterStrip, type IntakeFilter, type IntakeRowAction } from '@/components/onboarding/IntakeTable'
 import NewIntakeDialog, { type CreatedIntake } from '@/components/onboarding/NewIntakeDialog'
 import OnboardingReviewDialog, { type OnboardingReviewComment } from '@/components/onboarding/OnboardingReviewDialog'
@@ -181,6 +182,26 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
     data?.workspace.logo_updated_at,
   )
   const emailConfigured = data?.email_delivery.configured !== false
+
+  /*
+   * Switching the working client (the header picker rewrites ?client=) must
+   * never leave the previous client's answers or actions on screen: the
+   * reviewer, link and confirmation dialogs close, and a link that arrives
+   * late for the previous client is not shown.
+   */
+  const clientFilterRef = useRef(clientFilter)
+  clientFilterRef.current = clientFilter
+  const belongsToCurrentClient = (instance: { client_id: string } | null | undefined) => (
+    !clientFilterRef.current || !instance || instance.client_id === clientFilterRef.current
+  )
+  const previousClientFilterRef = useRef(clientFilter)
+  useEffect(() => {
+    if (previousClientFilterRef.current === clientFilter) return
+    previousClientFilterRef.current = clientFilter
+    setSelectedInstanceId(null)
+    setInvitation(null)
+    setConfirmation(null)
+  }, [clientFilter])
 
   const detailQuery = useQuery({
     queryKey: [...queryKey, 'detail', selectedInstanceId || 'none'],
@@ -364,7 +385,7 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
         toast.warning(!result.delivery || result.delivery.status === 'unknown'
           ? 'Changes recorded. Email delivery is unknown. Check delivery before sending another message.'
           : 'Changes recorded and the link reopened, but the email did not send. Share the link below with the client.')
-        if (result.onboarding_url && result.instance) {
+        if (result.onboarding_url && result.instance && belongsToCurrentClient(result.instance)) {
           setInvitationEmailRequested(true)
           setInvitation({
             instance: result.instance,
@@ -413,7 +434,7 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
     },
     onSuccess: async (result, variables) => {
       const showLink = (emailRequested: boolean) => {
-        if (!result.onboarding_url || !result.instance) return
+        if (!result.onboarding_url || !result.instance || !belongsToCurrentClient(variables.instance)) return
         setInvitationEmailRequested(emailRequested)
         setInvitation({
           instance: result.instance,
@@ -608,6 +629,8 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
       }
     : undefined
   const hasDefaultTemplate = publishedTemplates.some((template) => template.is_default)
+  // On a client's page the current-intake card owns the primary action.
+  const clientHasCurrentIntake = Boolean(clientFilter) && visibleInstances.some((instance) => !instance.archived_at)
   // The reply-to field itself, which Settings scrolls to and focuses.
   const replyToSettingsHref = `${workspaceBaseHref}/settings#client-contact-email`
 
@@ -654,11 +677,11 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
     <WorkspaceLayout platformWorkspace={platformWorkspace}>
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div><h1 className="text-3xl font-bold tracking-tight">{filteredClient ? `${filteredClient.name} intake` : 'Client intake'}</h1><p className="mt-1 text-muted-foreground">{filteredClient ? 'Review this client’s intake and answers.' : 'Send clients a private intake form, track who has finished, and review answers.'}</p></div>
+          <div><h1 className="text-3xl font-bold tracking-tight">{filteredClient ? filteredClient.name : 'Client intake'}</h1><p className="mt-1 text-muted-foreground">{filteredClient ? 'Client intake' : 'Send clients a private intake form, track who has finished, and review answers.'}</p></div>
           <div className="flex flex-wrap gap-2">
             {filteredClient && <Button asChild variant="outline"><Link to={`${workspaceBaseHref}/clients/${filteredClient.id}`}>Back to client</Link></Button>}
             {canManage && (publishedTemplates.length > 0
-              ? <Button onClick={() => openNewIntake()}><Send className="mr-2 h-4 w-4" />New intake</Button>
+              ? <Button variant={clientHasCurrentIntake ? 'outline' : 'default'} onClick={() => openNewIntake()}><Send className="mr-2 h-4 w-4" />New intake</Button>
               : <Button onClick={() => openBuilder(data?.templates.find((template) => template.status !== 'archived') ?? null)}><Plus className="mr-2 h-4 w-4" />Set up a form</Button>)}
           </div>
         </div>
@@ -713,10 +736,33 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
             )}
 
             <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-              <TabsList><TabsTrigger value="instances">Intakes</TabsTrigger>{canManage && <TabsTrigger value="templates">Form templates</TabsTrigger>}</TabsList>
+              <TabsList><TabsTrigger value="instances">{clientFilter ? 'Intake' : 'Intakes'}</TabsTrigger>{canManage && <TabsTrigger value="templates">Form templates</TabsTrigger>}</TabsList>
               {/* The status strip lives inside this tab, so a filter can never
                   be chosen while the list it filters is off screen. */}
               <TabsContent value="instances">
+                {clientFilter ? (
+                  <ClientIntakeView
+                    key={clientFilter}
+                    workspaceId={workspaceId}
+                    queryKey={queryKey}
+                    clientId={clientFilter}
+                    clientName={filteredClient?.name ?? 'This client'}
+                    agencyName={data.workspace.name}
+                    instances={visibleInstances}
+                    templates={data.templates}
+                    now={now}
+                    canManage={canManage}
+                    canStartIntake={publishedTemplates.length > 0}
+                    emailConfigured={emailConfigured}
+                    busy={linkMutation.isPending}
+                    pendingEmailIds={new Set(visibleInstances.filter((instance) => hasPendingOnboardingEmail(workspaceId, instance.id)).map((instance) => instance.id))}
+                    preferredInstanceId={UUID_PATTERN.test(requestedInstanceId) ? requestedInstanceId : null}
+                    onNewIntake={() => openNewIntake(clientFilter)}
+                    onOpenTemplates={() => setTab('templates')}
+                    onAction={handleRowAction}
+                    onRefresh={refresh}
+                  />
+                ) : (
                 <Card>
                   <CardContent className="space-y-4 px-3 pt-6 sm:px-6">
                     {visibleInstances.length === 0 ? emptyState() : (
@@ -764,6 +810,7 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
                     )}
                   </CardContent>
                 </Card>
+                )}
               </TabsContent>
 
               {canManage && <TabsContent value="templates">

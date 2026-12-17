@@ -15,7 +15,8 @@ export const EXTEND_WITHIN_DAYS = 3
 const DAY_MS = 86_400_000
 
 export const intakeStatusLabels: Record<IntakeStatus, string> = {
-  chasing: 'Needs chasing',
+  // Staff-facing: the intake is not moving and someone should follow up.
+  chasing: 'Needs follow-up',
   in_progress: 'In progress',
   review: 'Awaiting review',
   approved: 'Approved',

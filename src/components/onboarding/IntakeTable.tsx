@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Archive, CalendarPlus, CheckCircle2, ClipboardCheck, Clock3, Copy, ExternalLink, Info, Link2, Mail, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react'
+import { Archive, CalendarPlus, ClipboardCheck, Copy, ExternalLink, Info, Mail, MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { intakeStatusMeta } from '@/components/onboarding/intakeStatusMeta'
+import { intakeActionAvailability } from '@/lib/clientIntake'
 import {
-  EXTEND_WITHIN_DAYS,
-  daysUntilExpiry,
   intakeLastActivity,
   intakeStatusLabels,
   relativeTime,
@@ -19,13 +19,6 @@ import type { OnboardingInstanceSummary, OnboardingTemplate } from '@/services/w
 
 export type IntakeFilter = 'all' | IntakeStatus | 'archived'
 
-const statusMeta: Record<IntakeStatus, { icon: typeof Clock3; tone: string; pill: string }> = {
-  chasing: { icon: AlertTriangle, tone: 'text-amber-600', pill: 'border-amber-200 bg-amber-50 text-amber-800' },
-  in_progress: { icon: Clock3, tone: 'text-violet-500', pill: 'border-violet-200 bg-violet-50 text-violet-700' },
-  review: { icon: ClipboardCheck, tone: 'text-amber-500', pill: 'border-amber-200 bg-amber-50 text-amber-800' },
-  approved: { icon: CheckCircle2, tone: 'text-emerald-500', pill: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
-  expired: { icon: Link2, tone: 'text-muted-foreground', pill: 'border-slate-200 bg-slate-50 text-slate-600' },
-}
 
 const STRIP_ORDER: IntakeStatus[] = ['chasing', 'in_progress', 'review', 'approved', 'expired']
 
@@ -46,7 +39,7 @@ export const IntakeFilterStrip = ({ value, onChange, counts }: StripProps) => (
     className="flex-wrap justify-start gap-2"
   >
     {(['all', ...STRIP_ORDER, ...(counts.archived > 0 ? ['archived' as const] : [])] as IntakeFilter[]).map((key) => {
-      const meta = key === 'all' || key === 'archived' ? null : statusMeta[key]
+      const meta = key === 'all' || key === 'archived' ? null : intakeStatusMeta[key]
       const Icon = meta?.icon
       const label = key === 'all' ? 'All' : key === 'archived' ? 'Archived' : intakeStatusLabels[key]
       return (
@@ -133,14 +126,10 @@ const IntakeTable = ({ instances, statusById, templates, now, canManage, emailCo
         </TableHeader>
         <TableBody>{instances.map((instance) => {
           const status = statusById.get(instance.id) ?? 'in_progress'
-          const meta = statusMeta[status]
-          const live = !instance.archived_at && ['invited', 'in_progress', 'changes_requested'].includes(instance.status)
-          const linkLive = live && status !== 'expired'
-          const expiresIn = daysUntilExpiry(instance, now)
-          const canExtend = live && (status === 'expired' || (expiresIn !== null && expiresIn <= EXTEND_WITHIN_DAYS))
-            || (instance.status === 'expired' && !instance.archived_at)
-          const deliveryUnconfirmed = pendingEmailIds?.has(instance.id) || ['unknown', 'pending'].includes(instance.delivery?.status ?? '')
-          const canRemind = !deliveryUnconfirmed && linkLive && (status === 'chasing' || status === 'in_progress')
+          const meta = intakeStatusMeta[status]
+          const { live, linkLive, canExtend, canRemind, deliveryUnconfirmed } = intakeActionAvailability(
+            instance, status, now, Boolean(pendingEmailIds?.has(instance.id)),
+          )
           const delivery = instance.delivery
           const reminded = remindedIds.has(instance.id)
           return (

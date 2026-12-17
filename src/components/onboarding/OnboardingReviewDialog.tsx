@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, ExternalLink, Loader2, MessageSquareWarning, Users } from 'lucide-react'
+import { CheckCircle2, Loader2, MessageSquareWarning, Users } from 'lucide-react'
+import IntakeAnswerValue from '@/components/onboarding/IntakeAnswerValue'
+import { assetsByQuestion as groupAssets, emptyAnswer } from '@/lib/intakeAnswers'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -7,10 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from '@/components/ui/textarea'
 import { onboardingStatusLabel } from '@/lib/onboardingActivity'
 import type {
-  OnboardingAsset,
   OnboardingAssignableMember,
   OnboardingInstanceDetail,
-  OnboardingQuestion,
 } from '@/services/workspaceOnboarding'
 
 export interface OnboardingReviewComment {
@@ -32,26 +32,6 @@ interface Props {
   onUpdateAssignments?: (membershipIds: string[]) => void
 }
 
-function emptyAnswer(answer: unknown): boolean {
-  return answer === undefined
-    || answer === null
-    || answer === ''
-    || (Array.isArray(answer) && answer.length === 0)
-}
-
-function displayAnswer(question: OnboardingQuestion, answer: unknown): string {
-  if (emptyAnswer(answer)) return 'Not answered'
-  if (question.type === 'yes_no') return answer === true ? 'Yes' : 'No'
-  if (question.type === 'single_select' && typeof answer === 'string') {
-    return question.options?.find((option) => option.id === answer)?.label ?? answer
-  }
-  if (question.type === 'multi_select' && Array.isArray(answer)) {
-    return answer.map((entry) => question.options?.find((option) => option.id === entry)?.label ?? String(entry)).join(', ')
-  }
-  if (question.type === 'image_upload' || question.type === 'document_upload') return 'Uploaded file'
-  return String(answer)
-}
-
 const OnboardingReviewDialog = ({
   open,
   detail,
@@ -67,13 +47,7 @@ const OnboardingReviewDialog = ({
   // A question can hold more than one file (earlier uploads survive a
   // replacement until purge), and keeping only the last one per question hid
   // the rest from the reviewer.
-  const assetsByQuestion = useMemo(() => {
-    const result = new Map<string, OnboardingAsset[]>()
-    for (const asset of detail?.assets ?? []) {
-      result.set(asset.question_id, [...(result.get(asset.question_id) ?? []), asset])
-    }
-    return result
-  }, [detail?.assets])
+  const assetsByQuestion = useMemo(() => groupAssets(detail?.assets), [detail?.assets])
   const [reviewing, setReviewing] = useState(false)
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [assigned, setAssigned] = useState<string[]>([])
@@ -194,27 +168,10 @@ const OnboardingReviewDialog = ({
                 {section.questions.map((question) => {
                   const answer = detail.answers[question.id]
                   const assets = assetsByQuestion.get(question.id) ?? []
-                  const unanswered = emptyAnswer(answer) && assets.length === 0
                   return (
                     <div key={question.id} className="rounded-xl border bg-muted/20 px-4 py-4 sm:px-5">
                       <dt className="text-sm font-semibold text-foreground">{question.label}</dt>
-                      <dd className={unanswered ? 'mt-2 text-sm italic text-muted-foreground' : 'mt-2 whitespace-pre-wrap text-base leading-7 text-foreground'}>
-                        {assets.length > 0 ? (
-                          <ul className="space-y-1">
-                            {assets.map((asset) => (
-                              <li key={asset.id}>
-                                {asset.signed_url ? (
-                                  <a className="inline-flex items-center gap-2 font-medium text-primary hover:underline" href={asset.signed_url} target="_blank" rel="noreferrer">
-                                    {asset.original_name}<ExternalLink className="h-4 w-4" />
-                                  </a>
-                                ) : (
-                                  <span className="text-muted-foreground">{asset.original_name} · preview unavailable</span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : displayAnswer(question, answer)}
-                      </dd>
+                      <IntakeAnswerValue question={question} answer={answer} assets={assets} />
                       {reviewing && (
                         <Textarea
                           className="mt-3 bg-background"
