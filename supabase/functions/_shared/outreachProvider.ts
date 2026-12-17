@@ -251,6 +251,22 @@ export interface ProviderReply {
   interested: boolean | null;
 }
 
+/**
+ * One message the team sent back to a host from the provider's inbox.
+ * `to_email` is the host it went to, which is how it joins that host's
+ * conversation.
+ */
+export interface ProviderTeamReply {
+  id: string;
+  campaign_id: string | null;
+  from_email: string | null;
+  from_name: string | null;
+  to_email: string | null;
+  subject: string | null;
+  body_text: string;
+  sent_at: string | null;
+}
+
 /** Longest reply body returned; quoted history makes some replies very long. */
 export const REPLY_BODY_MAX = 20_000;
 
@@ -387,6 +403,17 @@ export interface OutreachProvider {
     campaignId: string,
     options: { limit: number },
   ): Promise<{ replies: ProviderReply[]; complete: boolean }>;
+
+  /**
+   * Answers this workspace's team sent to hosts from the provider's inbox,
+   * newest first. Sequence steps are not included: only the replies a person
+   * wrote. Absent where the provider cannot tell them apart, and then a
+   * conversation's direction is unknown rather than guessed.
+   */
+  listTeamReplies?(
+    campaignId: string,
+    options: { limit: number },
+  ): Promise<{ replies: ProviderTeamReply[]; complete: boolean }>;
 
   /** The provider's own do-not-contact list. */
   blockAddress(email: string): Promise<void>;

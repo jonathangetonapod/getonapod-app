@@ -125,7 +125,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // 258: workspace-podcast-catalog-export/index.ts, and
   // _shared/podcastCatalogQuery.ts and _shared/podcastCsv.ts with their Deno
   // tests, for the Podcast Database CSV export (2026-12-16).
-  edgeTypeScriptFiles: 258,
+  // 260 with _shared/campaignConversations.ts and its test: who owes the
+  // next message in a client campaign conversation (2026-12-17).
+  edgeTypeScriptFiles: 260,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

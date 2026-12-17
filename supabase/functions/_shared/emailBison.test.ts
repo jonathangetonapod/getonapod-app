@@ -2,7 +2,7 @@
  * Email Bison adapter behaviour checked against the documented API
  * (https://dedi.emailbison.com/api/reference.openapi and docs.emailbison.com).
  */
-import { bisonReply, bisonSequenceSteps, bisonVariableNames, campaignLinkFor, EmailBisonProvider } from "./emailBison.ts";
+import { bisonReply, bisonSequenceSteps, bisonTeamReply, bisonVariableNames, campaignLinkFor, EmailBisonProvider } from "./emailBison.ts";
 import { type CampaignSpec, OutreachProviderError, plainTextFromHtml, replyBodyText } from "./outreachProvider.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -531,6 +531,30 @@ Deno.test("Bison campaign replies stop paging once the limit is reached and say 
     assertEquals(result.replies.length, 5, "trimmed to the limit");
     assert(!result.complete, "partial listing is not complete");
   });
+});
+
+Deno.test("Bison team replies read the sent folder and name the host they went to", async () => {
+  await withFetch((call) => {
+    assertEquals(call.url.pathname, "/api/campaigns/42/replies", "campaign-scoped replies endpoint");
+    assertEquals(call.url.searchParams.get("folder"), "sent", "sent folder only");
+    return {
+      body: page([
+        {
+          id: 11, campaign_id: 42, folder: "Sent", text_body: "Monday works.", date_received: "2026-11-23T10:00:00Z",
+          from_email_address: "Team@Agency.com", primary_to_email_address: "Pat@Show.FM",
+        },
+        { id: 12, campaign_id: 42, folder: "Sent", text_body: "older", date_received: "2026-11-22T10:00:00Z", to: [{ address: "ann@x.fm" }] },
+        { id: 13, campaign_id: 99, folder: "Sent", text_body: "other campaign", date_received: "2026-11-24T10:00:00Z" },
+      ], 1, 1),
+    };
+  }, async () => {
+    const result = await new EmailBisonProvider(ORIGIN, KEY).listTeamReplies("42", { limit: 50 });
+    assertEquals(result.replies.map((reply) => reply.id), ["11", "12"], "other campaign dropped, newest first");
+    assertEquals(result.replies[0].to_email, "pat@show.fm", "primary recipient, lowercased");
+    assertEquals(result.replies[1].to_email, "ann@x.fm", "first to address when the primary is missing");
+    assertEquals(result.replies[0].from_email, "team@agency.com", "team mailbox lowercased");
+  });
+  assertEquals(bisonTeamReply({ id: 5, folder: "Inbox" }, "42"), null, "a host's reply is not the team's");
 });
 
 Deno.test("a Bison reply row without a usable id is dropped", () => {

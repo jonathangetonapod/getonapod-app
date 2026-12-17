@@ -74,6 +74,7 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   supabase/functions/_shared/fitExplanations.test.ts \
   supabase/functions/_shared/guestResourceContent.test.ts \
   supabase/functions/_shared/inboxSdr.test.ts \
+  supabase/functions/_shared/campaignConversations.test.ts \
   supabase/functions/_shared/hostContactDiscovery.test.ts \
   supabase/functions/_shared/catalogContacts.test.ts \
   supabase/functions/_shared/podcastCatalogQuery.test.ts \

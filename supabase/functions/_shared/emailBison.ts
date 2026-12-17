@@ -31,6 +31,7 @@ import {
   type ProviderCampaign,
   type ProviderLead,
   type ProviderReply,
+  type ProviderTeamReply,
   type ProviderSchedule,
   type ProviderWorkspace,
   type SendingStatus,
@@ -386,6 +387,36 @@ export function bisonReply(row: Json, campaignId: string): ProviderReply | null 
     received_at: timestamp(row.date_received) ?? timestamp(row.created_at),
     automated: row.automated_reply === true,
     interested: typeof row.interested === "boolean" ? row.interested : null,
+  };
+}
+
+/**
+ * One sent-folder row -> the team's answer to a host. The host is the
+ * primary recipient; the lead record and the first `to` address stand in when
+ * an instance omits it. Rows from another campaign are dropped.
+ */
+export function bisonTeamReply(row: Json, campaignId: string): ProviderTeamReply | null {
+  const id = bisonId(row.id);
+  if (!id) return null;
+  const rowCampaignId = bisonId(row.campaign_id);
+  if (rowCampaignId && rowCampaignId !== campaignId) return null;
+  const folder = typeof row.folder === "string" ? row.folder.trim().toLowerCase() : "";
+  if (folder && folder !== "sent") return null;
+  const lead = record(row.lead);
+  const firstTo = Array.isArray(row.to) ? record(row.to[0]) : null;
+  const toEmail = text(row.primary_to_email_address, 320)?.toLowerCase()
+    ?? text(firstTo?.address, 320)?.toLowerCase()
+    ?? text(lead?.email, 320)?.toLowerCase()
+    ?? null;
+  return {
+    id,
+    campaign_id: rowCampaignId ?? campaignId,
+    from_email: text(row.from_email_address, 320)?.toLowerCase() ?? null,
+    from_name: text(row.from_name, 300),
+    to_email: toEmail,
+    subject: text(row.subject, 500),
+    body_text: replyBodyText(row.text_body, row.html_body),
+    sent_at: timestamp(row.date_received) ?? timestamp(row.created_at),
   };
 }
 
@@ -1152,6 +1183,29 @@ export class EmailBisonProvider implements OutreachProvider {
       return reply ? [reply] : [];
     });
     replies.sort((a, b) => (Date.parse(b.received_at ?? "") || 0) - (Date.parse(a.received_at ?? "") || 0));
+    return { replies: replies.slice(0, limit), complete: complete && replies.length <= limit };
+  }
+
+  /**
+   * `GET /campaigns/{id}/replies?folder=sent`: what the team answered from
+   * the Bison inbox. Sequence steps live in scheduled emails, not here, so
+   * every row is a person replying to a host.
+   */
+  async listTeamReplies(
+    campaignId: string,
+    options: { limit: number },
+  ): Promise<{ replies: ProviderTeamReply[]; complete: boolean }> {
+    const limit = Math.max(1, Math.min(500, Math.floor(options.limit)));
+    const { items, complete } = await this.pages(
+      `/campaigns/${encodeURIComponent(campaignId)}/replies`,
+      new URLSearchParams({ folder: "sent" }),
+      (rows) => rows.length >= limit,
+    );
+    const replies = items.flatMap((row) => {
+      const reply = bisonTeamReply(row, campaignId);
+      return reply ? [reply] : [];
+    });
+    replies.sort((a, b) => (Date.parse(b.sent_at ?? "") || 0) - (Date.parse(a.sent_at ?? "") || 0));
     return { replies: replies.slice(0, limit), complete: complete && replies.length <= limit };
   }
 

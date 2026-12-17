@@ -87,6 +87,23 @@ for (const handler of ['if (action === "inbox-list")', 'if (action === "inbox-dr
     `${handler} must exist and be handled before the generic client_id requirement`,
   )
 }
+// Client campaign conversations: counts run before the client gate; the
+// state write needs a campaign manager, checks the conversation is on this
+// client's campaign, never reaches the provider, and a draft-only row
+// carries no status.
+{
+  const countsIndex = edge.indexOf('if (action === "conversation-counts")')
+  assert.ok(countsIndex > 0 && countsIndex < genericParseIndex, 'conversation-counts must run before the generic client_id requirement')
+  const stateStart = edge.indexOf('if (action === "conversation-state")')
+  assert.ok(stateStart > genericParseIndex, 'conversation-state is client-scoped')
+  const stateEnd = edge.indexOf('if (action === "client-links-list")', stateStart)
+  const stateHandler = edge.slice(stateStart, stateEnd)
+  assert.match(stateHandler, /requireCampaignManager\(access\)/u)
+  assert.match(stateHandler, /conversationCampaignIds\(campaign, targets\)\.includes\(providerCampaignId\)/u)
+  assert.match(stateHandler, /status === null \? \{ status: "needs_reply", status_explicit: false \}/u)
+  assert.doesNotMatch(stateHandler, /integrationProvider|outreach\.|instantlyRequest|providerRequest/u, 'saving state must never touch the sending platform')
+  assert.doesNotMatch(stateHandler, /metadata: \{[^}]*draft_body/u, 'the audit log never carries draft text')
+}
 // Drafting and sending answers to hosts is retired (2026-10-26): both actions
 // refuse outright, and the auto-draft tick exits before any work or charge.
 assert.match(edge, /if \(action === "inbox-draft" \|\| action === "inbox-reply"\) \{\s*throw new HttpError\(410, "INBOX_REPLIES_RETIRED"/u)

@@ -11,6 +11,9 @@ import {
   setClientInstantlyCampaignLinks,
   getWorkspaceCampaignOverview,
   getWorkspaceCampaignReplies,
+  getCampaignConversationCounts,
+  getClientCampaignConversations,
+  saveCampaignConversationState,
   getWorkspaceRecentReplies,
   getWorkspaceCampaignSendingStatus,
   getWorkspaceMailboxes,
@@ -293,6 +296,60 @@ describe('workspaceCampaigns service', () => {
     expect(result.replies[0].target?.podcast_name).toBe('Tom & Jerry')
     expect(result.replies[0].body_text).toBe('Sounds good')
     expect(result.truncated).toBe(false)
+  })
+
+  it('reads one client\'s conversations and refuses an unreadable payload', async () => {
+    invoke.mockResolvedValueOnce({
+      data: {
+        supported: true, provider_label: 'Email Bison', direction_supported: true, direction_complete: true,
+        truncated: false, failed_campaigns: 0, can_edit: true, checked_at: '2026-12-17T10:00:00Z',
+        campaigns: [{ provider_campaign_id: '42', name: 'Outreach', is_default: true, read: true }],
+        conversations: [{
+          key: 'cc:1', provider_campaign_id: '42', host_email: 'pat@show.fm', status: 'needs_reply', status_source: 'derived',
+          unresolved_reason: null, automatic: false, interested: null, draft: null,
+          target: { id: 't', shortlist_podcast_id: 's', podcast_id: 'p', podcast_name: 'Tom &amp; Jerry', host_name: null },
+          messages: [{ id: 'in:1', direction: 'inbound', body_text: null }],
+        }],
+      },
+      error: null,
+    })
+    const result = await getClientCampaignConversations(workspaceId, clientId)
+    expect(invoke).toHaveBeenCalledWith('workspace-client-campaigns', {
+      body: { action: 'campaign-conversations', workspace_id: workspaceId, client_id: clientId },
+    })
+    expect(result.conversations[0].target?.podcast_name).toBe('Tom & Jerry')
+    expect(result.conversations[0].messages[0].body_text).toBe('')
+
+    invoke.mockResolvedValueOnce({ data: { supported: true }, error: null })
+    await expect(getClientCampaignConversations(workspaceId, clientId)).rejects.toThrow('could not be read')
+  })
+
+  it('reads the portfolio conversation counts', async () => {
+    invoke.mockResolvedValueOnce({ data: { supported: true, provider_label: 'Email Bison', counts: {}, checked_at: 'x' }, error: null })
+    const result = await getCampaignConversationCounts(workspaceId)
+    expect(invoke).toHaveBeenCalledWith('workspace-client-campaigns', {
+      body: { action: 'conversation-counts', workspace_id: workspaceId },
+    })
+    expect(result.partial_client_ids).toEqual([])
+    expect(result.uncounted).toBe(false)
+  })
+
+  it('saves a draft with no status in the payload, and a status with no draft', async () => {
+    invoke.mockResolvedValue({ data: { success: true, key: 'cc:1', status: null }, error: null })
+    await saveCampaignConversationState({ workspaceId, clientId, providerCampaignId: '42', hostEmail: 'pat@show.fm', draftBody: 'Hello' })
+    expect(invoke).toHaveBeenLastCalledWith('workspace-client-campaigns', {
+      body: {
+        action: 'conversation-state', workspace_id: workspaceId, client_id: clientId,
+        provider_campaign_id: '42', host_email: 'pat@show.fm', draft_body: 'Hello',
+      },
+    })
+    await saveCampaignConversationState({ workspaceId, clientId, providerCampaignId: '42', hostEmail: 'pat@show.fm', status: 'closed' })
+    expect(invoke).toHaveBeenLastCalledWith('workspace-client-campaigns', {
+      body: {
+        action: 'conversation-state', workspace_id: workspaceId, client_id: clientId,
+        provider_campaign_id: '42', host_email: 'pat@show.fm', status: 'closed',
+      },
+    })
   })
 
   it('reads the workspace recent replies and drops rows without a client', async () => {

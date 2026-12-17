@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { integrationProvider, integrationProviderLabel } from '@/lib/outreachProviders'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -19,7 +19,7 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { campaignErrorToast } from '@/lib/campaignErrorGuidance'
 import {
@@ -55,7 +55,10 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { ClientCampaignOverview } from '@/components/workspace/campaigns/ClientCampaignOverview'
+import { conversationCountsQueryKey, sendingHealth } from '@/lib/campaignConversations'
 import {
+  getCampaignConversationCounts,
   getWorkspaceCampaignOverview,
   saveWorkspaceCampaign,
   type WorkspaceClientCampaign,
@@ -72,6 +75,8 @@ import {
   wholeNumberOrNull,
 } from '@/lib/campaignDailyLimit'
 import { describeSyncFreshness } from '@/lib/syncFreshness'
+
+const PORTFOLIO_SCROLL_KEY = 'campaign-portfolio-scroll-v1'
 
 type CampaignFilter = 'all' | 'attention' | 'draft' | 'active' | 'paused' | 'completed'
 type CampaignStatus = 'Needs attention' | 'Draft' | 'Active' | 'Paused' | 'Completed'
@@ -120,10 +125,10 @@ const statusPriority: Record<CampaignStatus, number> = {
   Completed: 4,
 }
 
-type SortColumn = 'default' | 'name' | 'client' | 'status' | 'progress' | 'sent' | 'replies' | 'staged'
+type SortColumn = 'default' | 'name' | 'client' | 'status' | 'progress' | 'sent' | 'replies' | 'staged' | 'needs_reply' | 'opportunities'
 
 /** Sorting these opens on the largest value: the question is always "who has the most?". */
-const descendingFirst = new Set<SortColumn>(['progress', 'sent', 'replies', 'staged'])
+const descendingFirst = new Set<SortColumn>(['progress', 'sent', 'replies', 'staged', 'needs_reply', 'opportunities'])
 
 const statusClasses: Record<CampaignStatus, string> = {
   'Needs attention': 'border-amber-200 bg-amber-50 text-amber-800',
@@ -147,9 +152,13 @@ function summarizeCampaign(
   client: WorkspaceClient,
   campaign: WorkspaceClientCampaign | null,
   baseHref: string,
+  providerLabel: string,
 ): CampaignSummary {
   const missingContacts = campaign?.target_counts.needs_contact || 0
-  const status: CampaignStatus = campaign?.status === 'attention'
+  // One rule for "sending needs a person": the overview's warning styling
+  // reads the same sendingHealth, so the count here and the warning there
+  // cannot disagree.
+  const status: CampaignStatus = sendingHealth(campaign, providerLabel).needsAttention
     ? 'Needs attention'
     : campaign?.status === 'active'
       ? 'Active'
@@ -213,7 +222,11 @@ function campaignListMetrics(summary: CampaignSummary) {
   }
 }
 
-function sortValue(summary: CampaignSummary, column: SortColumn): string | number {
+function initialsOf(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?'
+}
+
+function sortValue(summary: CampaignSummary, column: SortColumn, needsReply: (clientId: string) => number | null): string | number {
   const metrics = campaignListMetrics(summary)
   switch (column) {
     case 'name':
@@ -232,6 +245,11 @@ function sortValue(summary: CampaignSummary, column: SortColumn): string | numbe
       return metrics.replies ?? -1
     case 'staged':
       return metrics.staged
+    // Unknown sorts below a real zero, as "—" does everywhere else.
+    case 'needs_reply':
+      return needsReply(summary.client.id) ?? -1
+    case 'opportunities':
+      return metrics.opportunities ?? -1
     default:
       return 0
   }
@@ -316,6 +334,15 @@ const WorkspaceCampaigns = ({
     retry: false,
     staleTime: 15_000,
   })
+  const countsEnabled = Boolean(campaignOverviewQuery.data?.integration?.connected)
+    && (campaignOverviewQuery.data?.campaigns || []).some((campaign) => Boolean(campaign.instantly_campaign_id))
+  const conversationCountsQuery = useQuery({
+    queryKey: conversationCountsQueryKey(workspaceId),
+    queryFn: () => getCampaignConversationCounts(workspaceId),
+    enabled: Boolean(workspaceId) && countsEnabled,
+    retry: false,
+    staleTime: 60_000,
+  })
   const providerBackedCampaigns = useMemo(() => (
     (campaignOverviewQuery.data?.campaigns || []).filter((campaign) => Boolean(campaign.instantly_campaign_id))
   ), [campaignOverviewQuery.data?.campaigns])
@@ -349,13 +376,14 @@ const WorkspaceCampaigns = ({
   // whose payloads were never rendered. Their only visible effect was a spinner
   // per row and, when one failed, an "Unavailable" badge on a campaign whose
   // data was loaded and fine.
+  const overviewProviderLabel = integrationProviderLabel(campaignOverviewQuery.data?.integration || null)
   const summaries = campaignEntries.map(({ campaign, client }) => summarizeCampaign(
     client,
     campaign,
     baseHref,
+    overviewProviderLabel,
   ))
 
-  const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<CampaignFilter>('all')
   // 'default' is the needs-attention-first order, and is what the page opens on.
   const [sort, setSort] = useState<{ column: SortColumn; direction: 'asc' | 'desc' }>({
@@ -368,14 +396,42 @@ const WorkspaceCampaigns = ({
    * is on screen.
    */
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigationType = useNavigationType()
   const clientGroupFilter = (searchParams.get('client') || '').toLowerCase() || 'all'
+  // Search lives in the address too, so Back from a client finds it as left.
+  const search = searchParams.get('q') || ''
+  const setSearch = (value: string) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (value) next.set('q', value)
+      else next.delete('q')
+      return next
+    }, { replace: true })
+  }
+  /*
+   * Opening a client and returning to All clients are both pushed, so Back
+   * and Forward move between them. The client's own view, panel and filter
+   * belong to that client and are dropped when the scope changes; the
+   * portfolio search is kept.
+   */
   const setClientGroupFilter = (value: string) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current)
       if (value === 'all') next.delete('client')
       else next.set('client', value)
+      next.delete('view')
+      next.delete('conversation')
+      next.delete('automatic')
       return next
-    }, { replace: true })
+    })
+  }
+  const openClient = (clientId: string) => {
+    try {
+      window.sessionStorage.setItem(PORTFOLIO_SCROLL_KEY, String(Math.round(window.scrollY)))
+    } catch {
+      // Position is a nicety; the list still opens without storage.
+    }
+    setClientGroupFilter(clientId)
   }
   const [assignOpen, setAssignOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
@@ -394,6 +450,7 @@ const WorkspaceCampaigns = ({
   const [selectedSenderAccounts, setSelectedSenderAccounts] = useState<Set<string>>(new Set())
 
   const integration = campaignOverviewQuery.data?.integration || null
+  const connectionFirst = campaignOverviewQuery.isSuccess && !integration?.connected
   const canManageCampaigns = Boolean(campaignOverviewQuery.data?.can_manage_campaigns)
   const [deleteTarget, setDeleteTarget] = useState<DeleteCampaignTarget | null>(null)
   const sendingAccounts = integration?.accounts || []
@@ -492,6 +549,27 @@ const WorkspaceCampaigns = ({
     item.value,
     scopedSummaries.filter((summary) => statusMatches(summary, item.value)).length,
   ])) as Record<CampaignFilter, number>
+  const countsData = conversationCountsQuery.data
+  const needsReplyCount = (clientId: string): number | null => {
+    const counts = countsData?.counts?.[clientId]
+    return counts ? counts.needs_reply : null
+  }
+  /*
+   * A count, or why there is none: still reading, not counted (past the
+   * per-request bound or a failed read), or no platform that lists replies.
+   * A missing count is never shown as zero.
+   */
+  const needsReplyFor = (clientId: string): { value: number | null; label: string; title?: string } => {
+    const value = needsReplyCount(clientId)
+    if (value !== null) {
+      const partial = countsData?.partial_client_ids.includes(clientId)
+      return { value, label: `${value}${partial ? '+' : ''}`, title: partial ? 'Counted from the newest replies only' : undefined }
+    }
+    if (countsEnabled && conversationCountsQuery.isLoading) return { value: null, label: '…', title: 'Counting conversations' }
+    if (conversationCountsQuery.error) return { value: null, label: '—', title: 'Conversation counts could not be read' }
+    if (countsData?.failed_client_ids.includes(clientId)) return { value: null, label: '—', title: 'This client’s replies could not be read' }
+    return { value: null, label: '—', title: countsData?.uncounted ? 'Not counted: open the client to see its conversations' : undefined }
+  }
   const filteredSummaries = scopedSummaries.filter((summary) => {
     const matchesSearch = !normalizedSearch
       || summary.client.name.toLowerCase().includes(normalizedSearch)
@@ -508,13 +586,31 @@ const WorkspaceCampaigns = ({
     if (sort.column === 'default') {
       return statusPriority[left.status] - statusPriority[right.status] || byClient
     }
-    const leftValue = sortValue(left, sort.column)
-    const rightValue = sortValue(right, sort.column)
+    const leftValue = sortValue(left, sort.column, needsReplyCount)
+    const rightValue = sortValue(right, sort.column, needsReplyCount)
     const ordered = typeof leftValue === 'number' && typeof rightValue === 'number'
       ? leftValue - rightValue
       : String(leftValue).localeCompare(String(rightValue))
     return (sort.direction === 'asc' ? ordered : -ordered) || byClient
   })
+
+  // Back from a client returns to the list where it was left.
+  const portfolioReady = clientGroupFilter === 'all' && !clientsLoading && !campaignOverviewQuery.isLoading
+  const restoredScroll = useRef(false)
+  useLayoutEffect(() => {
+    if (!portfolioReady || restoredScroll.current) return
+    restoredScroll.current = true
+    if (navigationType !== 'POP') return
+    try {
+      const saved = Number(window.sessionStorage.getItem(PORTFOLIO_SCROLL_KEY))
+      if (Number.isFinite(saved) && saved > 0) window.scrollTo(0, saved)
+    } catch {
+      // Without storage the list opens at the top.
+    }
+  }, [navigationType, portfolioReady])
+  useEffect(() => {
+    if (clientGroupFilter !== 'all') restoredScroll.current = false
+  }, [clientGroupFilter])
 
   const syncFreshness = useMemo(
     () => describeSyncFreshness(scopedSummaries.map((summary) => summary.campaign?.last_synced_at), Date.now(), providerName),
@@ -646,392 +742,8 @@ const WorkspaceCampaigns = ({
     && unassignedProviderCampaigns.length > 0 && availableCampaignClients.length > 0
   const scopeLabel = filteredClient ? `For ${filteredClient.name}` : 'All clients'
 
-  if (clientsError) {
-    return (
-      <Card>
-        <CardContent className="flex min-h-52 flex-col items-center justify-center gap-3 text-center">
-          <AlertCircle className="h-8 w-8 text-destructive" />
-          <div><p className="font-semibold">Campaign clients could not be loaded</p><p className="text-sm text-muted-foreground">{clientsError.message}</p></div>
-          <Button variant="outline" onClick={onRetryClients}>Try again</Button>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return (
-    <div className="space-y-5">
-      <OutreachConnectionCard workspaceId={workspaceId} />
-
-      {campaignOverviewQuery.data?.provider_campaigns_error && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div><p className="font-medium">{providerName} campaigns could not be refreshed</p><p className="mt-0.5 text-amber-800">{campaignOverviewQuery.data.provider_campaigns_error}</p></div>
-        </div>
-      )}
-
-      {/* The scope everything below is showing, stats and table alike. The
-          client comes from the header's Working on or the table's filter,
-          which are the same choice. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        {filteredClient ? (
-          <p className="inline-flex w-fit flex-wrap items-center gap-x-2 gap-y-1 rounded-full border bg-muted/30 px-3 py-1 text-sm">
-            <span>Showing campaigns for <span className="font-semibold">{filteredClient.name}</span></span>
-            <span aria-hidden="true" className="text-muted-foreground">·</span>
-            <button type="button" className="font-medium text-primary hover:underline" onClick={() => setClientGroupFilter('all')}>Show all clients</button>
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Showing campaigns for all clients</p>
-        )}
-        {/* With no campaigns in view, the empty state below carries these. */}
-        {canManageCampaigns && scopedSummaries.length > 0 && (
-          <div className="flex flex-wrap items-start gap-2">
-            {canAssign && (
-              <Button type="button" variant="outline" onClick={() => setAssignOpen(true)}>Assign campaigns</Button>
-            )}
-            <div className="flex flex-col items-start gap-1 sm:items-end">
-              <Button
-                onClick={() => openCreateFor(null)}
-                disabled={clientsLoading || campaignOverviewQuery.isLoading || Boolean(newCampaignBlockedReason)}
-                title={newCampaignBlockedReason ?? undefined}
-              >
-                <Plus className="mr-2 h-4 w-4" />New campaign
-              </Button>
-              {newCampaignBlockedReason && <p className="text-xs text-muted-foreground">{newCampaignBlockedReason}</p>}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Four zeros for a scope with no campaign read as four results. */}
-      {scopedSummaries.length === 0 ? (
-        !campaignOverviewQuery.isLoading && !clientsLoading && (
-          <p className="text-sm text-muted-foreground">Stats appear once a campaign starts sending.</p>
-        )
-      ) : (
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={`Campaign stats, ${scopeLabel.toLowerCase()}`}>
-        <SummaryMetric label="Active campaigns" value={activeCount} detail={`Sending now · ${scopeLabel}`} icon={CheckCircle2} />
-        <SummaryMetric label="Emails sent" value={sentCount} detail={`Synced from ${providerName} · ${scopeLabel}`} icon={Mail} />
-        <SummaryMetric
-          label="Opportunities"
-          value={integration?.connected ? opportunityCount : '—'}
-          detail={!integration?.connected
-            ? `Available after ${providerName} sync`
-            : replyCount === 0
-              ? 'No replies yet'
-              : `${replyRate} of ${contactedCount} contacted replied`}
-          icon={MessageSquare}
-        />
-        {/* Bounces and unsubscribes were collected on every sync and shown
-            nowhere. A rising bounce rate is the signal that a sending domain
-            is burning, and it arrives before Instantly disables anything. */}
-        <SummaryMetric
-          label="Bounce rate"
-          value={integration?.connected ? bounceRate : '—'}
-          detail={!integration?.connected
-            ? `Available after ${providerName} sync`
-            : analyticsTotals.sent === 0
-              ? 'No emails sent yet'
-              : bouncedCount === 0 && unsubscribedCount === 0
-                ? 'No bounces recorded'
-                : `${bouncedCount} bounced · ${unsubscribedCount} unsubscribed`}
-          icon={AlertCircle}
-          tone={bounceAlarm ? 'alarm' : undefined}
-        />
-      </div>
-      )}
-
-      {/* Every number above arrives only when somebody presses Sync with Instantly,
-          and without this they look equally current at one minute or one
-          fortnight old. */}
-      {/* Shown while the numbers are shown — disconnecting deliberately leaves
-          campaigns sending, and hiding the staleness line with the connection
-          made week-old totals look as current as live ones. */}
-      {(integration?.connected || scopedSummaries.length > 0) && syncFreshness && (
-        <p className={`flex items-center gap-2 text-xs ${syncFreshness.stale ? 'font-medium text-amber-700' : 'text-muted-foreground'}`}>
-          {syncFreshness.stale && <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
-          {syncFreshness.label}
-        </p>
-      )}
-
-      {/* Pitches added to a campaign that was already live start sending on the
-          next window without anyone pressing launch. That is the one state on
-          this page where real hosts are being emailed right now, and it was
-          only ever a cell in a table. */}
-      {sendingNow.pitches > 0 && (
-        <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <p className="font-semibold">
-                {sendingNow.pitches} pitch{sendingNow.pitches === 1 ? '' : 'es'} {sendingNow.pitches === 1 ? 'is' : 'are'} already emailing hosts
-              </p>
-              <p className="mt-0.5 text-amber-800">
-                Added to {sendingNow.campaigns === 1 ? 'a campaign that was' : `${sendingNow.campaigns} campaigns that were`} already live, so {sendingNow.pitches === 1 ? 'it sends' : 'they send'} on the next window without a launch.
-              </p>
-            </div>
-          </div>
-          {sendingNow.href && (
-            <Button asChild size="sm" variant="outline" className="shrink-0 border-amber-300 bg-white hover:bg-amber-100">
-              <Link to={sendingNow.href}>Review{sendingNow.campaigns === 1 ? '' : ' first campaign'}<ArrowRight className="ml-2 h-4 w-4" /></Link>
-            </Button>
-          )}
-        </div>
-      )}
-
-      {/* Hosts' answers, across clients: without this, finding out whether
-          anyone replied meant opening every campaign. Reads the platform
-          only once opened. */}
-      {(integration?.connected || scopedSummaries.length > 0) && (
-        <RecentRepliesCard
-          workspaceId={workspaceId}
-          baseHref={baseHref}
-          providerName={providerName}
-          connected={Boolean(integration?.connected)}
-          clientId={filteredClient?.id ?? null}
-        />
-      )}
-
-      <Card className="overflow-hidden">
-        <div className="border-b border-border bg-muted/15 p-4">
-          <p className="mb-3 text-xs text-muted-foreground">
-            {integration?.connected || integration?.status === 'error'
-              ? `Every row is a real ${providerName} campaign assigned to one client.`
-              : 'Every row is a real campaign on your sending platform, assigned to one client.'}
-          </p>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            {/* The search box used to take every pixel the row would give it,
-                so a field holding a campaign name ran the width of the page
-                and pushed the status filters onto their own line. Bounded, so
-                it sits beside the client filter rather than swallowing it. */}
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
-              <Select value={clientGroupFilter} onValueChange={setClientGroupFilter}>
-                <SelectTrigger aria-label="Filter campaigns by client" className="w-full sm:w-56"><Users className="mr-2 h-4 w-4 text-muted-foreground" /><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All clients</SelectItem>
-                  {/* Every client that owns a listed campaign, not just the
-                      active ones: a paused client's still-sending campaign
-                      rendered a row this filter could never reach. */}
-                  {activeClients.map((client) => <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>)}
-                  {summaries
-                    .map((summary) => summary.client)
-                    .filter((client, index, list) => list.findIndex((item) => item.id === client.id) === index)
-                    .filter((client) => !activeClients.some((active) => active.id === client.id))
-                    .map((client) => <SelectItem key={client.id} value={client.id}>{client.name} (inactive)</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <div className="relative w-full sm:w-72">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns…" aria-label="Search campaigns" className="pl-9" />
-              </div>
-            </div>
-            <div className="flex max-w-full gap-2 overflow-x-auto pb-1 lg:pb-0" aria-label="Campaign status filters">
-              {filterLabels.map((item) => {
-                const count = filterCounts[item.value]
-                const warn = item.value === 'attention' && count > 0
-                return (
-                  <Button
-                    key={item.value}
-                    type="button"
-                    size="sm"
-                    variant={filter === item.value ? 'secondary' : 'ghost'}
-                    className="shrink-0"
-                    aria-pressed={filter === item.value}
-                    onClick={() => setFilter(item.value)}
-                  >
-                    {warn && <span className="mr-1.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />}
-                    {item.label} ({count})
-                  </Button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* The overview is what fills this table, so waiting on clients alone
-            flashed "No Instantly campaigns assigned yet" at anyone whose client
-            list resolved first. */}
-        {clientsLoading || campaignOverviewQuery.isLoading ? (
-          <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
-        ) : campaignOverviewQuery.error ? (
-          <div className="flex min-h-52 flex-col items-center justify-center gap-3 px-6 text-center">
-            <AlertCircle className="h-8 w-8 text-amber-600" />
-            {/* A failed read is not an empty list: this used to render "No
-                Instantly campaigns assigned yet" as fact on any error. */}
-            <div>
-              <h3 className="font-semibold">Campaigns could not be loaded</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{campaignOverviewQuery.error instanceof Error ? campaignOverviewQuery.error.message : 'The campaign overview could not be read.'}</p>
-            </div>
-            <Button type="button" variant="outline" onClick={() => void campaignOverviewQuery.refetch()}>Try again</Button>
-          </div>
-        ) : activeClients.length === 0 && summaries.length === 0 ? (
-          <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
-            <Mic2 className="h-9 w-9 text-muted-foreground/50" />
-            <h3 className="mt-3 font-semibold">No active clients</h3>
-            <p className="mt-1 max-w-sm text-sm text-muted-foreground">Add or reactivate a client before creating a podcast outreach campaign.</p>
-            <Button asChild variant="outline" className="mt-4"><Link to={`${baseHref}/clients`}>Open clients</Link></Button>
-          </div>
-        ) : scopedSummaries.length === 0 ? (
-          <div className="flex min-h-52 flex-col items-center justify-center px-6 text-center">
-            <PlugZap className="h-8 w-8 text-muted-foreground/50" />
-            {/* The connection card counts every campaign in Instantly; this
-                table lists only the ones assigned to a client. Saying "No
-                campaigns yet" beside "28 found" read as a broken sync. */}
-            <h3 className="mt-3 font-semibold">
-              {filteredClient
-                ? `${filteredClient.name} has no campaign yet`
-                : unassignedProviderCampaigns.length > 0
-                  ? `${unassignedProviderCampaigns.length} campaign${unassignedProviderCampaigns.length === 1 ? '' : 's'} found in ${providerName}, none assigned yet`
-                  : campaignOverviewQuery.data?.provider_campaigns_error
-                    ? 'No campaigns assigned yet'
-                    : 'No campaigns yet'}
-            </h3>
-            <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              {!integration?.connected
-                ? 'Connect a sending platform to create or assign a campaign.'
-                : unassignedProviderCampaigns.length > 0
-                  ? `Assign an existing campaign to ${filteredClient ? filteredClient.name : 'a client'}, or create a new one.`
-                  : `Create one${filteredClient ? '' : ' for a client'}. It is created in ${providerName} for you.`}
-            </p>
-            {canManageCampaigns && integration?.connected && (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {canAssign && (!filteredClient || availableCampaignClients.some((client) => client.id === filteredClient.id)) && (
-                  <Button type="button" onClick={() => setAssignOpen(true)}>Assign campaigns</Button>
-                )}
-                {availableCampaignClients.length > 0 && (!filteredClient || availableCampaignClients.some((client) => client.id === filteredClient.id)) && (
-                  <Button type="button" variant={canAssign ? 'outline' : 'default'} onClick={() => openCreateFor(filteredClient?.id ?? null)}>
-                    <Plus className="mr-2 h-4 w-4" />New campaign
-                  </Button>
-                )}
-                {filteredClient && (
-                  <Button type="button" variant="ghost" onClick={() => setClientGroupFilter('all')}>Show all clients</Button>
-                )}
-              </div>
-            )}
-          </div>
-        ) : filteredSummaries.length === 0 ? (
-          <div className="flex min-h-52 flex-col items-center justify-center px-6 text-center">
-            <Search className="h-8 w-8 text-muted-foreground/50" />
-            <h3 className="mt-3 font-semibold">No campaigns match this view</h3>
-            <p className="mt-1 text-sm text-muted-foreground">Clear the search or choose another status.</p>
-          </div>
-        ) : (
-          <>
-            <div className="space-y-3 p-3 md:hidden">
-              {filteredSummaries.map((summary) => {
-                const metrics = campaignListMetrics(summary)
-                return (
-                  <div key={summary.client.id} className="rounded-xl border p-4">
-                    <Link to={`${baseHref}/client-campaigns/${summary.client.id}`} className="block transition-colors hover:text-primary">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0"><p className="truncate font-semibold">{summary.campaign?.name || `${summary.client.name} Podcast Outreach`}</p><p className="truncate text-xs text-muted-foreground">{summary.client.name}</p></div>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          {summary.campaign?.provider_missing && (
-                            <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800">Not in {providerName}</Badge>
-                          )}
-                          <CampaignStatusBadge status={summary.status} />
-                        </span>
-                      </div>
-                    </Link>
-                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                      <div><p className="text-xs text-muted-foreground">Progress</p><p className="mt-1 font-medium">{metrics.progress === null ? '—' : `${metrics.progress}%`}</p></div>
-                      <div><p className="text-xs text-muted-foreground">Sent</p><p className="mt-1 font-medium">{metrics.sent.toLocaleString()}</p></div>
-                      <div className="col-span-2"><p className="text-xs text-muted-foreground">Replies</p><p className="mt-1 font-medium">{metrics.replies === null ? '—' : `${metrics.replies.toLocaleString()}${metrics.opportunities === null ? '' : ` · ${metrics.opportunities.toLocaleString()} ${metrics.opportunities === 1 ? 'opportunity' : 'opportunities'}`}`}</p></div>
-                      <div><p className="text-xs text-muted-foreground">Waiting in {providerName}</p><p className={metrics.stagedSending > 0 ? 'mt-1 font-semibold text-amber-700' : 'mt-1 font-medium'}>{metrics.staged === 0 ? '—' : metrics.staged}{metrics.stagedSending > 0 ? ` · ${metrics.stagedSending} sending` : ''}</p></div>
-                    </div>
-                    <Link to={summary.nextAction.href} className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2 text-sm font-medium text-primary hover:bg-muted">
-                      <span><span className="block text-xs font-normal text-muted-foreground">Next step</span>{summary.nextAction.label}</span>
-                      <ArrowRight className="h-4 w-4 shrink-0" />
-                    </Link>
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="hidden overflow-x-auto md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <SortableHead column="name" label="Name" className="min-w-64" sort={sort} onToggle={toggleSort} />
-                    <SortableHead column="client" label="Client" className="min-w-44" sort={sort} onToggle={toggleSort} />
-                    <SortableHead column="status" label="Status" sort={sort} onToggle={toggleSort} />
-                    {/* The instruction, not just the history. It was mobile-only
-                        before, so the operators on a laptop got seven
-                        backward-looking metrics and nothing to act on. */}
-                    <TableHead className="min-w-48">Next step</TableHead>
-                    <SortableHead column="progress" label="Progress" className="min-w-36" sort={sort} onToggle={toggleSort} />
-                    <SortableHead column="sent" label="Sent" sort={sort} onToggle={toggleSort} />
-                    <SortableHead column="replies" label="Replies" className="min-w-36" sort={sort} onToggle={toggleSort} />
-                    <SortableHead column="staged" label="Staged" className="min-w-32" sort={sort} onToggle={toggleSort} />
-                    <TableHead className="w-20 text-right">Open</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredSummaries.map((summary) => {
-                    const metrics = campaignListMetrics(summary)
-                    return (
-                      <TableRow key={summary.client.id} className="group">
-                        <TableCell>
-                          <Link to={`${baseHref}/client-campaigns/${summary.client.id}`} className="font-semibold hover:text-primary hover:underline">{summary.campaign?.name || `${summary.client.name} Podcast Outreach`}</Link>
-                        </TableCell>
-                        <TableCell><Link to={`${baseHref}/clients/${summary.client.id}`} className="text-sm font-medium text-muted-foreground hover:text-primary hover:underline">{summary.client.name}</Link></TableCell>
-                        <TableCell>
-                          <span className="flex items-center gap-1.5">
-                            {/* Deleted upstream: the row's numbers are last-seen,
-                                and a send into this campaign will 409. */}
-                            {summary.campaign?.provider_missing && (
-                              <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800">Not in {providerName}</Badge>
-                            )}
-                            <CampaignStatusBadge status={summary.status} />
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <Link to={summary.nextAction.href} className="text-sm font-medium text-primary hover:underline">{summary.nextAction.label}</Link>
-                        </TableCell>
-                        <TableCell>{metrics.progress === null ? <span className="text-muted-foreground">—</span> : <div className="flex items-center gap-2"><Progress value={metrics.progress} className="h-1.5 w-20" aria-label={`${summary.client.name} campaign progress`} /><span className="text-sm font-medium">{metrics.progress}%</span></div>}</TableCell>
-                        <TableCell>{metrics.sent.toLocaleString()}</TableCell>
-                        {/* Replies and positive replies were two columns for one
-                            question. Merged, they read as an outcome and leave
-                            room for Next step without widening the table. */}
-                        <TableCell>{metrics.replies === null ? <span className="text-muted-foreground">—</span> : <span>{metrics.replies.toLocaleString()}{metrics.opportunities === null ? '' : <span className="text-muted-foreground"> · {metrics.opportunities.toLocaleString()} {metrics.opportunities === 1 ? 'opportunity' : 'opportunities'}</span>}</span>}</TableCell>
-                        <TableCell>
-                          {metrics.staged === 0
-                            ? <span className="text-muted-foreground">—</span>
-                            : metrics.stagedSending > 0
-                              ? <span className="font-semibold text-amber-700">{metrics.staged} · {metrics.stagedSending} sending</span>
-                              : <span className="font-medium">{metrics.staged} waiting</span>}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button asChild variant="ghost" size="icon" className="text-primary"><Link to={`${baseHref}/client-campaigns/${summary.client.id}`} aria-label={`Open ${summary.client.name} campaign`}><ArrowRight className="h-4 w-4" /></Link></Button>
-                            {canManageCampaigns && summary.campaign && (
-                              <RowMenu
-                                label={`More actions for ${summary.client.name} campaign`}
-                                items={[{
-                                  label: 'Delete campaign',
-                                  icon: <Trash2 className="mr-2 h-4 w-4" />,
-                                  destructive: true,
-                                  onSelect: () => setDeleteTarget({
-                                    clientId: summary.client.id,
-                                    clientName: summary.client.name,
-                                    campaignName: summary.campaign.name || `${summary.client.name} Podcast Outreach`,
-                                    onPlatform: Boolean(summary.campaign.instantly_campaign_id),
-                                    pitchCount: summary.campaign.target_counts?.total ?? 0,
-                                  }),
-                                }]}
-                              />
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          </>
-        )}
-      </Card>
-
+  const dialogs = (
+    <>
       <DeleteCampaignDialog
         workspaceId={workspaceId}
         target={deleteTarget}
@@ -1208,7 +920,444 @@ const WorkspaceCampaigns = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </>
+  )
 
+  if (clientsError) {
+    return (
+      <Card>
+        <CardContent className="flex min-h-52 flex-col items-center justify-center gap-3 text-center">
+          <AlertCircle className="h-8 w-8 text-destructive" />
+          <div><p className="font-semibold">Campaign clients could not be loaded</p><p className="text-sm text-muted-foreground">{clientsError.message}</p></div>
+          <Button variant="outline" onClick={onRetryClients}>Try again</Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  /*
+   * A client in the address opens that client's overview. A client that is
+   * not in this workspace (a stale link, or one removed since) falls back to
+   * All clients and says so rather than showing an empty campaign.
+   */
+  if (clientGroupFilter !== 'all' && (clientsLoading || campaignOverviewQuery.isLoading)) {
+    return (
+      <div className="flex min-h-64 items-center justify-center" aria-busy="true" aria-label="Loading client campaign">
+        <Loader2 className="h-7 w-7 animate-spin text-primary" />
+      </div>
+    )
+  }
+  if (filteredClient) {
+    const clientSummary = summaries.find((summary) => summary.client.id === filteredClient.id) || null
+    const canCreateForClient = canManageCampaigns && !newCampaignBlockedReason
+      && availableCampaignClients.some((client) => client.id === filteredClient.id)
+    const canAssignForClient = canAssign && availableCampaignClients.some((client) => client.id === filteredClient.id)
+    return (
+      <>
+        <ClientCampaignOverview
+          key={filteredClient.id}
+          workspaceId={workspaceId}
+          client={filteredClient}
+          campaign={clientSummary?.campaign ?? null}
+          providerLabel={providerName}
+          connected={Boolean(integration?.connected)}
+          canManageCampaigns={canManageCampaigns}
+          baseHref={baseHref}
+          onAllClients={() => setClientGroupFilter('all')}
+          onCreateCampaign={canCreateForClient ? () => openCreateFor(filteredClient.id) : null}
+          onAssignCampaign={canAssignForClient ? () => setAssignOpen(true) : null}
+          newCampaignBlockedReason={newCampaignBlockedReason}
+        />
+        {dialogs}
+      </>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">All clients</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Campaign portfolio · {summaries.length} client campaign{summaries.length === 1 ? '' : 's'}
+        </p>
+      </div>
+      {clientGroupFilter !== 'all' && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+          That client is not in this workspace. Showing all clients.
+        </p>
+      )}
+      {/* Disconnected is the one connection state that blocks everything, so it leads. */}
+      {/* Only a read that succeeded and found no connection moves the card up.
+          Keying the position on isLoading remounted it on every failed read,
+          and the remount refetched, so a failure looped between the two spots. */}
+      {connectionFirst && <OutreachConnectionCard workspaceId={workspaceId} />}
+      {campaignOverviewQuery.data?.provider_campaigns_error && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div><p className="font-medium">{providerName} campaigns could not be refreshed</p><p className="mt-0.5 text-amber-800">{campaignOverviewQuery.data.provider_campaigns_error}</p></div>
+        </div>
+      )}
+
+      {/* The scope everything below is showing, stats and table alike. The
+          client comes from the header's Working on or the table's filter,
+          which are the same choice. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">Open a client to work its conversations.</p>
+        {/* With no campaigns in view, the empty state below carries these. */}
+        {canManageCampaigns && scopedSummaries.length > 0 && (
+          <div className="flex flex-wrap items-start gap-2">
+            {canAssign && (
+              <Button type="button" variant="outline" onClick={() => setAssignOpen(true)}>Assign campaigns</Button>
+            )}
+            <div className="flex flex-col items-start gap-1 sm:items-end">
+              <Button
+                onClick={() => openCreateFor(null)}
+                disabled={clientsLoading || campaignOverviewQuery.isLoading || Boolean(newCampaignBlockedReason)}
+                title={newCampaignBlockedReason ?? undefined}
+              >
+                <Plus className="mr-2 h-4 w-4" />New campaign
+              </Button>
+              {newCampaignBlockedReason && <p className="text-xs text-muted-foreground">{newCampaignBlockedReason}</p>}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Pitches added to a campaign that was already live start sending on the
+          next window without anyone pressing launch. That is the one state on
+          this page where real hosts are being emailed right now, and it was
+          only ever a cell in a table. */}
+      {sendingNow.pitches > 0 && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p className="font-semibold">
+                {sendingNow.pitches} pitch{sendingNow.pitches === 1 ? '' : 'es'} {sendingNow.pitches === 1 ? 'is' : 'are'} already emailing hosts
+              </p>
+              <p className="mt-0.5 text-amber-800">
+                Added to {sendingNow.campaigns === 1 ? 'a campaign that was' : `${sendingNow.campaigns} campaigns that were`} already live, so {sendingNow.pitches === 1 ? 'it sends' : 'they send'} on the next window without a launch.
+              </p>
+            </div>
+          </div>
+          {sendingNow.href && (
+            <Button asChild size="sm" variant="outline" className="shrink-0 border-amber-300 bg-white hover:bg-amber-100">
+              <Link to={sendingNow.href}>Review{sendingNow.campaigns === 1 ? '' : ' first campaign'}<ArrowRight className="ml-2 h-4 w-4" /></Link>
+            </Button>
+          )}
+        </div>
+      )}
+
+      <Card className="overflow-hidden">
+        <div className="border-b border-border bg-muted/15 p-4">
+          <p className="mb-3 text-xs text-muted-foreground">
+            {integration?.connected || integration?.status === 'error'
+              ? `Every row is a real ${providerName} campaign assigned to one client.`
+              : 'Every row is a real campaign on your sending platform, assigned to one client.'}
+          </p>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            {/* The search box used to take every pixel the row would give it,
+                so a field holding a campaign name ran the width of the page
+                and pushed the status filters onto their own line. Bounded, so
+                it sits beside the client filter rather than swallowing it. */}
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto">
+              <Select value={clientGroupFilter} onValueChange={setClientGroupFilter}>
+                <SelectTrigger aria-label="Filter campaigns by client" className="w-full sm:w-56"><Users className="mr-2 h-4 w-4 text-muted-foreground" /><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All clients</SelectItem>
+                  {/* Every client that owns a listed campaign, not just the
+                      active ones: a paused client's still-sending campaign
+                      rendered a row this filter could never reach. */}
+                  {activeClients.map((client) => <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>)}
+                  {summaries
+                    .map((summary) => summary.client)
+                    .filter((client, index, list) => list.findIndex((item) => item.id === client.id) === index)
+                    .filter((client) => !activeClients.some((active) => active.id === client.id))
+                    .map((client) => <SelectItem key={client.id} value={client.id}>{client.name} (inactive)</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <div className="relative w-full sm:w-72">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search campaigns…" aria-label="Search campaigns" className="pl-9" />
+              </div>
+            </div>
+            <div className="flex max-w-full gap-2 overflow-x-auto pb-1 lg:pb-0" aria-label="Campaign status filters">
+              {filterLabels.map((item) => {
+                const count = filterCounts[item.value]
+                const warn = item.value === 'attention' && count > 0
+                return (
+                  <Button
+                    key={item.value}
+                    type="button"
+                    size="sm"
+                    variant={filter === item.value ? 'secondary' : 'ghost'}
+                    className="shrink-0"
+                    aria-pressed={filter === item.value}
+                    onClick={() => setFilter(item.value)}
+                  >
+                    {warn && <span className="mr-1.5 h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />}
+                    {item.label} ({count})
+                  </Button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* The overview is what fills this table, so waiting on clients alone
+            flashed "No Instantly campaigns assigned yet" at anyone whose client
+            list resolved first. */}
+        {clientsLoading || campaignOverviewQuery.isLoading ? (
+          <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+        ) : campaignOverviewQuery.error ? (
+          <div className="flex min-h-52 flex-col items-center justify-center gap-3 px-6 text-center">
+            <AlertCircle className="h-8 w-8 text-amber-600" />
+            {/* A failed read is not an empty list: this used to render "No
+                Instantly campaigns assigned yet" as fact on any error. */}
+            <div>
+              <h3 className="font-semibold">Campaigns could not be loaded</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{campaignOverviewQuery.error instanceof Error ? campaignOverviewQuery.error.message : 'The campaign overview could not be read.'}</p>
+            </div>
+            <Button type="button" variant="outline" onClick={() => void campaignOverviewQuery.refetch()}>Try again</Button>
+          </div>
+        ) : activeClients.length === 0 && summaries.length === 0 ? (
+          <div className="flex min-h-64 flex-col items-center justify-center px-6 text-center">
+            <Mic2 className="h-9 w-9 text-muted-foreground/50" />
+            <h3 className="mt-3 font-semibold">No active clients</h3>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">Add or reactivate a client before creating a podcast outreach campaign.</p>
+            <Button asChild variant="outline" className="mt-4"><Link to={`${baseHref}/clients`}>Open clients</Link></Button>
+          </div>
+        ) : scopedSummaries.length === 0 ? (
+          <div className="flex min-h-52 flex-col items-center justify-center px-6 text-center">
+            <PlugZap className="h-8 w-8 text-muted-foreground/50" />
+            {/* The connection card counts every campaign in Instantly; this
+                table lists only the ones assigned to a client. Saying "No
+                campaigns yet" beside "28 found" read as a broken sync. */}
+            <h3 className="mt-3 font-semibold">
+              {filteredClient
+                ? `${filteredClient.name} has no campaign yet`
+                : unassignedProviderCampaigns.length > 0
+                  ? `${unassignedProviderCampaigns.length} campaign${unassignedProviderCampaigns.length === 1 ? '' : 's'} found in ${providerName}, none assigned yet`
+                  : campaignOverviewQuery.data?.provider_campaigns_error
+                    ? 'No campaigns assigned yet'
+                    : 'No campaigns yet'}
+            </h3>
+            <p className="mt-1 max-w-md text-sm text-muted-foreground">
+              {!integration?.connected
+                ? 'Connect a sending platform to create or assign a campaign.'
+                : unassignedProviderCampaigns.length > 0
+                  ? `Assign an existing campaign to ${filteredClient ? filteredClient.name : 'a client'}, or create a new one.`
+                  : `Create one${filteredClient ? '' : ' for a client'}. It is created in ${providerName} for you.`}
+            </p>
+            {canManageCampaigns && integration?.connected && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {canAssign && (!filteredClient || availableCampaignClients.some((client) => client.id === filteredClient.id)) && (
+                  <Button type="button" onClick={() => setAssignOpen(true)}>Assign campaigns</Button>
+                )}
+                {availableCampaignClients.length > 0 && (!filteredClient || availableCampaignClients.some((client) => client.id === filteredClient.id)) && (
+                  <Button type="button" variant={canAssign ? 'outline' : 'default'} onClick={() => openCreateFor(filteredClient?.id ?? null)}>
+                    <Plus className="mr-2 h-4 w-4" />New campaign
+                  </Button>
+                )}
+                {filteredClient && (
+                  <Button type="button" variant="ghost" onClick={() => setClientGroupFilter('all')}>Show all clients</Button>
+                )}
+              </div>
+            )}
+          </div>
+        ) : filteredSummaries.length === 0 ? (
+          <div className="flex min-h-52 flex-col items-center justify-center px-6 text-center">
+            <Search className="h-8 w-8 text-muted-foreground/50" />
+            <h3 className="mt-3 font-semibold">No campaigns match this view</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Clear the search or choose another status.</p>
+          </div>
+        ) : (
+          <>
+            <div className="space-y-3 p-3 md:hidden">
+              {filteredSummaries.map((summary) => {
+                const metrics = campaignListMetrics(summary)
+                const needsReply = needsReplyFor(summary.client.id)
+                return (
+                  <div key={summary.client.id} className="rounded-xl border p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <button type="button" onClick={() => openClient(summary.client.id)} className="min-w-0 text-left hover:text-primary">
+                        <p className="truncate font-semibold">{summary.client.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{summary.campaign?.name || `${summary.client.name} Podcast Outreach`}</p>
+                      </button>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {summary.campaign?.provider_missing && (
+                          <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800">Not in {providerName}</Badge>
+                        )}
+                        <CampaignStatusBadge status={summary.status} />
+                      </span>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                      <div><p className="text-xs text-muted-foreground">Needs reply</p><p className={`mt-1 font-semibold ${needsReply.value ? 'text-amber-800' : ''}`}>{needsReply.label}</p></div>
+                      <div><p className="text-xs text-muted-foreground">Opportunities</p><p className="mt-1 font-medium">{metrics.opportunities === null ? '—' : metrics.opportunities.toLocaleString()}</p></div>
+                      <div><p className="text-xs text-muted-foreground">Sent</p><p className="mt-1 font-medium">{metrics.sent.toLocaleString()}</p></div>
+                      <div><p className="text-xs text-muted-foreground">Waiting in {providerName}</p><p className={metrics.stagedSending > 0 ? 'mt-1 font-semibold text-amber-700' : 'mt-1 font-medium'}>{metrics.staged === 0 ? '—' : metrics.staged}{metrics.stagedSending > 0 ? ` · ${metrics.stagedSending} sending` : ''}</p></div>
+                    </div>
+                    <Link to={summary.nextAction.href} className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2 text-sm font-medium text-primary hover:bg-muted">
+                      <span><span className="block text-xs font-normal text-muted-foreground">Next step</span>{summary.nextAction.label}</span>
+                      <ArrowRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                    <Link to={`${baseHref}/client-campaigns/${summary.client.id}`} className="mt-2 inline-block text-xs font-medium text-muted-foreground hover:text-primary hover:underline">Campaign details</Link>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <SortableHead column="client" label="Client campaign" className="min-w-64" sort={sort} onToggle={toggleSort} />
+                    <SortableHead column="needs_reply" label="Needs reply" sort={sort} onToggle={toggleSort} />
+                    <SortableHead column="opportunities" label="Opportunities" sort={sort} onToggle={toggleSort} />
+                    <SortableHead column="status" label="Status" sort={sort} onToggle={toggleSort} />
+                    {/* The instruction, not just the history. */}
+                    <TableHead className="min-w-48">Next step</TableHead>
+                    <SortableHead column="sent" label="Sent" sort={sort} onToggle={toggleSort} />
+                    <SortableHead column="staged" label="Staged" className="min-w-32" sort={sort} onToggle={toggleSort} />
+                    <TableHead className="w-20 text-right">Open</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredSummaries.map((summary) => {
+                    const metrics = campaignListMetrics(summary)
+                    const needsReply = needsReplyFor(summary.client.id)
+                    return (
+                      <TableRow key={summary.client.id} className="group">
+                        <TableCell>
+                          {/* The name opens this client's overview; the campaign's own page stays one link away. */}
+                          <button type="button" onClick={() => openClient(summary.client.id)} className="flex items-center gap-2.5 text-left">
+                            <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#e3dcf7] text-xs font-bold text-[#443658]">{initialsOf(summary.client.name)}</span>
+                            <span className="min-w-0">
+                              <span className="block font-semibold hover:text-primary hover:underline">{summary.client.name}</span>
+                              <span className="block truncate text-xs text-muted-foreground">{summary.campaign?.name || `${summary.client.name} Podcast Outreach`}</span>
+                            </span>
+                          </button>
+                        </TableCell>
+                        <TableCell className={`tabular-nums ${needsReply.value ? 'font-semibold text-amber-800' : ''}`} title={needsReply.title}>{needsReply.label}</TableCell>
+                        <TableCell className="tabular-nums">{metrics.opportunities === null ? <span className="text-muted-foreground">—</span> : metrics.opportunities.toLocaleString()}</TableCell>
+                        <TableCell>
+                          <span className="flex items-center gap-1.5">
+                            {/* Deleted upstream: the row's numbers are last-seen,
+                                and a send into this campaign will 409. */}
+                            {summary.campaign?.provider_missing && (
+                              <Badge variant="outline" className="border-red-200 bg-red-50 text-red-800">Not in {providerName}</Badge>
+                            )}
+                            <CampaignStatusBadge status={summary.status} />
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <Link to={summary.nextAction.href} className="text-sm font-medium text-primary hover:underline">{summary.nextAction.label}</Link>
+                        </TableCell>
+                        <TableCell className="tabular-nums">{metrics.sent.toLocaleString()}</TableCell>
+                        <TableCell>
+                          {metrics.staged === 0
+                            ? <span className="text-muted-foreground">—</span>
+                            : metrics.stagedSending > 0
+                              ? <span className="font-semibold text-amber-700">{metrics.staged} · {metrics.stagedSending} sending</span>
+                              : <span className="font-medium">{metrics.staged} waiting</span>}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button asChild variant="ghost" size="icon" className="text-primary"><Link to={`${baseHref}/client-campaigns/${summary.client.id}`} aria-label={`Open ${summary.client.name} campaign`}><ArrowRight className="h-4 w-4" /></Link></Button>
+                            {canManageCampaigns && summary.campaign && (
+                              <RowMenu
+                                label={`More actions for ${summary.client.name} campaign`}
+                                items={[{
+                                  label: 'Delete campaign',
+                                  icon: <Trash2 className="mr-2 h-4 w-4" />,
+                                  destructive: true,
+                                  onSelect: () => setDeleteTarget({
+                                    clientId: summary.client.id,
+                                    clientName: summary.client.name,
+                                    campaignName: summary.campaign.name || `${summary.client.name} Podcast Outreach`,
+                                    onPlatform: Boolean(summary.campaign.instantly_campaign_id),
+                                    pitchCount: summary.campaign.target_counts?.total ?? 0,
+                                  }),
+                                }]}
+                              />
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </>
+        )}
+      </Card>
+      {/* Four zeros for a scope with no campaign read as four results. */}
+      {scopedSummaries.length === 0 ? (
+        !campaignOverviewQuery.isLoading && !clientsLoading && (
+          <p className="text-sm text-muted-foreground">Stats appear once a campaign starts sending.</p>
+        )
+      ) : (
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={`Campaign stats, ${scopeLabel.toLowerCase()}`}>
+        <SummaryMetric label="Active campaigns" value={activeCount} detail={`Sending now · ${scopeLabel}`} icon={CheckCircle2} />
+        <SummaryMetric label="Emails sent" value={sentCount} detail={`Synced from ${providerName} · ${scopeLabel}`} icon={Mail} />
+        <SummaryMetric
+          label="Opportunities"
+          value={integration?.connected ? opportunityCount : '—'}
+          detail={!integration?.connected
+            ? `Available after ${providerName} sync`
+            : replyCount === 0
+              ? 'No replies yet'
+              : `${replyRate} of ${contactedCount} contacted replied`}
+          icon={MessageSquare}
+        />
+        {/* Bounces and unsubscribes were collected on every sync and shown
+            nowhere. A rising bounce rate is the signal that a sending domain
+            is burning, and it arrives before Instantly disables anything. */}
+        <SummaryMetric
+          label="Bounce rate"
+          value={integration?.connected ? bounceRate : '—'}
+          detail={!integration?.connected
+            ? `Available after ${providerName} sync`
+            : analyticsTotals.sent === 0
+              ? 'No emails sent yet'
+              : bouncedCount === 0 && unsubscribedCount === 0
+                ? 'No bounces recorded'
+                : `${bouncedCount} bounced · ${unsubscribedCount} unsubscribed`}
+          icon={AlertCircle}
+          tone={bounceAlarm ? 'alarm' : undefined}
+        />
+      </div>
+      )}
+
+      {/* Every number above arrives only when somebody presses Sync with Instantly,
+          and without this they look equally current at one minute or one
+          fortnight old. */}
+      {/* Shown while the numbers are shown — disconnecting deliberately leaves
+          campaigns sending, and hiding the staleness line with the connection
+          made week-old totals look as current as live ones. */}
+      {(integration?.connected || scopedSummaries.length > 0) && syncFreshness && (
+        <p className={`flex items-center gap-2 text-xs ${syncFreshness.stale ? 'font-medium text-amber-700' : 'text-muted-foreground'}`}>
+          {syncFreshness.stale && <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
+          {syncFreshness.label}
+        </p>
+      )}
+
+      {/* Hosts' answers, across clients: without this, finding out whether
+          anyone replied meant opening every campaign. Reads the platform
+          only once opened. */}
+      {(integration?.connected || scopedSummaries.length > 0) && (
+        <RecentRepliesCard
+          workspaceId={workspaceId}
+          baseHref={baseHref}
+          providerName={providerName}
+          connected={Boolean(integration?.connected)}
+          clientId={filteredClient?.id ?? null}
+        />
+      )}
+
+      {!connectionFirst && <OutreachConnectionCard workspaceId={workspaceId} />}
+      {dialogs}
     </div>
   )
 }

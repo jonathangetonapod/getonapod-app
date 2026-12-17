@@ -24,6 +24,7 @@ import {
   type ProviderCampaign,
   type ProviderLead,
   type ProviderReply,
+  type ProviderTeamReply,
   unsupportedFeature,
   type WarmupAccountAnalytics as InstantlyWarmupAccountAnalytics,
 } from "../_shared/outreachProvider.ts";
@@ -33,6 +34,16 @@ import {
   requireProviderKind,
 } from "../_shared/outreachProviderFactory.ts";
 import { detectDeterministicReply } from "../_shared/inboxSdr.ts";
+import {
+  buildConversations,
+  type CampaignConversation,
+  type ConversationStateRow,
+  conversationThreadKey,
+  countConversations,
+  SETTABLE_CONVERSATION_STATUSES,
+  type SettableConversationStatus,
+  storedStatusFor,
+} from "../_shared/campaignConversations.ts";
 import { normalizeRequiredVariables } from "../_shared/promptRequirements.ts";
 import { resolveTextAiKey } from "../_shared/workspaceAiKeys.ts";
 import { fetchPromptModels } from "../_shared/promptModels.ts";
@@ -1175,6 +1186,153 @@ function replyDto(reply: ProviderReply, target: ReplyTargetRow | null) {
         host_name: target.host_name,
       }
       : null,
+  };
+}
+
+/** Provider campaigns read per client for conversations; each is a paged read. */
+const MAX_CONVERSATION_CAMPAIGNS = 5;
+/** Replies read per provider campaign, per folder. The same for every screen, so counts reconcile. */
+const CONVERSATION_REPLY_LIMIT = 100;
+const CONVERSATION_STATE_COLUMNS = "thread_key, status, status_explicit, status_set_at, draft, updated_at";
+
+/** The team's sent replies from several provider campaigns; which campaigns were read in full is reported. */
+async function collectTeamReplies(
+  outreach: OutreachProvider,
+  providerCampaignIds: string[],
+): Promise<{ replies: ProviderTeamReply[]; readIds: Set<string> }> {
+  const replies: ProviderTeamReply[] = [];
+  const readIds = new Set<string>();
+  const listTeamReplies = outreach.listTeamReplies?.bind(outreach);
+  if (!listTeamReplies) return { replies, readIds };
+  for (let start = 0; start < providerCampaignIds.length; start += 4) {
+    const batch = providerCampaignIds.slice(start, start + 4);
+    const results = await Promise.allSettled(
+      batch.map((id) => listTeamReplies(id, { limit: CONVERSATION_REPLY_LIMIT })),
+    );
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        console.error("[workspace-client-campaigns] team replies could not be read", result.reason);
+        return;
+      }
+      readIds.add(batch[index]);
+      replies.push(...result.value.replies);
+    });
+  }
+  return { replies, readIds };
+}
+
+/**
+ * Every mailbox this workspace sends from. A message from one of these is
+ * the team's, whichever folder the provider filed it in.
+ */
+async function workspaceSenderEmails(admin: AuthContext["admin"], workspaceId: string): Promise<Set<string>> {
+  const { data } = await admin
+    .from("workspace_client_campaigns")
+    .select("sender_accounts")
+    .eq("workspace_id", workspaceId)
+    .limit(1_000);
+  const emails = new Set<string>();
+  for (const row of (data ?? []) as Array<{ sender_accounts: unknown }>) {
+    if (!Array.isArray(row.sender_accounts)) continue;
+    for (const email of row.sender_accounts) {
+      if (typeof email === "string" && email.includes("@")) emails.add(email.trim().toLowerCase());
+    }
+  }
+  return emails;
+}
+
+async function clientConversationTargets(
+  admin: AuthContext["admin"],
+  workspaceId: string,
+  clientId: string,
+): Promise<ReplyTargetRow[]> {
+  const { data, error } = await admin
+    .from("workspace_client_campaign_targets")
+    .select(REPLY_TARGET_COLUMNS)
+    .eq("workspace_id", workspaceId)
+    .eq("client_id", clientId)
+    .not("contact_email", "is", null)
+    .limit(2_000);
+  if (error) {
+    throw new HttpError(500, "CAMPAIGN_TARGET_LOOKUP_FAILED", "Campaign podcasts could not be loaded");
+  }
+  return (data ?? []) as unknown as ReplyTargetRow[];
+}
+
+/** The provider campaigns a client's conversations come from, default first. */
+function conversationCampaignIds(campaign: { instantly_campaign_id: string | null }, targets: ReplyTargetRow[]): string[] {
+  return replyCampaignIds(campaign.instantly_campaign_id, targets);
+}
+
+/**
+ * One client's conversations, read live from the provider and joined to the
+ * state this app keeps per conversation. Read-only against the provider.
+ */
+async function loadClientConversations(input: {
+  admin: AuthContext["admin"];
+  outreach: OutreachProvider;
+  workspaceId: string;
+  clientId: string;
+  campaign: { instantly_campaign_id: string | null };
+  targets: ReplyTargetRow[];
+  teamEmails: Set<string>;
+}): Promise<{
+  conversations: CampaignConversation[];
+  providerCampaignIds: string[];
+  readIds: string[];
+  truncated: boolean;
+  failed: number;
+  directionSupported: boolean;
+  directionComplete: boolean;
+}> {
+  const { admin, outreach, workspaceId, clientId, campaign, targets, teamEmails } = input;
+  const providerCampaignIds = conversationCampaignIds(campaign, targets);
+  const readIds = providerCampaignIds.slice(0, MAX_CONVERSATION_CAMPAIGNS);
+  const [collected, team, statesResult] = await Promise.all([
+    collectProviderReplies(outreach, readIds, CONVERSATION_REPLY_LIMIT),
+    collectTeamReplies(outreach, readIds),
+    admin
+      .from("workspace_inbox_thread_state")
+      .select(CONVERSATION_STATE_COLUMNS)
+      .eq("workspace_id", workspaceId)
+      .eq("client_id", clientId)
+      .like("thread_key", "cc:%")
+      .limit(5_000),
+  ]);
+  if (statesResult.error) {
+    throw new HttpError(503, "THREAD_STATE_UNAVAILABLE", "Conversation statuses could not be loaded");
+  }
+  const states = new Map<string, ConversationStateRow>();
+  for (const row of (statesResult.data ?? []) as unknown as ConversationStateRow[]) states.set(row.thread_key, row);
+  const targetIndex = replyTargetIndex(targets);
+  const conversations = await buildConversations({
+    inbound: collected.replies,
+    outbound: team.replies,
+    directionKnown: (id) => team.readIds.has(normalizeProviderId(id) ?? id),
+    teamEmails,
+    targetFor: (email) => {
+      const target = targetIndex.get(`${clientId}:${email}`);
+      return target
+        ? {
+          id: target.id,
+          shortlist_podcast_id: target.shortlist_podcast_id,
+          podcast_id: target.podcast_id,
+          podcast_name: target.podcast_name,
+          host_name: target.host_name,
+        }
+        : null;
+    },
+    states,
+    fallbackCampaignId: readIds[0] ?? "",
+  });
+  return {
+    conversations,
+    providerCampaignIds,
+    readIds,
+    truncated: collected.truncated || providerCampaignIds.length > readIds.length,
+    failed: collected.failed,
+    directionSupported: typeof outreach.listTeamReplies === "function",
+    directionComplete: readIds.every((id) => team.readIds.has(id)),
   };
 }
 
@@ -5118,6 +5276,64 @@ serve(async (req) => {
       });
     }
 
+    // Needs reply and the other work counts for every client's campaign, for
+    // the All clients list. The same loader and rule as one client's
+    // conversations, so the two screens reconcile. Read-only.
+    if (action === "conversation-counts") {
+      requireOnlyKeys(body, ["action", "workspace_id"]);
+      const connection = await readConnection(context.admin, workspaceId);
+      const outreach = await integrationProvider(connection);
+      const checkedAt = new Date().toISOString();
+      if (!outreach.capabilities.replies) {
+        return jsonResponse(req, METHODS, 200, {
+          supported: false, provider_label: outreach.label, counts: {}, partial_client_ids: [], checked_at: checkedAt,
+        });
+      }
+      // Bounded like the workspace replies read: the most recently active first.
+      const MAX_COUNTED_CLIENTS = 20;
+      const { data: campaignData, error: campaignError } = await context.admin
+        .from("workspace_client_campaigns")
+        .select("client_id, instantly_campaign_id, updated_at")
+        .eq("workspace_id", workspaceId)
+        .not("instantly_campaign_id", "is", null)
+        .order("updated_at", { ascending: false })
+        .limit(MAX_COUNTED_CLIENTS + 1);
+      if (campaignError) {
+        throw new HttpError(500, "CAMPAIGN_LOOKUP_FAILED", "Client campaigns could not be loaded");
+      }
+      const rows = (campaignData ?? []) as Array<{ client_id: string; instantly_campaign_id: string | null }>;
+      const counted = rows.slice(0, MAX_COUNTED_CLIENTS);
+      const teamEmails = await workspaceSenderEmails(context.admin, workspaceId);
+      const counts: Record<string, ReturnType<typeof countConversations>> = {};
+      const partial: string[] = [];
+      const failed: string[] = [];
+      for (let start = 0; start < counted.length; start += 3) {
+        await Promise.all(counted.slice(start, start + 3).map(async (row) => {
+          try {
+            const targets = await clientConversationTargets(context.admin, workspaceId, row.client_id);
+            const loaded = await loadClientConversations({
+              admin: context.admin, outreach, workspaceId, clientId: row.client_id, campaign: row, targets, teamEmails,
+            });
+            counts[row.client_id] = countConversations(loaded.conversations);
+            if (loaded.truncated || loaded.failed > 0) partial.push(row.client_id);
+          } catch (error) {
+            console.error("[workspace-client-campaigns] conversation counts failed for a client", error);
+            failed.push(row.client_id);
+          }
+        }));
+      }
+      return jsonResponse(req, METHODS, 200, {
+        supported: true,
+        provider_label: outreach.label,
+        counts,
+        partial_client_ids: partial,
+        failed_client_ids: failed,
+        // Clients past the bound are not counted at all, which is not zero.
+        uncounted: rows.length > counted.length,
+        checked_at: checkedAt,
+      });
+    }
+
     const clientId = requireUuid(body.client_id, "client_id");
     /*
      * Unassigning a mailbox is the one client-scoped action that must survive
@@ -5512,6 +5728,183 @@ serve(async (req) => {
         truncated: collected.truncated || collected.failed > 0 ||
           providerCampaignIds.length > readIds.length,
         checked_at: new Date().toISOString(),
+      });
+    }
+
+    // One client's conversations: each host who wrote back, the team's
+    // answers beside them, and who owes the next message. Read live from the
+    // provider; only the status and draft a person saves are stored here.
+    if (action === "campaign-conversations") {
+      requireOnlyKeys(body, ["action", "workspace_id", "client_id"]);
+      const campaign = await readCampaign(context.admin, workspaceId, clientId);
+      if (!campaign?.instantly_campaign_id) {
+        throw new HttpError(
+          409,
+          "CAMPAIGN_NOT_ASSIGNED",
+          "This client has no provider campaign yet, so there are no conversations to read",
+        );
+      }
+      const connection = await readConnection(context.admin, workspaceId);
+      const outreach = await integrationProvider(connection);
+      const checkedAt = new Date().toISOString();
+      const canEdit = CAMPAIGN_MANAGER_ROLES.has(access.role);
+      if (!outreach.capabilities.replies) {
+        return jsonResponse(req, METHODS, 200, {
+          supported: false, provider_label: outreach.label, conversations: [], campaigns: [],
+          direction_supported: false, direction_complete: false, truncated: false, failed_campaigns: 0,
+          can_edit: canEdit, checked_at: checkedAt,
+        });
+      }
+      const [targets, teamEmails, linksResult] = await Promise.all([
+        clientConversationTargets(context.admin, workspaceId, clientId),
+        workspaceSenderEmails(context.admin, workspaceId),
+        context.admin
+          .from("client_instantly_campaign_links")
+          .select("instantly_campaign_id, campaign_name")
+          .eq("workspace_id", workspaceId)
+          .eq("client_id", clientId)
+          .limit(100),
+      ]);
+      const loaded = await loadClientConversations({
+        admin: context.admin, outreach, workspaceId, clientId, campaign, targets, teamEmails,
+      });
+      const linkNames = new Map<string, string | null>();
+      for (const row of (linksResult.error ? [] : linksResult.data ?? []) as Array<Record<string, unknown>>) {
+        const id = normalizeProviderId(typeof row.instantly_campaign_id === "string" ? row.instantly_campaign_id : null);
+        if (id) linkNames.set(id, typeof row.campaign_name === "string" ? row.campaign_name : null);
+      }
+      const defaultId = normalizeProviderId(campaign.instantly_campaign_id);
+      return jsonResponse(req, METHODS, 200, {
+        supported: true,
+        provider_label: outreach.label,
+        // Which campaign each conversation belongs to, named, so a client with
+        // pitches through more than one is never ambiguous.
+        campaigns: loaded.providerCampaignIds.map((id) => ({
+          provider_campaign_id: id,
+          name: id === defaultId ? campaign.name : linkNames.get(id) ?? null,
+          is_default: id === defaultId,
+          read: loaded.readIds.includes(id),
+        })),
+        conversations: loaded.conversations,
+        direction_supported: loaded.directionSupported,
+        direction_complete: loaded.directionComplete,
+        truncated: loaded.truncated || loaded.failed > 0,
+        failed_campaigns: loaded.failed,
+        can_edit: canEdit,
+        checked_at: checkedAt,
+      });
+    }
+
+    // A conversation's status or its reply draft, stored in this app only.
+    // Never sends, never touches the provider, and saving a draft never
+    // changes the status: a draft-only row is marked as carrying none.
+    if (action === "conversation-state") {
+      requireOnlyKeys(body, ["action", "workspace_id", "client_id", "provider_campaign_id", "host_email", "status", "draft_body"]);
+      requireCampaignManager(access);
+      const providerCampaignId = normalizeProviderId(requireString(body.provider_campaign_id, "provider_campaign_id", { max: 200 }));
+      const hostEmail = requireString(body.host_email, "host_email", { max: 320 }).toLowerCase();
+      if (!providerCampaignId || !hostEmail.includes("@")) {
+        throw new HttpError(400, "INVALID_FIELD", "provider_campaign_id and host_email must identify a conversation");
+      }
+      const status = body.status === undefined ? null : requireString(body.status, "status", { max: 20 });
+      if (status !== null && !(SETTABLE_CONVERSATION_STATUSES as readonly string[]).includes(status)) {
+        throw new HttpError(400, "INVALID_FIELD", "status must be needs_reply, waiting_on_host, or closed");
+      }
+      // An empty draft is allowed: it is how a saved draft is cleared.
+      if (body.draft_body !== undefined && (typeof body.draft_body !== "string" || body.draft_body.length > 20_000)) {
+        throw new HttpError(400, "INVALID_FIELD", "draft_body must be text of at most 20000 characters");
+      }
+      const draftBody = body.draft_body === undefined ? undefined : body.draft_body as string;
+      if (status === null && draftBody === undefined) {
+        throw new HttpError(400, "INVALID_FIELD", "Provide status or draft_body");
+      }
+      // The conversation must be on a provider campaign this client's
+      // pitches went through, so a guessed id cannot write state for another
+      // client's mail.
+      const campaign = await readCampaign(context.admin, workspaceId, clientId);
+      if (!campaign?.instantly_campaign_id) {
+        throw new HttpError(409, "CAMPAIGN_NOT_ASSIGNED", "This client has no provider campaign yet");
+      }
+      const targets = await clientConversationTargets(context.admin, workspaceId, clientId);
+      if (!conversationCampaignIds(campaign, targets).includes(providerCampaignId)) {
+        throw new HttpError(404, "CONVERSATION_NOT_FOUND", "That conversation is not on this client's campaign");
+      }
+      const threadKey = await conversationThreadKey(providerCampaignId, hostEmail);
+      const now = new Date().toISOString();
+      const { data: existing, error: readError } = await context.admin
+        .from("workspace_inbox_thread_state")
+        .select("client_id, draft")
+        .eq("workspace_id", workspaceId)
+        .eq("thread_key", threadKey)
+        .maybeSingle();
+      if (readError) {
+        throw new HttpError(503, "THREAD_STATE_UNAVAILABLE", "The conversation state could not be saved");
+      }
+      if (existing && existing.client_id !== clientId) {
+        throw new HttpError(404, "CONVERSATION_NOT_FOUND", "That conversation is not on this client's campaign");
+      }
+      const existingDraft = existing?.draft && typeof existing.draft === "object" && !Array.isArray(existing.draft)
+        ? existing.draft as Record<string, unknown>
+        : {};
+      const changes: Record<string, unknown> = {
+        provider_campaign_id: providerCampaignId,
+        lead_email: hostEmail,
+        updated_by: context.user.id,
+        updated_at: now,
+        ...(draftBody !== undefined ? { draft: { ...existingDraft, body: draftBody, edited_at: now } } : {}),
+        ...(status !== null
+          ? { status: storedStatusFor(status as SettableConversationStatus), status_explicit: true, status_set_at: now }
+          : {}),
+      };
+      let writeError: unknown = null;
+      if (existing) {
+        const { error } = await context.admin
+          .from("workspace_inbox_thread_state")
+          .update(changes)
+          .eq("workspace_id", workspaceId)
+          .eq("thread_key", threadKey);
+        writeError = error;
+      } else {
+        const { error } = await context.admin
+          .from("workspace_inbox_thread_state")
+          .insert({
+            workspace_id: workspaceId,
+            thread_key: threadKey,
+            client_id: clientId,
+            // A row made only for a draft must not claim a status.
+            ...(status === null ? { status: "needs_reply", status_explicit: false } : {}),
+            ...changes,
+          });
+        writeError = error;
+        // Another save created the row first: apply this one on top of it.
+        if ((error as { code?: string } | null)?.code === "23505") {
+          const { error: retryError } = await context.admin
+            .from("workspace_inbox_thread_state")
+            .update(changes)
+            .eq("workspace_id", workspaceId)
+            .eq("client_id", clientId)
+            .eq("thread_key", threadKey);
+          writeError = retryError;
+        }
+      }
+      if (writeError) {
+        console.error("[workspace-client-campaigns] conversation state write failed", writeError);
+        throw new HttpError(503, "THREAD_STATE_UNAVAILABLE", "The conversation state could not be saved");
+      }
+      await writeAudit(context.admin, {
+        workspaceId,
+        actorUserId: context.user.id,
+        action: "workspace.campaign_conversation.state_set",
+        entityType: "client",
+        entityId: clientId,
+        // Never the draft text: the audit log is not where a reply lives.
+        metadata: { thread_key: threadKey, provider_campaign_id: providerCampaignId, status, draft_saved: draftBody !== undefined },
+      });
+      return jsonResponse(req, METHODS, 200, {
+        success: true,
+        key: threadKey,
+        status,
+        draft: draftBody === undefined ? undefined : { body: draftBody, saved_at: now },
       });
     }
 

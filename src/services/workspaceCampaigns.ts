@@ -1522,3 +1522,152 @@ export async function setWorkspaceInboxThreadStatus(
     ...input,
   }, 'The conversation state could not be saved.')
 }
+
+/** Who owes the next message in a client campaign conversation. */
+export type CampaignConversationStatus = 'needs_reply' | 'waiting_on_host' | 'closed' | 'unresolved'
+/** The statuses a person may set. Unresolved is only ever read. */
+export type SettableCampaignConversationStatus = Exclude<CampaignConversationStatus, 'unresolved'>
+
+export interface CampaignConversationMessage {
+  id: string
+  /** inbound is the host's; outbound is the team's own reply, never a sequence step. */
+  direction: 'inbound' | 'outbound'
+  from_email: string | null
+  from_name: string | null
+  to_email: string | null
+  subject: string | null
+  body_text: string
+  sent_at: string | null
+  /** An out-of-office or other automatic answer, as the platform flagged it. */
+  automated: boolean
+}
+
+export interface CampaignConversation {
+  /** Stable per host per provider campaign. */
+  key: string
+  provider_campaign_id: string
+  host_email: string
+  /** The podcast this address was pitched for; null when nobody pitched it. */
+  target: WorkspaceCampaignReplyTarget | null
+  /** Oldest first. */
+  messages: CampaignConversationMessage[]
+  status: CampaignConversationStatus
+  status_source: 'operator' | 'derived' | 'unresolved'
+  unresolved_reason: 'unmatched_sender' | 'direction_unknown' | null
+  /** Every host message is an automatic answer. */
+  automatic: boolean
+  interested: boolean | null
+  draft: { body: string; saved_at: string | null } | null
+}
+
+export interface CampaignConversationCampaign {
+  provider_campaign_id: string
+  name: string | null
+  is_default: boolean
+  /** Read this time; a client with many campaigns has only the first few read. */
+  read: boolean
+}
+
+export interface CampaignConversationsResponse {
+  supported: boolean
+  provider_label: string
+  campaigns: CampaignConversationCampaign[]
+  conversations: CampaignConversation[]
+  /** The platform can say which messages the team sent. */
+  direction_supported: boolean
+  /** The team's replies were read for every campaign that was read. */
+  direction_complete: boolean
+  truncated: boolean
+  failed_campaigns: number
+  can_edit: boolean
+  checked_at: string
+}
+
+export interface CampaignConversationCounts {
+  all: number
+  needs_reply: number
+  waiting_on_host: number
+  closed: number
+  unresolved: number
+  automatic: number
+}
+
+export interface CampaignConversationCountsResponse {
+  supported: boolean
+  provider_label: string
+  counts: Record<string, CampaignConversationCounts>
+  partial_client_ids: string[]
+  failed_client_ids: string[]
+  /** More clients exist than were counted; a missing count is unknown, not zero. */
+  uncounted: boolean
+  checked_at: string
+}
+
+/** One client's conversations, read live from the sending platform. */
+export async function getClientCampaignConversations(
+  workspaceId: string,
+  clientId: string,
+): Promise<CampaignConversationsResponse> {
+  const data = await invokeWorkspaceCampaigns<CampaignConversationsResponse>({
+    action: 'campaign-conversations',
+    workspace_id: workspaceId,
+    client_id: clientId,
+  }, 'Conversations could not be read from the sending platform.')
+  if (!data || typeof data !== 'object' || typeof data.supported !== 'boolean' || !Array.isArray(data.conversations)) {
+    throw new Error('The conversations response could not be read. Try again.')
+  }
+  return {
+    ...data,
+    campaigns: Array.isArray(data.campaigns) ? data.campaigns : [],
+    conversations: data.conversations.map((conversation) => ({
+      ...conversation,
+      messages: (Array.isArray(conversation.messages) ? conversation.messages : []).map((message) => ({
+        ...message,
+        body_text: typeof message.body_text === 'string' ? message.body_text : '',
+      })),
+      target: conversation.target ? withDecodedPodcastName(conversation.target) : null,
+    })),
+    truncated: data.truncated === true,
+    can_edit: data.can_edit === true,
+  }
+}
+
+/** Needs reply and the other work counts for every client, from the same rule as one client's list. */
+export async function getCampaignConversationCounts(workspaceId: string): Promise<CampaignConversationCountsResponse> {
+  const data = await invokeWorkspaceCampaigns<CampaignConversationCountsResponse>({
+    action: 'conversation-counts',
+    workspace_id: workspaceId,
+  }, 'Conversation counts could not be read.')
+  if (!data || typeof data !== 'object' || typeof data.counts !== 'object' || data.counts === null) {
+    throw new Error('The conversation counts response could not be read. Try again.')
+  }
+  return {
+    ...data,
+    partial_client_ids: Array.isArray(data.partial_client_ids) ? data.partial_client_ids : [],
+    failed_client_ids: Array.isArray(data.failed_client_ids) ? data.failed_client_ids : [],
+    uncounted: data.uncounted === true,
+  }
+}
+
+/**
+ * Saves a conversation's status or its reply draft in this app. Never sends
+ * anything: a draft is stored text, and saving one leaves the status alone.
+ */
+export async function saveCampaignConversationState(input: {
+  workspaceId: string
+  clientId: string
+  providerCampaignId: string
+  hostEmail: string
+  status?: SettableCampaignConversationStatus
+  draftBody?: string
+}): Promise<{ key: string; status: SettableCampaignConversationStatus | null; draft?: { body: string; saved_at: string } }> {
+  return await invokeWorkspaceCampaigns({
+    action: 'conversation-state',
+    workspace_id: input.workspaceId,
+    client_id: input.clientId,
+    provider_campaign_id: input.providerCampaignId,
+    host_email: input.hostEmail,
+    ...(input.status !== undefined ? { status: input.status } : {}),
+    ...(input.draftBody !== undefined ? { draft_body: input.draftBody } : {}),
+  }, 'The conversation could not be saved.')
+}

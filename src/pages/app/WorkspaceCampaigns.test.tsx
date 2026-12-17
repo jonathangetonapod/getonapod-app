@@ -7,6 +7,8 @@ import { getClientShortlist, type ClientShortlistPodcast } from '@/services/clie
 import { getWorkspaceClientDetail, type WorkspaceClient, type WorkspaceClientDetail } from '@/services/clients'
 import {
   connectWorkspaceInstantly,
+  getCampaignConversationCounts,
+  getClientCampaignConversations,
   getWorkspaceCampaignOverview,
   getWorkspaceRecentReplies,
   refreshWorkspaceCampaignAnalytics,
@@ -23,6 +25,10 @@ vi.mock('@/services/workspaceCampaigns', () => ({
   deleteWorkspaceCampaign: vi.fn(),
   disconnectWorkspaceInstantly: vi.fn(),
   getWorkspaceCampaignOverview: vi.fn(),
+  getCampaignConversationCounts: vi.fn(),
+  getClientCampaignConversations: vi.fn(),
+  saveCampaignConversationState: vi.fn(),
+  syncWorkspaceCampaign: vi.fn(),
   getWorkspaceRecentReplies: vi.fn(),
   refreshWorkspaceCampaignAnalytics: vi.fn(),
   refreshWorkspaceInstantly: vi.fn(),
@@ -189,6 +195,14 @@ describe('WorkspaceCampaigns', () => {
     mockedDetail.mockResolvedValue(detail)
     mockedShortlist.mockResolvedValue({ client: { id: clientId, name: client.name }, podcasts })
     mockedOverview.mockResolvedValue(campaignOverview)
+    vi.mocked(getCampaignConversationCounts).mockResolvedValue({
+      supported: true, provider_label: 'Instantly', counts: {}, partial_client_ids: [], failed_client_ids: [], uncounted: false,
+      checked_at: '2026-07-24T12:00:00Z',
+    })
+    vi.mocked(getClientCampaignConversations).mockResolvedValue({
+      supported: true, provider_label: 'Instantly', campaigns: [], conversations: [], direction_supported: true,
+      direction_complete: true, truncated: false, failed_campaigns: 0, can_edit: true, checked_at: '2026-07-24T12:00:00Z',
+    })
     mockedSaveCampaign.mockResolvedValue({ campaign: null, targets: [] })
     mockedConnectInstantly.mockResolvedValue({
       ...campaignOverview.integration,
@@ -207,21 +221,27 @@ describe('WorkspaceCampaigns', () => {
       campaigns: [persistedCampaign],
       provider_campaigns: [{ id: persistedCampaign.instantly_campaign_id, name: persistedCampaign.name, status: 1, sender_accounts: ['active@example.com'], timezone: 'America/New_York', daily_limit: 30, timestamp_created: '2026-07-20T12:00:00Z', timestamp_updated: '2026-07-23T12:00:00Z', mapped_client_id: clientId }],
     })
+    vi.mocked(getCampaignConversationCounts).mockResolvedValue({
+      supported: true, provider_label: 'Instantly', partial_client_ids: [], failed_client_ids: [], uncounted: false,
+      checked_at: '2026-07-24T12:00:00Z',
+      counts: { [clientId]: { all: 4, needs_reply: 3, waiting_on_host: 1, closed: 0, unresolved: 0, automatic: 0 } },
+    })
     renderCampaigns()
 
     const table = await screen.findByRole('table')
-    expect(within(table).getByRole('link', { name: `${client.name} Podcast Outreach` })).toHaveAttribute('href', `/app/client-campaigns/${clientId}`)
+    // The campaign's own page stays one link away; the name opens the client.
+    expect(within(table).getByRole('link', { name: `Open ${client.name} campaign` })).toHaveAttribute('href', `/app/client-campaigns/${clientId}`)
+    expect(screen.getByRole('heading', { name: 'All clients' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Filter campaigns by client' })).toHaveTextContent('All clients')
     expect(screen.getAllByText('Active').length).toBeGreaterThan(0)
-    expect(within(table).getByRole('columnheader', { name: 'Name' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Client' })).toBeInTheDocument()
+    const headers = within(table).getAllByRole('columnheader').map((header) => header.textContent)
+    expect(headers.slice(0, 3)).toEqual(['Client campaign', 'Needs reply', 'Opportunities'])
     expect(within(table).queryByRole('columnheader', { name: 'Sender' })).not.toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Progress' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'Sent' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Replies' })).toBeInTheDocument()
-    // Replies and positive replies were two columns answering one question.
-    expect(within(table).queryByRole('columnheader', { name: 'Positive replies' })).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'Next step' })).toBeInTheDocument()
+    const row = within(table).getAllByRole('row')[1]
+    await waitFor(() => expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('3'))
+    expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('1')
     expect(within(table).getByText('12')).toBeInTheDocument()
     expect(within(table).queryByText('active@example.com')).not.toBeInTheDocument()
     expect(screen.getByText('22% of 9 contacted replied')).toBeInTheDocument()
@@ -270,15 +290,15 @@ describe('WorkspaceCampaigns', () => {
       expect(screen.getByText('Out until Monday.')).toBeInTheDocument()
     })
 
-    it('follows the page client filter', async () => {
+    it('gives way to the client overview, which reads only that client\'s conversations', async () => {
       mockedOverview.mockResolvedValue({ ...campaignOverview, integration: connectedIntegration, campaigns: [persistedCampaign] })
       vi.mocked(getWorkspaceRecentReplies).mockResolvedValue(recent)
-      renderCampaigns([client, secondClient], `/app/client-campaigns?client=${secondClientId}`)
+      renderCampaigns([client, secondClient], `/app/client-campaigns?client=${clientId}`)
 
-      fireEvent.click(await screen.findByRole('button', { name: /Show replies/ }))
-      fireEvent.click(await screen.findByLabelText('Hide 1 automatic reply'))
-      expect(await screen.findByText('Out until Monday.')).toBeInTheDocument()
-      expect(screen.queryByText('We would love to have Dallas on.')).not.toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Conversations' })).toBeInTheDocument()
+      expect(getClientCampaignConversations).toHaveBeenCalledWith(workspaceId, clientId)
+      expect(screen.queryByRole('button', { name: /Show replies/ })).not.toBeInTheDocument()
+      expect(getWorkspaceRecentReplies).not.toHaveBeenCalled()
     })
   })
 
@@ -337,7 +357,7 @@ describe('WorkspaceCampaigns', () => {
   // A failed read is not an empty list: this used to render "No Instantly
   // campaigns assigned yet" as fact on any overview error.
   it('shows the failure and a retry when the overview cannot be read', async () => {
-    mockedOverview.mockRejectedValueOnce(new Error('The campaigns response could not be read. Try again.'))
+    mockedOverview.mockRejectedValue(new Error('The campaigns response could not be read. Try again.'))
     renderCampaigns()
 
     expect(await screen.findByText('Campaigns could not be loaded')).toBeInTheDocument()
@@ -360,7 +380,8 @@ describe('WorkspaceCampaigns', () => {
 
     await screen.findByRole('table')
     fireEvent.change(screen.getByPlaceholderText('Search campaigns…'), { target: { value: 'solar' } })
-    expect(screen.getByRole('link', { name: 'Q3 Solar Blitz' })).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('Q3 Solar Blitz')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('?q=solar')
     fireEvent.change(screen.getByPlaceholderText('Search campaigns…'), { target: { value: 'zzz-no-match' } })
     expect(screen.getByText('No campaigns match this view')).toBeInTheDocument()
   })
@@ -377,7 +398,7 @@ describe('WorkspaceCampaigns', () => {
     renderCampaigns()
 
     const table = await screen.findByRole('table')
-    expect(within(table).getByRole('link', { name: `${client.name} Podcast Outreach` })).toBeInTheDocument()
+    expect(within(table).getByText(`${client.name} Podcast Outreach`)).toBeInTheDocument()
     expect(mockedDetail).not.toHaveBeenCalled()
     expect(mockedShortlist).not.toHaveBeenCalled()
     expect(within(table).queryByText('Unavailable')).not.toBeInTheDocument()
@@ -483,7 +504,7 @@ describe('WorkspaceCampaigns', () => {
 
     const table = await screen.findByRole('table')
     const names = () => within(table).getAllByRole('row').slice(1)
-      .map((row) => within(row).getAllByRole('cell')[1].textContent)
+      .map((row) => within(within(row).getAllByRole('cell')[0]).getByText(/^(Ana Boyd|Dallas Fontaine)$/u).textContent)
 
     // Default order is status first, then client name alphabetically.
     expect(names()).toEqual(['Ana Boyd', 'Dallas Fontaine'])
@@ -912,7 +933,7 @@ describe('WorkspaceCampaigns', () => {
 
   // The header's Working on writes ?client=, so the list, its stats and its
   // tab counts open on that client.
-  it('scopes the table, stats and tab counts to the client in the address', async () => {
+  it('opens the client in the address as its overview, and All clients returns to the portfolio', async () => {
     const secondCampaign = {
       ...persistedCampaign,
       id: '99999999-9999-4999-8999-999999999999',
@@ -927,23 +948,42 @@ describe('WorkspaceCampaigns', () => {
       integration: connectedIntegration,
       campaigns: [persistedCampaign, secondCampaign],
     })
-    renderCampaigns([client, secondClient], `/app/client-campaigns?client=${clientId}`)
+    renderCampaigns([client, secondClient], `/app/client-campaigns?client=${clientId}&q=ana`)
 
-    expect(await screen.findByText('Showing campaigns for')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Filter campaigns by client' })).toHaveTextContent(client.name)
-    expect(screen.getAllByText('Dallas Fontaine Podcast Outreach').length).toBeGreaterThan(0)
+    // Client name, campaign name and the campaign's real status lead.
+    expect(await screen.findByRole('heading', { level: 1, name: client.name })).toBeInTheDocument()
+    expect(screen.getByText('Dallas Fontaine Podcast Outreach')).toBeInTheDocument()
     expect(screen.queryByText('Ana Boyd Podcast Outreach')).not.toBeInTheDocument()
-    expect(screen.getByText('Synced from Instantly · For Dallas Fontaine')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'All (1)' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Needs attention (0)' })).toBeInTheDocument()
+    const results = screen.getByRole('group', { name: 'Campaign results' })
+    expect(within(results).getByText('9')).toBeInTheDocument()
+    expect(within(results).getByText('22% of hosts contacted replied')).toBeInTheDocument()
+    expect(screen.getByText(/^Campaign lifetime · /u)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show all clients' }))
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/client-campaigns$/u))
+    fireEvent.click(screen.getByRole('button', { name: 'All clients' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/client-campaigns\?q=ana$/u))
+    expect(await screen.findByRole('heading', { name: 'All clients' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search campaigns…')).toHaveValue('ana')
+    fireEvent.change(screen.getByPlaceholderText('Search campaigns…'), { target: { value: '' } })
     expect(screen.getAllByText('Ana Boyd Podcast Outreach').length).toBeGreaterThan(0)
-    expect(screen.getByText('Synced from Instantly · All clients')).toBeInTheDocument()
     expect(screen.getByText('512')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'All (2)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Needs attention (1)' })).toBeInTheDocument()
+  })
+
+  it('counts a campaign whose bounce rate is burning as Needs attention, the rule the overview warns on', async () => {
+    mockedOverview.mockResolvedValue({
+      ...campaignOverview,
+      integration: connectedIntegration,
+      campaigns: [{ ...persistedCampaign, analytics: { ...persistedCampaign.analytics, emails_sent_count: 100, bounced_count: 9 } }],
+    })
+    renderCampaigns()
+    expect(await screen.findByRole('button', { name: 'Needs attention (1)' })).toBeInTheDocument()
+  })
+
+  it('says a client in the address is not in this workspace instead of showing an empty campaign', async () => {
+    mockedOverview.mockResolvedValue({ ...campaignOverview, integration: connectedIntegration, campaigns: [persistedCampaign] })
+    renderCampaigns([client], '/app/client-campaigns?client=abababab-abab-4bab-8bab-abababababab')
+    expect(await screen.findByText('That client is not in this workspace. Showing all clients.')).toBeInTheDocument()
   })
 
   it('offers to assign or create for a working client with no campaign yet', async () => {
@@ -956,7 +996,8 @@ describe('WorkspaceCampaigns', () => {
     renderCampaigns([client, secondClient], `/app/client-campaigns?client=${secondClientId}`)
 
     expect(await screen.findByRole('heading', { name: 'Ana Boyd has no campaign yet' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Assign campaigns' }))
+    expect(screen.getByRole('button', { name: 'New campaign' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Assign campaign' }))
     // Opened for Ana, the first campaign is already set to Ana.
     expect(await screen.findByRole('button', { name: 'Review 1 assignment' })).toBeEnabled()
   })
