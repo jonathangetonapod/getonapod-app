@@ -278,6 +278,15 @@ export default function PortalLogin() {
               ? <>Need help? Contact your {agencyName} team.</>
               : <>Need help? Contact the team that invited you.</>}
           </p>
+          {/* Agency staff land here by mistake: this door only knows client
+              accounts, so their sign-in and reset fail without saying why.
+              Neutral wording, and only on the unbranded door, so a client
+              who arrived through their agency sees nothing new. */}
+          {!agencyName && (
+            <p className="gp-auth-foot">
+              On an agency team? <Link to="/login">Team sign-in</Link>
+            </p>
+          )}
         </main>
 
         {agencyName ? (

@@ -89,6 +89,15 @@ describe('PortalLogin white-label', () => {
 
     expect(await screen.findByText('Northstar Advisory')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Get On A Pod/iu)
+    expect(screen.queryByRole('link', { name: 'Team sign-in' })).not.toBeInTheDocument()
+  })
+
+  it('points agency staff who land on the unbranded door to the team sign-in', async () => {
+    renderAt('/portal/login')
+
+    const teamLink = await screen.findByRole('link', { name: 'Team sign-in' })
+    expect(teamLink).toHaveAttribute('href', '/login')
+    expect(screen.getByText(/On an agency team\?/u)).toBeInTheDocument()
   })
 
   it('sends an expired session back to the branded sign-in', async () => {

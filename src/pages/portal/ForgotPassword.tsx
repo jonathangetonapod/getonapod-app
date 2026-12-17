@@ -57,6 +57,18 @@ function useLinkBranding(brandingSlug: string): LinkBranding | null {
   return linkBranding
 }
 
+// This reset only knows client portal accounts, and it answers the same way
+// for an address it does not know. Agency staff who arrive here wait for an
+// email that never comes, so the unbranded page points them to their own door.
+const TeamSignInHint = () => (
+  <p className="mt-4 text-center text-sm text-muted-foreground">
+    On an agency team?{' '}
+    <Link to="/login" className="font-medium text-primary underline-offset-4 hover:underline">
+      Team sign-in
+    </Link>
+  </p>
+)
+
 export default function PortalForgotPassword() {
   const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -109,6 +121,7 @@ export default function PortalForgotPassword() {
               <Button asChild variant="outline" className="w-full h-11">
                 <Link to={loginHref}>Back to sign in</Link>
               </Button>
+              {!linkBranding && <TeamSignInHint />}
             </CardContent>
           </>
         ) : (
@@ -155,6 +168,7 @@ export default function PortalForgotPassword() {
                   <Link to={loginHref}>Back to sign in</Link>
                 </Button>
               </form>
+              {!linkBranding && <TeamSignInHint />}
             </CardContent>
           </>
         )}
