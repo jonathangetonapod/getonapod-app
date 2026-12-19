@@ -146,7 +146,11 @@ export interface ProvableDomain {
  *   missing   the resolver answered, and the record is absent or names another
  *   unknown   the resolver could not be asked, which says nothing either way
  */
-export async function workspaceProof(domain: ProvableDomain, fetcher: typeof fetch = fetch): Promise<WorkspaceProof> {
+export async function workspaceProof(
+  domain: ProvableDomain,
+  fetcher: typeof fetch = fetch,
+  base?: string | null,
+): Promise<WorkspaceProof> {
   const value = clean(domain.dns_record_value ?? '')
   const ownLabel = `${await workspaceTargetLabel(domain.workspace_id)}.`
   const shared = !WORKSPACE_TARGET.test(value)
@@ -155,7 +159,12 @@ export async function workspaceProof(domain: ProvableDomain, fetcher: typeof fet
   try {
     const { aliases } = await readHostname(domain.hostname, fetcher)
     if (!shared) return aliases.includes(value) ? 'proven' : 'missing'
-    const namesAnother = aliases.some((alias) => WORKSPACE_TARGET.test(alias) && !alias.startsWith(ownLabel))
+    // Only a target on the platform's own base says anything. Somebody
+    // else's hostname that merely has the same shape is not a contradiction.
+    const pinned = base === undefined ? workspaceTargetBase() : base
+    const namesAnother = aliases.some((alias) => (
+      WORKSPACE_TARGET.test(alias) && !alias.startsWith(ownLabel) && (!pinned || alias.endsWith(`.${pinned}`))
+    ))
     return namesAnother ? 'missing' : 'not_required'
   } catch {
     return 'unknown'
@@ -181,14 +190,151 @@ export function applyWorkspaceProof(
     if (domain.status === 'active') return reading
     return {
       status: 'provisioning',
-      error: 'The DNS record could not be confirmed just now. It is checked again every minute',
+      error: 'The DNS record could not be confirmed just now. It will be checked again shortly',
     }
   }
   return {
     status: 'awaiting_dns',
     error: WORKSPACE_TARGET.test(clean(domain.dns_record_value ?? ''))
-      ? `The DNS record for ${domain.hostname} does not point at ${domain.dns_record_value}. Set its value to that`
+      // True of a record that is absent, wrong, or hidden behind a proxy.
+      // Which of those it is takes reading the record, and Check now does.
+      ? `No DNS record for ${domain.hostname} pointing at ${domain.dns_record_value} can be seen yet`
       // On the shared target, missing means the record names somebody else.
       : `The DNS record for ${domain.hostname} points at a different workspace`,
+  }
+}
+
+/**
+ * What is actually wrong with an owner's DNS record.
+ *
+ * "Still waiting" is true of a record that has not spread yet, one saved under
+ * the wrong name, one pointing at the wrong value, and one hidden behind a
+ * proxy, and it tells the owner nothing about which. Each of those has a
+ * different fix, and the record is public, so the check reads it and says.
+ */
+export type RecordFinding =
+  | 'correct'
+  | 'not_found'
+  | 'doubled_name'
+  | 'wrong_target'
+  | 'shared_target'
+  | 'other_workspace'
+  | 'proxied'
+  | 'address_record'
+  | 'unknown'
+
+export interface RecordDiagnosis {
+  finding: RecordFinding
+  /** What the record points at, or the name it was saved under. Null when nothing was found. */
+  found: string | null
+  /** The value the record should have. */
+  expected: string | null
+}
+
+// Cloudflare's published IPv4 ranges. An address in one of these, with no
+// alias to be seen, is a record sitting behind Cloudflare's proxy.
+const CLOUDFLARE_RANGES: ReadonlyArray<readonly [string, number]> = [
+  ['173.245.48.0', 20], ['103.21.244.0', 22], ['103.22.200.0', 22], ['103.31.4.0', 22],
+  ['141.101.64.0', 18], ['108.162.192.0', 18], ['190.93.240.0', 20], ['188.114.96.0', 20],
+  ['197.234.240.0', 22], ['198.41.128.0', 17], ['162.158.0.0', 15], ['104.16.0.0', 13],
+  ['104.24.0.0', 14], ['172.64.0.0', 13], ['131.0.72.0', 22],
+]
+
+const CLOUDFLARE_V6_PREFIXES = ['2606:4700:', '2400:cb00:', '2405:b500:', '2405:8100:', '2a06:98c', '2c0f:f248:', '2803:f800:']
+
+function ipv4ToNumber(address: string): number | null {
+  const parts = address.split('.')
+  if (parts.length !== 4) return null
+  let value = 0
+  for (const part of parts) {
+    if (!/^\d{1,3}$/u.test(part) || Number(part) > 255) return null
+    value = value * 256 + Number(part)
+  }
+  return value
+}
+
+export function isCloudflareAddress(address: string): boolean {
+  const value = ipv4ToNumber(address)
+  if (value === null) return CLOUDFLARE_V6_PREFIXES.some((prefix) => address.toLowerCase().startsWith(prefix))
+  return CLOUDFLARE_RANGES.some(([base, bits]) => {
+    const size = 2 ** (32 - bits)
+    const start = ipv4ToNumber(base) as number
+    return value >= start && value < start + size
+  })
+}
+
+// agency.co.uk, agency.com.au, agency.ltd.uk: a registrable name under a
+// country's second level. The browser holds a fuller list; this is the common
+// shape of it, kept in one place for everything on the server that needs it.
+// Kept short on purpose: every entry also refuses a domain whose own name is
+// that word, and "co" or "com" under a country is never somebody's agency.
+const COUNTRY_SECOND_LEVELS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac'])
+
+/** True when the last two labels are a country's second level, such as co.uk. */
+export function endsInCountrySecondLevel(labels: string[]): boolean {
+  return labels.length >= 2
+    && labels[labels.length - 1].length === 2
+    && COUNTRY_SECOND_LEVELS.has(labels[labels.length - 2])
+}
+
+/** agency.com from podcasts.agency.com, agency.co.uk from podcasts.agency.co.uk. */
+export function registrableRoot(hostname: string): string {
+  const labels = clean(hostname).split('.')
+  return labels.slice(labels.length >= 3 && endsInCountrySecondLevel(labels) ? -3 : -2).join('.')
+}
+
+/**
+ * Reads a diagnosis off what the resolver returned. `doubled` is the reading
+ * for the hostname with the domain repeated on the end, which is where a
+ * record lands when the full address is typed into a Name field that adds the
+ * domain itself.
+ */
+export function diagnoseRecord(input: {
+  expected: string | null
+  sharedTarget: string | null
+  reading: DnsReading
+  doubledName: string
+  doubled: DnsReading | null
+}): RecordDiagnosis {
+  const expected = input.expected ? clean(input.expected) : null
+  const { aliases, addresses } = input.reading
+  if (expected && aliases.includes(expected)) return { finding: 'correct', found: expected, expected }
+  if (aliases.length > 0) {
+    // Another workspace's target anywhere in the chain is the thing to say,
+    // wherever the chain goes on to.
+    const another = aliases.find((alias) => WORKSPACE_TARGET.test(alias))
+    if (another) return { finding: 'other_workspace', found: another, expected }
+    // Otherwise the last alias is where the chain ends: the value to change.
+    const found = aliases[aliases.length - 1]
+    if (input.sharedTarget && found === clean(input.sharedTarget)) return { finding: 'shared_target', found, expected }
+    return { finding: 'wrong_target', found, expected }
+  }
+  if (addresses.length > 0) {
+    return addresses.some(isCloudflareAddress)
+      ? { finding: 'proxied', found: null, expected }
+      : { finding: 'address_record', found: addresses[0], expected }
+  }
+  if (input.doubled && (input.doubled.aliases.length > 0 || input.doubled.addresses.length > 0)) {
+    return { finding: 'doubled_name', found: input.doubledName, expected }
+  }
+  return { finding: 'not_found', found: null, expected }
+}
+
+/** Never throws: a resolver that cannot be asked is a finding of its own. */
+export async function diagnoseHostname(
+  hostname: string,
+  expected: string | null,
+  sharedTarget: string | null,
+  fetcher: typeof fetch = fetch,
+): Promise<RecordDiagnosis> {
+  try {
+    const reading = await readHostname(hostname, fetcher)
+    const doubledName = `${clean(hostname)}.${registrableRoot(hostname)}`
+    const empty = reading.aliases.length === 0 && reading.addresses.length === 0
+    // Only looked for when there is nothing at the right name.
+    const doubled = empty ? await readHostname(doubledName, fetcher).catch(() => null) : null
+    return diagnoseRecord({ expected, sharedTarget, reading, doubledName, doubled })
+  } catch {
+    return { finding: 'unknown', found: null, expected: expected ? clean(expected) : null }
   }
 }

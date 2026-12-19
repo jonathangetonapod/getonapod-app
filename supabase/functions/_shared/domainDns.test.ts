@@ -2,7 +2,11 @@ import { assertEquals, assertRejects } from 'https://deno.land/std@0.168.0/testi
 
 import {
   applyWorkspaceProof,
+  diagnoseHostname,
+  diagnoseRecord,
   hostnamePointsAt,
+  isCloudflareAddress,
+  registrableRoot,
   pointsAt,
   readDnsAnswers,
   workspaceProof,
@@ -99,10 +103,10 @@ Deno.test('workspaceProof asks no proof of an address on the shared target', asy
   const onShared = resolver({
     'podcasts.agency.com A': { Status: 0, Answer: [{ type: 5, data: 'ssl.getonapod.com.' }, { type: 1, data: '104.18.1.1' }] },
   })
-  assertEquals(await workspaceProof(shared, onShared), 'not_required')
-  assertEquals(await workspaceProof({ ...shared, dns_record_value: null }, onShared), 'not_required')
+  assertEquals(await workspaceProof(shared, onShared, base), 'not_required')
+  assertEquals(await workspaceProof({ ...shared, dns_record_value: null }, onShared, base), 'not_required')
   // No record yet is not a contradiction either.
-  assertEquals(await workspaceProof(shared, resolver({})), 'not_required')
+  assertEquals(await workspaceProof(shared, resolver({}), base), 'not_required')
 })
 
 Deno.test('workspaceProof lets a record that names another workspace contradict a shared-target address', async () => {
@@ -111,12 +115,14 @@ Deno.test('workspaceProof lets a record that names another workspace contradict 
     'podcasts.agency.com A': { Status: 0, Answer: [{ type: 5, data: `${target}.` }, { type: 1, data: '104.18.1.1' }] },
   })
   // The domain's holder has said whose it is, and it is not this workspace.
-  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceB, base) as string)), 'missing')
+  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceB, base) as string), base), 'missing')
+  // A hostname of the same shape under somebody else's domain says nothing.
+  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceB, 'sites.example.net') as string), base), 'not_required')
   // Naming this workspace is no contradiction.
-  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceA, base) as string)), 'not_required')
+  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceA, base) as string), base), 'not_required')
   // And not being able to ask is not a pass.
   const down: typeof fetch = () => Promise.resolve(new Response('', { status: 502 }))
-  assertEquals(await workspaceProof(shared, down), 'unknown')
+  assertEquals(await workspaceProof(shared, down, base), 'unknown')
 })
 
 Deno.test('workspaceProof is proven only by a record naming the workspace that holds the row', async () => {
@@ -173,5 +179,76 @@ Deno.test('applyWorkspaceProof withholds going live until the record names the w
   assertEquals(applyWorkspaceProof(active, 'missing', sharedRow), {
     status: 'awaiting_dns',
     error: 'The DNS record for podcasts.agency.com points at a different workspace',
+  })
+})
+
+Deno.test('registrableRoot finds the domain the subdomain hangs off', () => {
+  assertEquals(registrableRoot('podcasts.agency.com'), 'agency.com')
+  assertEquals(registrableRoot('a.b.agency.com'), 'agency.com')
+  assertEquals(registrableRoot('podcasts.agency.co.uk'), 'agency.co.uk')
+  assertEquals(registrableRoot('Podcasts.Agency.COM.'), 'agency.com')
+})
+
+Deno.test('isCloudflareAddress knows Cloudflare ranges from anybody else', () => {
+  assertEquals(isCloudflareAddress('104.21.93.140'), true)
+  assertEquals(isCloudflareAddress('172.67.210.221'), true)
+  assertEquals(isCloudflareAddress('188.114.97.3'), true)
+  assertEquals(isCloudflareAddress('2606:4700:3030::6815:5d8c'), true)
+  assertEquals(isCloudflareAddress('23.227.38.74'), false)
+  assertEquals(isCloudflareAddress('172.72.0.1'), false)
+  assertEquals(isCloudflareAddress('not-an-address'), false)
+})
+
+Deno.test('diagnoseRecord names what is wrong with the record', () => {
+  const expected = `w0123456789abcdef0123.${base}`
+  const other = `wfedcba98765432100000.${base}`
+  const ask = (reading: { aliases?: string[]; addresses?: string[] }, doubled: { aliases?: string[]; addresses?: string[] } | null = null) =>
+    diagnoseRecord({
+      expected,
+      sharedTarget: 'ssl.getonapod.com',
+      reading: { aliases: reading.aliases ?? [], addresses: reading.addresses ?? [] },
+      doubledName: 'podcasts.agency.com.agency.com',
+      doubled: doubled ? { aliases: doubled.aliases ?? [], addresses: doubled.addresses ?? [] } : null,
+    })
+
+  assertEquals(ask({ aliases: [expected], addresses: ['104.21.93.140'] }).finding, 'correct')
+  // Through an alias of the agency's own first: still correct.
+  assertEquals(ask({ aliases: ['edge.agency.com', expected] }).finding, 'correct')
+  assertEquals(ask({ aliases: ['ssl.getonapod.com'] }), { finding: 'shared_target', found: 'ssl.getonapod.com', expected })
+  assertEquals(ask({ aliases: [other] }), { finding: 'other_workspace', found: other, expected })
+  assertEquals(ask({ aliases: ['shops.myshopify.com'] }), { finding: 'wrong_target', found: 'shops.myshopify.com', expected })
+  // No alias to be seen, and the addresses are Cloudflare's: the proxy is on.
+  assertEquals(ask({ addresses: ['104.21.93.140'] }), { finding: 'proxied', found: null, expected })
+  assertEquals(ask({ addresses: ['23.227.38.74'] }), { finding: 'address_record', found: '23.227.38.74', expected })
+  assertEquals(ask({}), { finding: 'not_found', found: null, expected })
+  assertEquals(ask({}, { aliases: [expected] }), { finding: 'doubled_name', found: 'podcasts.agency.com.agency.com', expected })
+  assertEquals(ask({}, {}), { finding: 'not_found', found: null, expected })
+})
+
+Deno.test('diagnoseHostname looks under the doubled name only when the right one is empty', async () => {
+  const expected = `w0123456789abcdef0123.${base}`
+  const asked: string[] = []
+  const records: Record<string, unknown> = {
+    'podcasts.agency.com.agency.com A': { Status: 0, Answer: [{ type: 5, data: `${expected}.` }] },
+  }
+  const spy: typeof fetch = (input) => {
+    asked.push(new URL(String(input)).searchParams.get('name') ?? '')
+    return resolver(records)(input)
+  }
+  assertEquals(await diagnoseHostname('podcasts.agency.com', expected, 'ssl.getonapod.com', spy), {
+    finding: 'doubled_name', found: 'podcasts.agency.com.agency.com', expected,
+  })
+  assertEquals(asked.includes('podcasts.agency.com.agency.com'), true)
+
+  asked.length = 0
+  records['podcasts.agency.com A'] = { Status: 0, Answer: [{ type: 5, data: `${expected}.` }] }
+  assertEquals((await diagnoseHostname('podcasts.agency.com', expected, null, spy)).finding, 'correct')
+  assertEquals(asked.includes('podcasts.agency.com.agency.com'), false)
+})
+
+Deno.test('diagnoseHostname reports a resolver it could not ask, and never throws', async () => {
+  const down: typeof fetch = () => Promise.reject(new Error('offline'))
+  assertEquals(await diagnoseHostname('podcasts.agency.com', 'ssl.getonapod.com', null, down), {
+    finding: 'unknown', found: null, expected: 'ssl.getonapod.com',
   })
 })

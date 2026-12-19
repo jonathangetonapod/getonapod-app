@@ -143,15 +143,48 @@ function routePattern(hostname: string): string {
   return `${hostname}/*`
 }
 
+// How long a hostname must have sat at Cloudflare, tracked by no row here,
+// before it is taken for a leftover and not somebody's add still in flight.
+const ORPHAN_AGE_MS = 5 * 60 * 1000
+
+/**
+ * A hostname Cloudflare already holds that this database does not.
+ *
+ * Callers only create a hostname no row claims, so a duplicate here is a
+ * leftover: a create that timed out after Cloudflare had acted, or a cleanup
+ * that failed. Nothing tracks it, so nothing would ever remove it, and the
+ * name stayed refused to everybody for good. It is released and the create
+ * tried once more. A young one is left alone: it may be another request's,
+ * a few lines from writing its row.
+ */
+async function releaseOrphanedHostname(hostname: string): Promise<boolean> {
+  const rows = await cloudflareFetchList(`/custom_hostnames?hostname=${encodeURIComponent(hostname)}`, { method: 'GET' })
+  const orphan = rows.find((row) => row.hostname === hostname && typeof row.id === 'string')
+  if (!orphan) return false
+  const created = typeof orphan.created_at === 'string' ? Date.parse(orphan.created_at) : Number.NaN
+  if (!Number.isNaN(created) && Date.now() - created < ORPHAN_AGE_MS) return false
+  await deleteCloudflareHostname(orphan.id as string, hostname)
+  return true
+}
+
 /** Registers the hostname and returns the record the agency has to create. */
 export async function createCloudflareHostname(hostname: string): Promise<ProviderDomain> {
   const { fallbackOrigin } = cloudflareConfig()
-  const result = await cloudflareFetch('/custom_hostnames', {
+  const register = () => cloudflareFetch('/custom_hostnames', {
     method: 'POST',
     // http validation keeps the agency's job to the single CNAME they are
     // already creating; txt would be a second record and a second thing to get
     // wrong, for a certificate that issues either way.
     body: { hostname, ssl: { method: 'http', type: 'dv' } },
+  })
+  const result = await register().catch(async (error) => {
+    if (!(error instanceof HttpError) || error.code !== 'CLOUDFLARE_REJECTED' || !/duplicate|already exists/iu.test(error.message)) {
+      throw error
+    }
+    if (await releaseOrphanedHostname(hostname).catch(() => false)) return register()
+    // Not Cloudflare's wording: it names their object, and the person reading
+    // this typed a web address.
+    throw new HttpError(409, 'HOSTNAME_BUSY', 'That address is still being set up or released. Try again in a few minutes')
   })
   const id = typeof result.id === 'string' ? result.id : ''
   if (!id) throw new HttpError(502, 'CLOUDFLARE_REJECTED', 'Cloudflare did not return the created hostname')
@@ -209,7 +242,8 @@ export async function cloudflareHostnameProgress(hostnameId: string): Promise<Pr
   if (result === null) {
     return {
       status: 'failed',
-      error: 'This hostname no longer exists at Cloudflare. Remove it here and add it again.',
+      // Read by agency owners as well as operators, so it names no provider.
+      error: 'This address is no longer set up with the hosting provider. Remove it and add it again',
     }
   }
   const ssl = (result.ssl ?? {}) as Record<string, unknown>
@@ -241,25 +275,36 @@ export async function cloudflareHostnameProgress(hostnameId: string): Promise<Pr
   }
 }
 
-export async function deleteCloudflareHostname(hostnameId: string): Promise<void> {
-  // The route is keyed by pattern, not by the hostname id, so it is found by
-  // reading the hostname back first. Routes are removed before the hostname:
-  // a route left pointing at a hostname that no longer exists is invisible
-  // until it collides with the next agency to claim that name.
+const goneAlready = (error: unknown) => {
+  if (error instanceof HttpError && error.status === 404) return null
+  throw error
+}
+
+export async function deleteCloudflareHostname(hostnameId: string, knownHostname?: string): Promise<void> {
+  // The route is keyed by pattern, not by the hostname id. The caller usually
+  // knows the hostname; where it does not, it is read back. Routes are removed
+  // before the hostname: a route left pointing at a hostname that no longer
+  // exists is invisible until it collides with the next agency to claim that
+  // name.
   const script = workerScript()
   if (script) {
-    const hostname = await cloudflareFetch(`/custom_hostnames/${hostnameId}`, { method: 'GET' })
+    const hostname = knownHostname ?? await cloudflareFetch(`/custom_hostnames/${hostnameId}`, { method: 'GET' })
       .then((result) => (typeof result.hostname === 'string' ? result.hostname : null))
-      .catch(() => null)
+      // Gone is an answer. Anything else is not, and going on to delete the
+      // hostname without its route is how a route gets left behind.
+      .catch(goneAlready)
     if (hostname) {
-      const rows = await cloudflareFetchList('/workers/routes', { method: 'GET' }).catch(() => [])
+      const rows = await cloudflareFetchList('/workers/routes', { method: 'GET' })
       const wanted = routePattern(hostname)
       for (const row of rows) {
         if (row.pattern === wanted && typeof row.id === 'string') {
-          await cloudflareFetch(`/workers/routes/${row.id}`, { method: 'DELETE' }).catch(() => undefined)
+          await cloudflareFetch(`/workers/routes/${row.id}`, { method: 'DELETE' }).catch(goneAlready)
         }
       }
     }
   }
-  await cloudflareFetch(`/custom_hostnames/${hostnameId}`, { method: 'DELETE' })
+  // Already gone is what was asked for. Treating it as a failure left the row
+  // here undeletable: the check said "remove it and add it again", and Remove
+  // then failed on the very fact that made it necessary.
+  await cloudflareFetch(`/custom_hostnames/${hostnameId}`, { method: 'DELETE' }).catch(goneAlready)
 }

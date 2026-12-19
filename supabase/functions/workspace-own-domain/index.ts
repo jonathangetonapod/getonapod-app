@@ -16,7 +16,13 @@ import {
   writeAuditOrRefuse,
 } from '../_shared/workspaceAuth.ts'
 import { checkDomain, DOMAIN_CHECK_COLUMNS } from '../_shared/domainCheck.ts'
-import { hostnamePointsAt, readHostname, workspaceTarget } from '../_shared/domainDns.ts'
+import {
+  diagnoseHostname,
+  endsInCountrySecondLevel,
+  hostnamePointsAt,
+  readHostname,
+  workspaceTarget,
+} from '../_shared/domainDns.ts'
 import {
   createProviderDomain,
   deleteProviderDomain,
@@ -65,10 +71,8 @@ import { platformOrigin } from '../_shared/workspaceOrigin.ts'
  */
 const METHODS = ['POST'] as const
 const MAX_HOSTNAME_LENGTH = 253
-// agency.co.uk, agency.com.au: a registrable name under a country's second
-// level. The browser holds the full list; this is the common shape of it, so
-// the rule does not rest on the browser alone.
-const COUNTRY_SECOND_LEVELS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac'])
+// How soon Check now may ask the provider about the same address again.
+const CHECK_COOLDOWN_MS = 20 * 1000
 // Each attempt may look a name up, register a hostname at the provider and
 // release another, whether or not it ends in an address. So attempts are what
 // is limited, with room for an owner who mistypes or adds before their record
@@ -86,11 +90,24 @@ function normalizeHostname(value: string): string {
     .split('/')[0]
     .split(':')[0]
     .replace(/\.$/u, '')
+  // Accented and non-Latin addresses exist, but DNS only ever sees their
+  // plain-letter form, and that is the form to enter here.
+  // deno-lint-ignore no-control-regex
+  if (/[^\x00-\x7f]/u.test(hostname)) {
+    throw new HttpError(400, 'INVALID_HOSTNAME', 'Use plain letters, numbers and hyphens. For an address with accents or other scripts, enter the form that starts with xn--')
+  }
   if (
     hostname.length < 4
     || hostname.length > MAX_HOSTNAME_LENGTH
     || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/u.test(hostname)
   ) {
+    throw new HttpError(400, 'INVALID_HOSTNAME', 'Enter an address such as podcasts.youragency.com')
+  }
+  // The pattern is the operator's. These are what it lets through that the
+  // provider would only refuse after a call: a label too long for DNS, and
+  // an ending that is a number (1.2.3.4) and so not a domain at all.
+  const parts = hostname.split('.')
+  if (parts.some((part) => part.length > 63) || !/^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/u.test(parts[parts.length - 1])) {
     throw new HttpError(400, 'INVALID_HOSTNAME', 'Enter an address such as podcasts.youragency.com')
   }
   if (hostname === 'getonapod.com' || hostname.endsWith('.getonapod.com')) {
@@ -100,9 +117,8 @@ function normalizeHostname(value: string): string {
   // An operator can still attach one deliberately; an owner following a setup
   // step is far more likely to be taking their own site down by accident.
   // agency.co.uk is a root too: three labels, the last two a country's own.
-  const labels = hostname.split('.')
-  const countryRoot = labels.length === 3 && labels[2].length === 2 && COUNTRY_SECOND_LEVELS.has(labels[1])
-  if (labels.length < 3 || countryRoot || hostname.startsWith('www.')) {
+  const countryRoot = parts.length === 3 && endsInCountrySecondLevel(parts)
+  if (parts.length < 3 || countryRoot || hostname.startsWith('www.')) {
     throw new HttpError(400, 'SUBDOMAIN_REQUIRED', 'Use a subdomain such as podcasts.youragency.com, not the address your website is on')
   }
   return hostname
@@ -166,6 +182,10 @@ function ownTargetFor(provider: DomainProvider, workspaceId: string): Promise<st
  * not made.
  */
 async function reserveAddAttempt(admin: AdminClient, workspaceId: string, actorUserId: string, hostname: string): Promise<void> {
+  // Already out of attempts: refuse without writing another. A refused retry
+  // that counted would push "try again tomorrow" back every time it was
+  // pressed.
+  if (await addAttemptsToday(admin, workspaceId) >= MAX_ADD_ATTEMPTS_PER_DAY) throw tooManyAttempts()
   await writeAuditOrRefuse(admin, {
     workspaceId,
     actorUserId,
@@ -174,6 +194,12 @@ async function reserveAddAttempt(admin: AdminClient, workspaceId: string, actorU
     entityId: workspaceId,
     metadata: { hostname },
   })
+  // Counted again now that this one is written: a burst of requests would
+  // otherwise all have read the same total above.
+  if (await addAttemptsToday(admin, workspaceId) > MAX_ADD_ATTEMPTS_PER_DAY) throw tooManyAttempts()
+}
+
+async function addAttemptsToday(admin: AdminClient, workspaceId: string): Promise<number> {
   const { count, error } = await admin
     .from('workspace_audit_log')
     .select('id', { count: 'exact', head: true })
@@ -184,9 +210,11 @@ async function reserveAddAttempt(admin: AdminClient, workspaceId: string, actorU
   if (error || typeof count !== 'number') {
     throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
   }
-  if (count > MAX_ADD_ATTEMPTS_PER_DAY) {
-    throw new HttpError(429, 'DOMAIN_RATE_LIMITED', 'That is a lot of address changes for one day. Try again tomorrow, or contact support')
-  }
+  return count
+}
+
+function tooManyAttempts(): HttpError {
+  return new HttpError(429, 'DOMAIN_RATE_LIMITED', 'That is a lot of address changes for one day. Try again in 24 hours, or contact support')
 }
 
 function platformHost(): string {
@@ -250,16 +278,20 @@ serve(async (req) => {
       // has, and would sit registered at the provider doing nothing.
       const { data: held, error: heldError } = await admin
         .from('workspace_domains')
-        .select('id')
+        .select('id,hostname')
         .eq('workspace_id', workspaceId)
-        .limit(1)
+        .limit(20)
       if (heldError) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
+      // Asked for the address it already has. That is what a second press
+      // looks like after an answer was lost on the way back: the first one
+      // did the work, and saying "already has an address" to the owner who
+      // just added it sends them looking for a fault that is not there.
+      if (Array.isArray(held) && held.some((row) => row.hostname === hostname)) {
+        return jsonResponse(req, METHODS, 200, { success: true, already: true })
+      }
       if (Array.isArray(held) && held.length > 0) {
         throw new HttpError(409, 'DOMAIN_LIMIT_REACHED', 'This workspace already has an address. Remove it before adding a different one')
       }
-
-      // Everything from here asks something outside the database.
-      if (!operator) await reserveAddAttempt(admin, workspaceId, user.id, hostname)
 
       const provider = providerForNewDomains()
       const ownTarget = await ownTargetFor(provider, workspaceId)
@@ -267,17 +299,25 @@ serve(async (req) => {
         // The record handed out below is only any use if the platform's
         // wildcard record is behind it. Without one, say so now rather than
         // send an owner to their DNS host with a value that leads nowhere.
-        const reachable = await readHostname(ownTarget).then((reading) => reading.addresses.length > 0).catch(() => false)
+        // Asked before an attempt is taken: neither answer is the owner's
+        // doing, and a lookup that failed is not a record that is missing.
+        const reachable = await readHostname(ownTarget).then((reading) => reading.addresses.length > 0).catch(() => null)
+        if (reachable === null) {
+          throw new HttpError(503, 'DOMAIN_UNVERIFIABLE', 'That address could not be checked just now. Try again in a minute')
+        }
         if (!reachable) {
           throw new HttpError(503, 'DOMAIN_SETUP_INCOMPLETE', 'Adding an address is not available right now. Contact support')
         }
       }
 
+      // From here on a request costs something outside this platform.
+      if (!operator) await reserveAddAttempt(admin, workspaceId, user.id, hostname)
+
       // Claimed already? The answer never says by whom: the holder is another
       // agency.
       const { data: existing, error: existingError } = await admin
         .from('workspace_domains')
-        .select('id,workspace_id,status,provider,provider_domain_id')
+        .select('id,workspace_id,status,is_primary,provider,provider_domain_id')
         .eq('hostname', hostname)
         .maybeSingle()
       if (existingError) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
@@ -288,18 +328,33 @@ serve(async (req) => {
         // it does not is refused. Typing a hostname first earns nothing, and
         // nobody without the domain's DNS can take one. An address an operator
         // turned off stays the operator's to release.
-        if (!ownTarget || existing.status === 'disabled' || existing.workspace_id === workspaceId) {
+        if (!ownTarget) {
           throw new HttpError(409, 'HOSTNAME_TAKEN', 'That address is already in use. If it is yours, contact support')
         }
+        // One answer for every claim that is not this caller's to take,
+        // whatever the reason, so the refusal says nothing about the holder
+        // beyond the fact that there is one.
+        const claimed = () => new HttpError(409, 'HOSTNAME_TAKEN', 'That address is already claimed. If the domain is yours, create the DNS record shown, wait a few minutes, then add it again. If that does not work, contact support')
+        if (existing.status === 'disabled' || existing.workspace_id === workspaceId) throw claimed()
         const named = await readHostname(hostname).then((reading) => reading.aliases.includes(ownTarget)).catch(() => null)
         if (named === null) {
           throw new HttpError(503, 'DOMAIN_UNVERIFIABLE', 'That address could not be checked just now. Try again in a minute')
         }
-        if (!named) {
-          throw new HttpError(409, 'HOSTNAME_TAKEN', 'That address is already claimed. If the domain is yours, create the DNS record shown, wait a few minutes, then add it again')
-        }
+        if (!named) throw claimed()
+        // Taking an address from another workspace is the one thing here done
+        // to somebody else. It is written down first, on the workspace that
+        // loses it, and not done at all if it cannot be. The entry is silent
+        // about who took it: the actor is another agency's user.
+        await writeAuditOrRefuse(admin, {
+          workspaceId: existing.workspace_id,
+          actorUserId: null as unknown as string,
+          action: 'workspace.domain.displaced',
+          entityType: 'workspace_domain',
+          entityId: existing.id,
+          metadata: { hostname, reason: 'The DNS record names another workspace', was_primary: existing.is_primary === true },
+        })
         if (existing.provider_domain_id) {
-          await deleteProviderDomain(providerOfRow(existing.provider), existing.provider_domain_id)
+          await deleteProviderDomain(providerOfRow(existing.provider), existing.provider_domain_id, hostname)
         }
         const { error: displaceError } = await admin
           .from('workspace_domains')
@@ -307,15 +362,6 @@ serve(async (req) => {
           .eq('id', existing.id)
           .eq('hostname', hostname)
         if (displaceError) throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
-        // Written on the workspace that lost it, and silent about who took it.
-        await writeAudit(admin, {
-          workspaceId: existing.workspace_id,
-          actorUserId: user.id,
-          action: 'workspace.domain.displaced',
-          entityType: 'workspace_domain',
-          entityId: existing.id,
-          metadata: { hostname, reason: 'The DNS record names another workspace' },
-        })
       }
 
       // Without targets of their own, every agency's record looks the same,
@@ -338,7 +384,7 @@ serve(async (req) => {
       if (lastHolder !== workspaceId && created.dnsRecordValue) {
         const alreadyPointed = await hostnamePointsAt(hostname, created.dnsRecordValue).catch(() => null)
         if (alreadyPointed !== false) {
-          await deleteProviderDomain(provider, created.id).catch(() => undefined)
+          await deleteProviderDomain(provider, created.id, hostname).catch(() => undefined)
           if (alreadyPointed === null) {
             throw new HttpError(503, 'DOMAIN_UNVERIFIABLE', 'That address could not be checked just now. Try again in a minute')
           }
@@ -365,7 +411,7 @@ serve(async (req) => {
       if (insertError || !inserted) {
         // The provider holds a hostname this database will not serve. Hand it
         // back rather than leaving an orphan that blocks the name for good.
-        await deleteProviderDomain(provider, created.id).catch(() => undefined)
+        await deleteProviderDomain(provider, created.id, hostname).catch(() => undefined)
         throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
       }
 
@@ -380,8 +426,11 @@ serve(async (req) => {
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
       if (rowsError || !Array.isArray(rows) || rows[0]?.id !== inserted.id) {
-        await admin.from('workspace_domains').delete().eq('workspace_id', workspaceId).eq('id', inserted.id)
-        await deleteProviderDomain(provider, created.id).catch(() => undefined)
+        const { error: undoError } = await admin.from('workspace_domains').delete().eq('workspace_id', workspaceId).eq('id', inserted.id)
+        // The row is still there, so its provider hostname must be too, or
+        // the workspace is left holding an address that can never serve.
+        if (undoError) throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
+        await deleteProviderDomain(provider, created.id, hostname).catch(() => undefined)
         // Not knowing is not the same as losing: say which it was.
         if (rowsError || !Array.isArray(rows)) {
           throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
@@ -408,7 +457,7 @@ serve(async (req) => {
     if (action === 'check') {
       const { data: domain, error: domainError } = await admin
         .from('workspace_domains')
-        .select(DOMAIN_CHECK_COLUMNS)
+        .select(`${DOMAIN_CHECK_COLUMNS},last_checked_at`)
         .eq('workspace_id', workspaceId)
         .eq('id', domainId)
         .maybeSingle()
@@ -419,8 +468,24 @@ serve(async (req) => {
       if (domain.status === 'disabled') {
         throw new HttpError(409, 'DOMAIN_DISABLED', 'That address has been turned off. Contact support')
       }
-      const { status } = await checkDomain(admin, domain, user.id, writeAudit)
-      return jsonResponse(req, METHODS, 200, { success: true, status })
+      // Asked a moment ago: the answer has not changed, and a button pressed
+      // in a loop must not spend the provider calls every agency shares. It
+      // also keeps two quick presses from standing in for the two separate
+      // readings a serving address is owed before it stops serving.
+      const lastChecked = typeof domain.last_checked_at === 'string' ? Date.parse(domain.last_checked_at) : Number.NaN
+      const fresh = !Number.isNaN(lastChecked) && Date.now() - lastChecked < CHECK_COOLDOWN_MS
+      const { status } = fresh
+        ? { status: domain.status as string }
+        : await checkDomain(admin, domain, user.id, writeAudit)
+      // "Still waiting" does not say what to fix. The record is public, so
+      // read it and say: not there yet, saved under the wrong name, pointing
+      // at the wrong value, or hidden behind a proxy.
+      const record = status === 'active' ? null : await diagnoseHostname(
+        domain.hostname,
+        domain.dns_record_value ?? null,
+        Deno.env.get('CLOUDFLARE_SAAS_FALLBACK_ORIGIN')?.trim() || null,
+      )
+      return jsonResponse(req, METHODS, 200, { success: true, status, record })
     }
 
     if (action !== 'remove') {
@@ -442,7 +507,7 @@ serve(async (req) => {
     }
 
     if (domain.provider_domain_id) {
-      await deleteProviderDomain(providerOfRow(domain.provider), domain.provider_domain_id)
+      await deleteProviderDomain(providerOfRow(domain.provider), domain.provider_domain_id, domain.hostname)
     }
     const { error: deleteError } = await admin
       .from('workspace_domains')
@@ -461,6 +526,26 @@ serve(async (req) => {
     })
     return jsonResponse(req, METHODS, 200, { success: true })
   } catch (error) {
-    return errorResponse(req, METHODS, error)
+    return errorResponse(req, METHODS, ownerFacing(error))
   }
 })
+
+/**
+ * Which hosting provider is behind an address, and what it said when it
+ * refused, is the platform's to deal with. An owner told that a provider's
+ * API token is unset can do nothing with it; the detail goes to the log.
+ */
+function ownerFacing(error: unknown): unknown {
+  if (!(error instanceof HttpError)) return error
+  if (error.code === 'AUDIT_WRITE_FAILED') {
+    return new HttpError(503, 'DOMAIN_UNAVAILABLE', 'That could not be saved just now. Try again in a minute')
+  }
+  if (!/^(?:CLOUDFLARE|RAILWAY)_/u.test(error.code)) return error
+  // The code and nothing else: what a provider says can quote the request.
+  console.error(`[workspace-own-domain] provider error ${error.code} (${error.status})`)
+  return new HttpError(
+    error.status === 429 ? 429 : 503,
+    'DOMAIN_PROVIDER_UNAVAILABLE',
+    'We could not reach our hosting provider just now. Try again in a few minutes, or contact support',
+  )
+}

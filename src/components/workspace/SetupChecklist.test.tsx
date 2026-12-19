@@ -164,7 +164,7 @@ describe('SetupChecklist', () => {
     expect(screen.getByText('5 of 5 required steps done')).toBeInTheDocument()
     // Optional steps still list, with their tag, whether or not they are done.
     expect(screen.getByText('Invite your team').closest('li')).toHaveAttribute('data-done', 'false')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByRole('link', { name: 'Open Invite your team' })).toHaveAttribute('href', '/app/settings#workspace-access')
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
@@ -275,7 +275,7 @@ describe('SetupChecklist', () => {
   it('lets an agency defer and restore optional steps without changing completion', async () => {
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss Invite your team' }))
     expect(screen.queryByText('Invite your team')).not.toBeInTheDocument()
     expect(screen.getByText('5 of 5 required steps done')).toBeInTheDocument()
@@ -288,11 +288,11 @@ describe('SetupChecklist', () => {
     await screen.findByText('Setup complete')
     // Neither holds setup open: an agency can run on the platform's address.
     expect(screen.getByText('5 of 5 required steps done')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
 
     const address = screen.getByText('Put client pages on your own web address').closest('li')
     expect(address).toHaveAttribute('data-done', 'false')
-    expect(within(address as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=branding')
+    expect(within(address as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=branding#own-domain')
     const gmail = screen.getByText('Send client emails from your own Gmail').closest('li')
     expect(gmail).toHaveAttribute('data-done', 'false')
     expect(within(gmail as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=integrations')
@@ -302,7 +302,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', cname_target: null, domains: [ownDomain] })
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
 
     expect(screen.queryByText('Put client pages on your own web address')).not.toBeInTheDocument()
     expect(screen.getByText('Finish setting up your own web address').closest('li')).toHaveAttribute('data-done', 'false')
@@ -317,7 +317,7 @@ describe('SetupChecklist', () => {
     })
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByText('Put client pages on your own web address').closest('li')).toHaveAttribute('data-done', 'false')
   })
 
@@ -331,7 +331,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, connected: true, status: 'connected', google_email: 'owner@acme.test' })
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByText('Put client pages on your own web address').closest('li')).toHaveAttribute('data-done', 'true')
     expect(screen.getByText('Send client emails from your own Gmail').closest('li')).toHaveAttribute('data-done', 'true')
   })
@@ -340,7 +340,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, status: 'reconnect_needed', google_email: 'owner@acme.test' })
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByText('Reconnect Gmail for client emails').closest('li')).toHaveAttribute('data-done', 'false')
   })
 
@@ -348,7 +348,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, available: false, can_manage: false })
     renderChecklist()
     await screen.findByText('Setup complete')
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByText('Put client pages on your own web address')).toBeInTheDocument()
     expect(screen.queryByText('Send client emails from your own Gmail')).not.toBeInTheDocument()
   })
@@ -427,7 +427,7 @@ describe('SetupChecklist', () => {
     renderChecklist(true, { review: true, baseHref: `/app/workspaces/${workspaceId}` })
     expect(await screen.findByText('Next: Activate your workspace subscription')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open this step' })).toHaveAttribute('href', `/app/platform/workspaces/${workspaceId}?tab=billing`)
-    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    fireEvent.click(screen.getByText('Optional: branding, your own web address, client intake and team'))
     expect(screen.getByText('Invite your team')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Dismiss/ })).not.toBeInTheDocument()
     expect(getWorkspaceClients).toHaveBeenCalledWith(workspaceId)

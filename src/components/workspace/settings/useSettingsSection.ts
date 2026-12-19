@@ -20,6 +20,7 @@ const LEGACY_HASHES: Record<string, SettingsSectionId> = {
   'client-contact-email': 'branding',
   'workspace-booking-link': 'branding',
   'workspace-logo': 'branding',
+  'own-domain': 'branding',
   'ai-keys': 'integrations',
   integrations: 'integrations',
   'workspace-access': 'team',

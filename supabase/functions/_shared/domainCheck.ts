@@ -141,8 +141,9 @@ export async function checkDomain(
       is_primary: primary,
     })
     .eq('id', domain.id)
+    .select('id')
 
-  let { error: updateError } = await applyUpdate(promoted)
+  let { data: written, error: updateError } = await applyUpdate(promoted)
   // The read-then-promote is a race two concurrent checks can both win — the
   // poll plus a manual Check makes that ordinary, not exotic. The unique index
   // is the referee: when it refuses the second promotion, the correct outcome
@@ -150,9 +151,16 @@ export async function checkDomain(
   // stuck on its old status.
   if (updateError && promoted && updateError.code === '23505') {
     promoted = false
-    ;({ error: updateError } = await applyUpdate(false))
+    ;({ data: written, error: updateError } = await applyUpdate(false))
   }
   if (updateError) throw new HttpError(500, 'DOMAIN_REFRESH_FAILED', 'The domain could not be updated')
+  // The row was removed, or taken by another workspace, while this check was
+  // asking the provider. Nothing was written, so nothing happened: recording a
+  // promotion for a row that no longer exists would put a hostname on a
+  // workspace's history that it never served.
+  if (!Array.isArray(written) || written.length === 0) {
+    return { status: nextStatus, promoted: false, heldOver }
+  }
 
   // Automatic changes to which domain links use must be findable later. The
   // manual set_primary click writes an audit entry; a silent flip from a

@@ -66,6 +66,23 @@ const MULTI_PART_SUFFIXES = new Set((
   + 'co.ae net.ae org.ae ac.ae gov.ae'
 ).split(' '))
 
+/*
+ * The list cannot be complete, and one shape is safe to read without it:
+ * co, com, net, org, gov, edu or ac under a two-letter country code
+ * (agency.com.pe, agency.co.tz). Nobody's own domain is "com.pe". It is the
+ * same rule the server applies, so the two agree on what a root is, and it
+ * leaves alone the cases that made a wider guess wrong (blog.co.com).
+ */
+const COUNTRY_SECOND_LEVELS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac'])
+
+/** How many labels at the end are the registry's, not the agency's: 2 for co.uk, 1 for com. */
+function suffixLabels(labels: string[]): number {
+  if (labels.length < 2) return 1
+  const [second, last] = labels.slice(-2)
+  if (MULTI_PART_SUFFIXES.has(`${second}.${last}`)) return 2
+  return last.length === 2 && COUNTRY_SECOND_LEVELS.has(second) ? 2 : 1
+}
+
 export interface DomainInputCheck {
   /** The hostname that will be sent, once the obvious noise is stripped. */
   hostname: string
@@ -106,9 +123,18 @@ export function normalizeDomainInput(value: string): string {
 /** True for a root domain, theiragency.com, theiragency.co.uk. */
 export function isRootDomain(hostname: string): boolean {
   const labels = hostname.split('.')
-  if (labels.length === 2) return true
-  if (labels.length === 3 && MULTI_PART_SUFFIXES.has(`${labels[1]}.${labels[2]}`)) return true
-  return false
+  return labels.length === suffixLabels(labels) + 1
+}
+
+/**
+ * The part of a hostname that goes in a DNS host's Name field: `podcasts` for
+ * podcasts.theiragency.com. Most DNS hosts add the domain themselves, so the
+ * full address typed there becomes podcasts.theiragency.com.theiragency.com.
+ */
+export function subdomainLabel(hostname: string): string {
+  const labels = hostname.split('.')
+  const rootSize = suffixLabels(labels) + 1
+  return labels.length > rootSize ? labels.slice(0, -rootSize).join('.') : hostname
 }
 
 export function checkDomainInput(value: string): DomainInputCheck {

@@ -422,9 +422,25 @@ assert.doesNotMatch(tick, /providerDomainProgress/u, 'the tick must not re-imple
 // up, and neither is worth a provider call every tick.
 assert.match(tick, /const SETUP_RECHECK_MS/u)
 assert.match(tick, /const SERVING_RECHECK_MS/u)
-assert.match(tick, /row\.status === 'active' \? SERVING_RECHECK_MS : SETUP_RECHECK_MS/u)
-// Disabled rows are kept for history and deliberately never resolved.
-assert.match(tick, /\.in\('status', \['awaiting_dns', 'provisioning', 'active', 'failed'\]\)/u)
+// A serving address in doubt is settled at the setup pace: it only stops
+// serving on a second bad reading, and six hours is too long to wait for one
+// when its record may have moved to somebody else.
+assert.match(tick, /return Number\(row\.consecutive_failures \?\? 0\) > 0 \? SETUP_RECHECK_MS : SERVING_RECHECK_MS/u)
+assert.match(tick, /return abandoned \? ABANDONED_RECHECK_MS : SETUP_RECHECK_MS/u)
+// Disabled rows are kept for history and deliberately never resolved. Serving
+// and setting-up rows are read separately, so one cannot crowd out the other.
+assert.match(tick, /\.in\('status', \['awaiting_dns', 'provisioning', 'failed'\]\)/u)
+assert.match(tick, /\.eq\('status', 'active'\)/u)
+assert.doesNotMatch(tick, /'disabled'/u)
+// A row that always throws still has its attempt recorded, or it would be
+// first in every run and starve the rest.
+assert.match(tick, /catch \(error\) \{[\s\S]*?\.update\(\{ last_checked_at: new Date\(\)\.toISOString\(\) \}\)\s+\.eq\('id', row\.id\)/u)
+assert.match(tick, /if \(Date\.now\(\) - now > TICK_BUDGET_MS\) break/u)
+// A check that found its row gone records nothing.
+assert.match(check, /if \(!Array\.isArray\(written\) \|\| written\.length === 0\) \{\s+return \{ status: nextStatus, promoted: false, heldOver \}/u)
+// An already-deleted hostname counts as removed, or the row could never be.
+assert.match(cloudflare, /await cloudflareFetch\(`\/custom_hostnames\/\$\{hostnameId\}`, \{ method: 'DELETE' \}\)\.catch\(goneAlready\)/u)
+assert.match(cloudflare, /if \(error instanceof HttpError && error\.status === 404\) return null/u)
 // One unreachable provider must not stop the sweep, and a bounded tick cannot
 // become the thing that rate-limits the provider it is checking.
 assert.match(tick, /const MAX_DOMAINS_PER_TICK/u)

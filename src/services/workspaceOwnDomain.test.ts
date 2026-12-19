@@ -59,12 +59,22 @@ describe('workspaceOwnDomain', () => {
   })
 
   it('names the workspace on every change', async () => {
-    invoke.mockResolvedValue({ data: { success: true, status: 'provisioning' }, error: null })
+    invoke.mockResolvedValue({
+      data: {
+        success: true,
+        status: 'awaiting_dns',
+        record: { finding: 'wrong_target', found: 'shops.example.com', expected: 'w0123456789abcdef0123.customers.getonapod.com', extra: 'ignored' },
+      },
+      error: null,
+    })
     await addWorkspaceOwnDomain(workspaceId, 'podcasts.agency.com')
     expect(invoke).toHaveBeenLastCalledWith('workspace-own-domain', {
       body: { action: 'add', workspace_id: workspaceId, hostname: 'podcasts.agency.com' },
     })
-    await expect(checkWorkspaceOwnDomain(workspaceId, domainId)).resolves.toBe('provisioning')
+    await expect(checkWorkspaceOwnDomain(workspaceId, domainId)).resolves.toEqual({
+      status: 'awaiting_dns',
+      record: { finding: 'wrong_target', found: 'shops.example.com', expected: 'w0123456789abcdef0123.customers.getonapod.com' },
+    })
     expect(invoke).toHaveBeenLastCalledWith('workspace-own-domain', {
       body: { action: 'check', workspace_id: workspaceId, domain_id: domainId },
     })
@@ -72,5 +82,12 @@ describe('workspaceOwnDomain', () => {
     expect(invoke).toHaveBeenLastCalledWith('workspace-own-domain', {
       body: { action: 'remove', workspace_id: workspaceId, domain_id: domainId },
     })
+  })
+
+  it('reads a check with no record, or one it does not understand, as nothing to show', async () => {
+    invoke.mockResolvedValue({ data: { success: true, status: 'active', record: null }, error: null })
+    await expect(checkWorkspaceOwnDomain(workspaceId, domainId)).resolves.toEqual({ status: 'active', record: null })
+    invoke.mockResolvedValue({ data: { success: true, status: 'failed', record: { finding: 'something-new' } }, error: null })
+    await expect(checkWorkspaceOwnDomain(workspaceId, domainId)).resolves.toEqual({ status: 'failed', record: null })
   })
 })

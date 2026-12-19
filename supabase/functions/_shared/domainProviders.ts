@@ -180,7 +180,12 @@ async function deleteRailwayDomain(providerDomainId: string): Promise<void> {
   await railwayGraphql(
     'mutation DeleteCustomDomain($id: String!) { customDomainDelete(id: $id) }',
     { id: providerDomainId },
-  )
+  ).catch((error) => {
+    // Already gone is what was asked for, and must not leave the row here
+    // impossible to remove.
+    if (error instanceof HttpError && /not found|does not exist/iu.test(error.message)) return
+    throw error
+  })
 }
 
 /**
@@ -283,8 +288,8 @@ export function providerDomainProgress(provider: DomainProvider, providerDomainI
   return railwayDomainProgress(providerDomainId)
 }
 
-export function deleteProviderDomain(provider: DomainProvider, providerDomainId: string): Promise<void> {
-  if (provider === 'cloudflare') return deleteCloudflareHostname(providerDomainId)
+export function deleteProviderDomain(provider: DomainProvider, providerDomainId: string, hostname?: string): Promise<void> {
+  if (provider === 'cloudflare') return deleteCloudflareHostname(providerDomainId, hostname)
   return deleteRailwayDomain(providerDomainId)
 }
 

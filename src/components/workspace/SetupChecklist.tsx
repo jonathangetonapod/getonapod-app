@@ -240,10 +240,13 @@ export function useSetupProgress({
       // Done only when it is serving: an address still waiting on its DNS
       // record changes nothing a client sees, and that wait is the step.
       key: 'own-domain',
-      label: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'awaiting_dns' || domain.status === 'provisioning')
-        ? 'Finish setting up your own web address'
-        : 'Put client pages on your own web address',
-      href: `${baseHref}/settings?section=branding`,
+      // An address that was serving and stopped is not a step never taken.
+      label: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'failed')
+        ? 'Fix your own web address: it has stopped working'
+        : (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'awaiting_dns' || domain.status === 'provisioning')
+          ? 'Finish setting up your own web address'
+          : 'Put client pages on your own web address',
+      href: `${baseHref}/settings?section=branding#own-domain`,
       required: false,
       done: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'active' && domain.is_primary),
       unknown: domainQuery.data === null,
@@ -494,7 +497,7 @@ export const SetupChecklist = ({ workspaceId, baseHref, canManage, onAddClient, 
           {visibleSteps.filter((step) => step.required).map(renderStep)}
         </ol>
         <details className="rounded-lg border px-4 py-3">
-          <summary className="cursor-pointer text-sm font-medium">Optional: branding, client intake and team</summary>
+          <summary className="cursor-pointer text-sm font-medium">Optional: branding, your own web address, client intake and team</summary>
           <p className="mt-2 text-sm text-muted-foreground">Personalize these whenever you are ready.</p>
           <ul className="mt-2 divide-y divide-border/70">
             {visibleSteps.filter((step) => !step.required).map(renderStep)}
