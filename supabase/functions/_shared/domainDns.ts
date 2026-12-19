@@ -135,19 +135,28 @@ export interface ProvableDomain {
  *
  * Decided from the row, not from configuration: a row that was handed a
  * workspace target must keep proving it even if the setting is later removed.
- * A row handed the shared target (every address an operator attached before
- * this existed) has nothing to prove.
  *
- *   missing   the resolver answered and the record is not there
+ * A row handed the shared target (every address an operator attached, and any
+ * added before workspaces had targets) cannot prove anything with it, and is
+ * not asked to. It can still be contradicted. A record that names a different
+ * workspace is the domain's holder saying, in the one place only they can
+ * write, that the hostname is somebody else's. Without this, such a row would
+ * go live on the very record its rightful holder created to take it back.
+ *
+ *   missing   the resolver answered, and the record is absent or names another
  *   unknown   the resolver could not be asked, which says nothing either way
  */
 export async function workspaceProof(domain: ProvableDomain, fetcher: typeof fetch = fetch): Promise<WorkspaceProof> {
   const value = clean(domain.dns_record_value ?? '')
-  if (!WORKSPACE_TARGET.test(value)) return 'not_required'
+  const ownLabel = `${await workspaceTargetLabel(domain.workspace_id)}.`
+  const shared = !WORKSPACE_TARGET.test(value)
   // A target carrying some other workspace's label proves nothing for this one.
-  if (!value.startsWith(`${await workspaceTargetLabel(domain.workspace_id)}.`)) return 'missing'
+  if (!shared && !value.startsWith(ownLabel)) return 'missing'
   try {
-    return (await readHostname(domain.hostname, fetcher)).aliases.includes(value) ? 'proven' : 'missing'
+    const { aliases } = await readHostname(domain.hostname, fetcher)
+    if (!shared) return aliases.includes(value) ? 'proven' : 'missing'
+    const namesAnother = aliases.some((alias) => WORKSPACE_TARGET.test(alias) && !alias.startsWith(ownLabel))
+    return namesAnother ? 'missing' : 'not_required'
   } catch {
     return 'unknown'
   }
@@ -177,6 +186,9 @@ export function applyWorkspaceProof(
   }
   return {
     status: 'awaiting_dns',
-    error: `The DNS record for ${domain.hostname} does not point at ${domain.dns_record_value}. Set its value to that`,
+    error: WORKSPACE_TARGET.test(clean(domain.dns_record_value ?? ''))
+      ? `The DNS record for ${domain.hostname} does not point at ${domain.dns_record_value}. Set its value to that`
+      // On the shared target, missing means the record names somebody else.
+      : `The DNS record for ${domain.hostname} points at a different workspace`,
   }
 }

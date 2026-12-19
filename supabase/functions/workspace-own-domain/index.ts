@@ -13,6 +13,7 @@ import {
   requireWorkspaceFeatureAccess,
   type WorkspaceFeatureAccess,
   writeAudit,
+  writeAuditOrRefuse,
 } from '../_shared/workspaceAuth.ts'
 import { checkDomain, DOMAIN_CHECK_COLUMNS } from '../_shared/domainCheck.ts'
 import { hostnamePointsAt, readHostname, workspaceTarget } from '../_shared/domainDns.ts'
@@ -68,8 +69,11 @@ const MAX_HOSTNAME_LENGTH = 253
 // level. The browser holds the full list; this is the common shape of it, so
 // the rule does not rest on the browser alone.
 const COUNTRY_SECOND_LEVELS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac'])
-// Each add registers a hostname at the provider and may release another.
-const MAX_ADDS_PER_DAY = 5
+// Each attempt may look a name up, register a hostname at the provider and
+// release another, whether or not it ends in an address. So attempts are what
+// is limited, with room for an owner who mistypes or adds before their record
+// has spread.
+const MAX_ADD_ATTEMPTS_PER_DAY = 10
 const DOMAIN_COLUMNS = 'id,hostname,status,is_primary,dns_record_type,dns_record_name,dns_record_value,last_error,last_checked_at,activated_at,created_at'
 
 // Mirrors normalizeHostname in workspace-domains exactly; the edge contract
@@ -151,15 +155,36 @@ function ownTargetFor(provider: DomainProvider, workspaceId: string): Promise<st
   return provider === 'cloudflare' ? workspaceTarget(workspaceId) : Promise.resolve(null)
 }
 
-async function requireAddAllowance(admin: AdminClient, workspaceId: string): Promise<void> {
+/**
+ * Take one of the day's attempts, or refuse.
+ *
+ * Written before anything outside the database is touched, and counted after
+ * it is written. Counting successes let a caller whose attempts all failed
+ * (and each failure had still registered and released a provider hostname)
+ * go round as often as they liked. Counting before writing would let a burst
+ * of requests all read the same total. An attempt that cannot be recorded is
+ * not made.
+ */
+async function reserveAddAttempt(admin: AdminClient, workspaceId: string, actorUserId: string, hostname: string): Promise<void> {
+  await writeAuditOrRefuse(admin, {
+    workspaceId,
+    actorUserId,
+    action: 'workspace.domain.add_attempted',
+    entityType: 'workspace',
+    entityId: workspaceId,
+    metadata: { hostname },
+  })
   const { count, error } = await admin
     .from('workspace_audit_log')
     .select('id', { count: 'exact', head: true })
     .eq('workspace_id', workspaceId)
-    .eq('action', 'workspace.domain.added')
+    .eq('action', 'workspace.domain.add_attempted')
     .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
-  if (error) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
-  if ((count ?? 0) >= MAX_ADDS_PER_DAY) {
+  // A total that cannot be read is not a total under the limit.
+  if (error || typeof count !== 'number') {
+    throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
+  }
+  if (count > MAX_ADD_ATTEMPTS_PER_DAY) {
     throw new HttpError(429, 'DOMAIN_RATE_LIMITED', 'That is a lot of address changes for one day. Try again tomorrow, or contact support')
   }
 }
@@ -219,7 +244,6 @@ serve(async (req) => {
         requireString(body.hostname, 'hostname', { max: MAX_HOSTNAME_LENGTH + 16 }),
       )
       const operator = access.role === 'platform_admin'
-      if (!operator) await requireAddAllowance(admin, workspaceId)
 
       // One address per workspace through this door. A second one would wait
       // for a deliberate "use for links" click that only the operator's page
@@ -233,6 +257,9 @@ serve(async (req) => {
       if (Array.isArray(held) && held.length > 0) {
         throw new HttpError(409, 'DOMAIN_LIMIT_REACHED', 'This workspace already has an address. Remove it before adding a different one')
       }
+
+      // Everything from here asks something outside the database.
+      if (!operator) await reserveAddAttempt(admin, workspaceId, user.id, hostname)
 
       const provider = providerForNewDomains()
       const ownTarget = await ownTargetFor(provider, workspaceId)

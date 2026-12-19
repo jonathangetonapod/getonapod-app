@@ -94,16 +94,29 @@ Deno.test('the base is read leniently and refused when it is not a hostname', ()
   assertEquals(workspaceTargetBase('customers'), null)
 })
 
-Deno.test('workspaceProof asks nothing of an address on the shared target', async () => {
-  const never: typeof fetch = () => Promise.reject(new Error('must not be asked'))
-  assertEquals(
-    await workspaceProof({ workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: 'ssl.getonapod.com' }, never),
-    'not_required',
-  )
-  assertEquals(
-    await workspaceProof({ workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: null }, never),
-    'not_required',
-  )
+Deno.test('workspaceProof asks no proof of an address on the shared target', async () => {
+  const shared = { workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: 'ssl.getonapod.com' }
+  const onShared = resolver({
+    'podcasts.agency.com A': { Status: 0, Answer: [{ type: 5, data: 'ssl.getonapod.com.' }, { type: 1, data: '104.18.1.1' }] },
+  })
+  assertEquals(await workspaceProof(shared, onShared), 'not_required')
+  assertEquals(await workspaceProof({ ...shared, dns_record_value: null }, onShared), 'not_required')
+  // No record yet is not a contradiction either.
+  assertEquals(await workspaceProof(shared, resolver({})), 'not_required')
+})
+
+Deno.test('workspaceProof lets a record that names another workspace contradict a shared-target address', async () => {
+  const shared = { workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: 'ssl.getonapod.com' }
+  const pointingAt = (target: string) => resolver({
+    'podcasts.agency.com A': { Status: 0, Answer: [{ type: 5, data: `${target}.` }, { type: 1, data: '104.18.1.1' }] },
+  })
+  // The domain's holder has said whose it is, and it is not this workspace.
+  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceB, base) as string)), 'missing')
+  // Naming this workspace is no contradiction.
+  assertEquals(await workspaceProof(shared, pointingAt(await workspaceTarget(workspaceA, base) as string)), 'not_required')
+  // And not being able to ask is not a pass.
+  const down: typeof fetch = () => Promise.resolve(new Response('', { status: 502 }))
+  assertEquals(await workspaceProof(shared, down), 'unknown')
 })
 
 Deno.test('workspaceProof is proven only by a record naming the workspace that holds the row', async () => {
@@ -155,4 +168,10 @@ Deno.test('applyWorkspaceProof withholds going live until the record names the w
   // A resolver outage never takes a serving address down, and never lets one go live.
   assertEquals(applyWorkspaceProof(active, 'unknown', live), active)
   assertEquals(applyWorkspaceProof(active, 'unknown', waiting).status, 'provisioning')
+  // A shared-target address contradicted by its record says so, and names no value to set.
+  const sharedRow = { hostname: 'podcasts.agency.com', status: 'awaiting_dns', dns_record_value: 'ssl.getonapod.com' }
+  assertEquals(applyWorkspaceProof(active, 'missing', sharedRow), {
+    status: 'awaiting_dns',
+    error: 'The DNS record for podcasts.agency.com points at a different workspace',
+  })
 })

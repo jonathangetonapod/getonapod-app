@@ -119,17 +119,30 @@ assert.ok(addBlock.indexOf("'DOMAIN_SETUP_INCOMPLETE'") < addBlock.indexOf('crea
 
 assert.match(check, /applyWorkspaceProof\(\s+provider,\s+await workspaceProof\(/u, 'every check, by button or by schedule, asks for the proof')
 assert.match(check, /first_activated_at,dns_record_value'/u, 'and reads the record the row was handed')
-assert.match(dns, /if \(!WORKSPACE_TARGET\.test\(value\)\) return 'not_required'/u, 'decided from the row, so removing the setting cannot waive it')
-assert.match(dns, /if \(!value\.startsWith\(`\$\{await workspaceTargetLabel\(domain\.workspace_id\)\}\.`\)\) return 'missing'/u)
-assert.match(dns, /\.aliases\.includes\(value\) \? 'proven' : 'missing'/u, 'an alias, never a shared address: every workspace target ends at the same ones')
+assert.match(dns, /const shared = !WORKSPACE_TARGET\.test\(value\)/u, 'decided from the row, so removing the setting cannot waive it')
+assert.match(dns, /if \(!shared && !value\.startsWith\(ownLabel\)\) return 'missing'/u)
+assert.match(dns, /if \(!shared\) return aliases\.includes\(value\) \? 'proven' : 'missing'/u, 'an alias, never a shared address: every workspace target ends at the same ones')
+// A shared-target address is asked for no proof, but a record naming another
+// workspace contradicts it: it must not go live on the record its rightful
+// holder made to take it back.
+assert.match(dns, /aliases\.some\(\(alias\) => WORKSPACE_TARGET\.test\(alias\) && !alias\.startsWith\(ownLabel\)\)/u)
+assert.match(dns, /return namesAnother \? 'missing' : 'not_required'/u)
 assert.match(dns, /if \(domain\.status === 'active'\) return reading/u, 'a resolver outage does not take a serving address down')
 
-// Each add costs a provider hostname, and may release somebody's claim.
-const allowance = block(fn, 'async function requireAddAllowance(', 'function platformHost()')
-assert.match(allowance, /\.eq\('workspace_id', workspaceId\)\s+\.eq\('action', 'workspace\.domain\.added'\)\s+\.gte\('created_at'/u)
-assert.match(allowance, /throw new HttpError\(429, 'DOMAIN_RATE_LIMITED'/u)
-assert.match(addBlock, /if \(!operator\) await requireAddAllowance\(admin, workspaceId\)/u)
-assert.ok(addBlock.indexOf('requireAddAllowance(') < addBlock.indexOf('createProviderDomain('))
+// Each attempt may register a provider hostname and release somebody's claim
+// whether or not it ends in an address, so attempts are what is limited: taken
+// before anything outside the database is asked, and counted after being
+// written so a burst cannot all read the same total.
+const allowance = block(fn, 'async function reserveAddAttempt(', 'function platformHost()')
+assert.match(allowance, /await writeAuditOrRefuse\(admin, \{[\s\S]*?action: 'workspace\.domain\.add_attempted',/u)
+assert.ok(allowance.indexOf('writeAuditOrRefuse(') < allowance.indexOf(".select('id', { count: 'exact', head: true })"))
+assert.match(allowance, /\.eq\('workspace_id', workspaceId\)\s+\.eq\('action', 'workspace\.domain\.add_attempted'\)\s+\.gte\('created_at'/u)
+assert.match(allowance, /if \(error \|\| typeof count !== 'number'\) \{\s+throw new HttpError\(503/u, 'an unreadable total is not a total under the limit')
+assert.match(allowance, /if \(count > MAX_ADD_ATTEMPTS_PER_DAY\) \{\s+throw new HttpError\(429, 'DOMAIN_RATE_LIMITED'/u)
+assert.match(addBlock, /if \(!operator\) await reserveAddAttempt\(admin, workspaceId, user\.id, hostname\)/u)
+for (const outside of ['readHostname(', 'createProviderDomain(', 'deleteProviderDomain(', 'hostnamePointsAt(']) {
+  assert.ok(addBlock.indexOf('reserveAddAttempt(') < addBlock.indexOf(outside), `an attempt is taken before ${outside}`)
+}
 
 // One address through this door, checked before the provider is called.
 assert.match(addBlock, /DOMAIN_LIMIT_REACHED/u)
