@@ -8,6 +8,7 @@ import {
   mintGmailAccessToken,
   releaseGmailGrant,
   retireGmailConnectionIfOrphaned,
+  sendGmailTestEmail,
   sendWorkspaceEmail,
 } from './gmailConnection.ts'
 import { HttpError } from './httpError.ts'
@@ -84,11 +85,18 @@ function fakeAdmin(rows: {
         eq: (column: string, value: unknown) => { operation.filters.push([column, 'eq', value]); return builder },
         neq: (column: string, value: unknown) => { operation.filters.push([column, 'neq', value]); return builder },
         limit: () => builder,
-        maybeSingle: () => Promise.resolve({ data: rows.connection ?? null, error: null }),
+        maybeSingle: () => Promise.resolve({
+          data: table === 'workspaces' ? { name: 'Agency' } : rows.connection ?? null,
+          error: null,
+        }),
         then: (resolve: (value: { data: unknown; error: unknown }) => unknown) =>
           Promise.resolve(table === 'workspace_memberships'
             ? rows.memberships === null ? { data: null, error: { message: 'unreachable' } } : { data: rows.memberships ?? OWNER, error: null }
-            : { data: operation.kind === 'select' ? rows.others ?? [] : null, error: null }).then(resolve),
+            // A write that takes a working connection out of service answers
+            // with the row it changed, as the database does.
+            : operation.kind === 'update' && operation.values?.status === 'reconnect_needed'
+              ? { data: rows.connection?.status === 'connected' ? [rows.connection] : [], error: null }
+              : { data: operation.kind === 'select' ? rows.others ?? [] : null, error: null }).then(resolve),
       }
       return builder
     },
@@ -209,7 +217,9 @@ Deno.test('a connected workspace offers its mailbox in headers and never in the 
     assert(send.headers['x-gmail-send-as'] === 'owner@agency.com', 'with the address it belongs to')
     assert(!send.body.includes(ACCESS_TOKEN) && !send.body.includes('owner@agency.com'), 'the body is what it always was')
     assert(JSON.parse(send.body).reply_to === 'hello@agency.com', 'the reply-to the agency chose is kept')
-    assert(operations.every((operation) => operation.kind === 'select'), 'a clean send writes nothing')
+    const stamp = operations.filter((operation) => operation.kind === 'update')
+    assert(stamp.length === 1 && typeof stamp[0].values?.last_sent_at === 'string', 'the send is stamped as proof')
+    assert(!('last_error' in (stamp[0].values ?? {})) && !('status' in (stamp[0].values ?? {})), 'and nothing else changes')
   } finally { stub.restore() }
 })
 
@@ -227,7 +237,9 @@ Deno.test('a refused refresh token asks for a reconnect and the platform mailbox
     const update = operations.find((operation) => operation.kind === 'update')
     assert(update?.values?.status === 'reconnect_needed' && update.values.last_error === 'token_refused', 'reconnect is recorded')
     assert(update !== undefined, 'an update was made')
-    assert(JSON.stringify(update.filters) === JSON.stringify([['workspace_id', 'eq', WORKSPACE], ['google_subject', 'eq', 'google-subject-1']]), 'for this account only')
+    assert(JSON.stringify(update.filters) === JSON.stringify([
+      ['workspace_id', 'eq', WORKSPACE], ['google_subject', 'eq', 'google-subject-1'], ['status', 'eq', 'connected'],
+    ]), 'for this account only, and only while it was working')
   } finally { stub.restore() }
 })
 
@@ -390,5 +402,65 @@ Deno.test('a membership that cannot be read sends from the platform mailbox and 
     const result = await sendWorkspaceEmail(admin, WORKSPACE, invitation)
     assert(result.status === 'sent' && stub.calls.length === 1, 'one request, to the workflow')
     assert(operations.every((operation) => operation.kind === 'select'), 'nothing is written')
+  } finally { stub.restore() }
+})
+
+Deno.test('the owner is told once when their mailbox stops being used', async () => {
+  configure()
+  const stub = stubFetch({
+    'https://oauth2.googleapis.com/token': () => json(400, { error: 'invalid_grant' }),
+    [WEBHOOK]: () => json(200, { status: 'sent', provider_message_id: 'gm_1' }),
+  })
+  const { admin } = fakeAdmin({
+    connection: await connectionRow(),
+    memberships: [{ role: 'owner', status: 'active', email_normalized: 'owner@agency.com', workspaces: { is_default: false } }],
+  })
+  try {
+    const result = await sendWorkspaceEmail(admin, WORKSPACE, invitation)
+    assert(result.status === 'sent', 'the client email still goes out')
+    const posts = stub.calls.filter((call) => call.url === WEBHOOK).map((call) => JSON.parse(call.body))
+    const notice = posts.find((post) => post.event === 'workspace.gmail_reconnect_needed')
+    assert(notice !== undefined, 'the owner is emailed')
+    assert(JSON.stringify(notice.to) === '["owner@agency.com"]', 'at their sign-in address')
+    assert(notice.data.settings_url === 'https://getonapod.com/app/settings?section=integrations', 'with the way back')
+    assert(/^gmail-reconnect:.*:\d{4}-\d{2}-\d{2}$/u.test(notice.idempotency_key), 'at most once a day')
+    assert(posts.some((post) => post.event === 'onboarding.invitation'), 'alongside the email that found it')
+    assert(stub.calls.every((call) => !('x-gmail-access-token' in call.headers)), 'both from the platform mailbox')
+  } finally { stub.restore() }
+})
+
+Deno.test('a test email goes from the connected mailbox to itself and nowhere else', async () => {
+  configure()
+  const stub = stubFetch({
+    'https://oauth2.googleapis.com/token': () => json(200, { access_token: ACCESS_TOKEN }),
+    [WEBHOOK]: () => json(200, { status: 'sent', provider_message_id: 'gm_1', sent_via: 'workspace_gmail' }),
+  })
+  const { admin, operations } = fakeAdmin({ connection: await connectionRow() })
+  try {
+    const result = await sendGmailTestEmail(admin, WORKSPACE)
+    assert(result.status === 'sent' && result.sentVia === 'workspace_gmail', 'reported as sent from the mailbox')
+    const send = stub.calls[1]
+    const body = JSON.parse(send.body)
+    assert(body.event === 'workspace.gmail_test' && JSON.stringify(body.to) === '["owner@agency.com"]', 'addressed to the connected address only')
+    assert(send.headers['x-gmail-send-as'] === 'owner@agency.com', 'and sent as it')
+    assert(operations.some((operation) => typeof operation.values?.last_sent_at === 'string'), 'which counts as proof')
+  } finally { stub.restore() }
+})
+
+Deno.test('a test says so when the platform mailbox sent it, or when nothing is connected', async () => {
+  configure()
+  let stub = stubFetch({
+    'https://oauth2.googleapis.com/token': () => json(200, { access_token: ACCESS_TOKEN }),
+    [WEBHOOK]: () => json(200, { status: 'sent', provider_message_id: 'gm_1' }),
+  })
+  try {
+    const ignored = await sendGmailTestEmail(fakeAdmin({ connection: await connectionRow() }).admin, WORKSPACE)
+    assert(ignored.status === 'sent' && ignored.sentVia === 'platform', 'a workflow that ignored the mailbox is not a success')
+  } finally { stub.restore() }
+
+  stub = stubFetch({})
+  try {
+    const none = await sendGmailTestEmail(fakeAdmin({ connection: null }).admin, WORKSPACE)
+    assert(none.status === 'not_connected' && none.sentVia === null && stub.calls.length === 0, 'nothing is sent without a mailbox')
   } finally { stub.restore() }
 })

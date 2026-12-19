@@ -5,6 +5,7 @@ import { ArrowUpRight, Bot, Eye, Loader2, Pencil, Plus, Search, Trash2, Users } 
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/AuthContext'
 import { SetupChecklist } from '@/components/workspace/SetupChecklist'
+import { GmailReconnectBanner } from '@/components/workspace/WorkspaceGmailNotices'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -324,6 +325,14 @@ const WorkspaceClients = ({ platformWorkspaceId, mode = 'manage' }: WorkspaceCli
         {/* The landing route is where a new workspace decides whether the
             product hangs together; the six things it must set up were spread
             over six screens with nothing saying which were done. */}
+        {/* A broken Gmail connection puts client emails back on the platform
+            address. This is the page everyone lands on, so it says so here. */}
+        <GmailReconnectBanner
+          workspaceId={workspaceId}
+          settingsHref={`${platformWorkspace?.baseHref || MY_WORKSPACE_BASE_HREF}/settings`}
+          enabled={showManagementControls}
+        />
+
         {showManagementControls && workspaceId && (
           <SetupChecklist
             workspaceId={workspaceId}

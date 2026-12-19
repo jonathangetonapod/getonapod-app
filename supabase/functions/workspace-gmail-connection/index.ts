@@ -24,7 +24,9 @@ import {
   newGmailOAuthState,
   releaseGmailGrant,
   retireGmailConnectionIfOrphaned,
+  sendGmailTestEmail,
 } from '../_shared/gmailConnection.ts'
+import { validEmailAddress } from '../_shared/appEmail.ts'
 import { platformOrigin } from '../_shared/workspaceOrigin.ts'
 
 /**
@@ -34,6 +36,7 @@ import { platformOrigin } from '../_shared/workspaceOrigin.ts'
  *   status      who is connected, and whether this caller may change it
  *   start       the Google consent URL for a new connection
  *   complete    exchange the code Google sent back and store the grant
+ *   test        send the owner one email from the connected mailbox
  *   disconnect  revoke the grant and forget it
  *
  * The owner decides this and nobody else: the connection sends mail in their
@@ -43,7 +46,7 @@ import { platformOrigin } from '../_shared/workspaceOrigin.ts'
  * platform access never extends to acting as that workspace's owner.
  */
 const METHODS = ['POST'] as const
-const CONNECTION_COLUMNS = 'workspace_id,google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error,last_error_at,connected_at,connected_by'
+const CONNECTION_COLUMNS = 'workspace_id,google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error,last_error_at,last_sent_at,connected_at,connected_by'
 
 function canManage(access: WorkspaceFeatureAccess): boolean {
   // The default workspace is the platform's own, and its administrators hold
@@ -111,6 +114,13 @@ serve(async (req) => {
         })
         row = null
       }
+      // Where a client's reply lands, so the card can say so truthfully: the
+      // address set in Client branding wins over the connected mailbox.
+      const { data: contact } = await admin
+        .from('workspaces')
+        .select('client_contact_email')
+        .eq('id', workspaceId)
+        .maybeSingle()
       return jsonResponse(req, METHODS, 200, {
         success: true,
         connection: {
@@ -127,6 +137,12 @@ serve(async (req) => {
           connected_at: row?.connected_at ?? null,
           last_error: row?.last_error ?? null,
           last_error_at: row?.last_error_at ?? null,
+          // Null until the workflow has confirmed a send from this mailbox.
+          last_sent_at: row?.last_sent_at ?? null,
+          reply_to: validEmailAddress(contact?.client_contact_email),
+          // Until Google has reviewed the app, owners meet a warning screen on
+          // the way through. The card prepares them for it while this is unset.
+          google_verified: Deno.env.get('GOOGLE_OAUTH_APP_VERIFIED')?.trim() === 'true',
         },
       })
     }
@@ -233,6 +249,16 @@ serve(async (req) => {
       return jsonResponse(req, METHODS, 200, {
         success: true,
         connection: { connected: true, status: 'connected', google_email: grant.email, connected_at: now },
+      })
+    }
+
+    if (action === 'test') {
+      requireOnlyKeys(body, ['action', 'workspace_id'])
+      requireManager(access)
+      const test = await sendGmailTestEmail(admin, workspaceId)
+      return jsonResponse(req, METHODS, 200, {
+        success: true,
+        test: { status: test.status, sent_via: test.sentVia },
       })
     }
 

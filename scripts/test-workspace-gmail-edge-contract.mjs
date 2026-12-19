@@ -182,6 +182,31 @@ assert.match(migration, /CHECK \(status IN \('connected', 'reconnect_needed'\)\)
 assert.match(migration, /status = 'connected'\s+OR last_error IN \('token_refused', 'gmail_unauthorized'\)/u)
 assert.match(migration, /CHECK \(state_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/u)
 
+// The test email: the owner's to send, and only ever to the mailbox they
+// connected. A caller cannot name a recipient, so it cannot be used to send
+// mail from the owner's address to anyone else.
+const testBlock = block(fn, "if (action === 'test')", "requireOnlyKeys(body, ['action', 'workspace_id'])\n    if (action !== 'disconnect')")
+assert.match(testBlock, /requireOnlyKeys\(body, \['action', 'workspace_id'\]\)\s+requireManager\(access\)\s+const test = await sendGmailTestEmail\(admin, workspaceId\)/u)
+const testEmail = block(shared, 'export async function sendGmailTestEmail(')
+assert.match(testEmail, /if \(!sender\) return \{ status: 'not_connected', sentVia: null \}/u)
+assert.match(testEmail, /to: \[sender\.address\],/u)
+assert.equal(testEmail.match(/\bto:/gu).length, 1, 'the test has one recipient list')
+assert.match(testEmail, /sentVia: result\.status === 'sent' \? result\.sentVia \?\? 'platform' : null/u, 'a test is only called the owner\'s when n8n says so')
+
+// The owner hears about a broken connection once, when it breaks: the update
+// that flips the status is the one that decides whether to write.
+const mark = block(shared, 'async function markGmailConnection(', 'async function notifyReconnectNeeded(')
+assert.match(mark, /\.eq\('status', 'connected'\)/u, 'only a connection that was working can flip')
+const notice = block(shared, 'async function notifyReconnectNeeded(', 'async function recordGmailOutcome(')
+assert.match(notice, /event: 'workspace\.gmail_reconnect_needed'/u)
+assert.match(notice, /gmail-reconnect:\$\{workspaceId\}:/u)
+assert.doesNotMatch(notice, /gmail:/u, 'the notice leaves from the platform mailbox, not the broken one')
+
+const lastSent = readFileSync('supabase/migrations/20261219000200_workspace_gmail_last_sent.sql', 'utf8')
+assert.match(lastSent, /ALTER TABLE public\.workspace_gmail_connections\s+ADD COLUMN last_sent_at TIMESTAMPTZ;/u)
+assert.match(statusBlock, /last_sent_at:/u)
+assert.match(statusBlock, /google_verified: Deno\.env\.get\('GOOGLE_OAUTH_APP_VERIFIED'\)\?\.trim\(\) === 'true'/u)
+
 // The browser side. Startup strips every `code` parameter for Supabase Auth;
 // Google's has to be taken first or the callback page never sees it.
 assert.ok(

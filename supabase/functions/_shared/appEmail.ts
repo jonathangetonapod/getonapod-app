@@ -42,6 +42,8 @@ export type AppEmailEvent =
   | 'client.booking_confirmed'
   | 'client.episode_published'
   | 'workspace.client_approved'
+  | 'workspace.gmail_test'
+  | 'workspace.gmail_reconnect_needed'
   | 'billing.auto_refill_paused'
   | 'billing.checkout_link'
   | 'clips.lead_alert'

@@ -203,6 +203,8 @@ AI, email, Google, Instantly, and webhook secrets are server-only.
   `INSTANTLY_CREDENTIAL_ENCRYPTION_KEY`. Unset, the card says connecting is not switched on and every
   email sends from the platform mailbox. The OAuth client's redirect URI is
   `<APP_URL>/app/settings/gmail/callback`
+- `GOOGLE_OAUTH_APP_VERIFIED` (optional) — set to `true` once Google has approved the OAuth app. Until
+  then the Connect Gmail card walks owners past Google's "unverified app" notice
 - `STRIPE_SECRET_KEY`, `STRIPE_SUBSCRIPTION_WEBHOOK_SECRET`, `STRIPE_CREDIT_WEBHOOK_SECRET` — workspace subscriptions and credit packs
 - Custom domains: `CUSTOM_DOMAIN_PROVIDER` (`railway` default, or `cloudflare`) selects where
   *new* tenant domains are created. Existing rows keep the provider recorded on them, so

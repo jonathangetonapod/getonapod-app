@@ -17,6 +17,18 @@ export interface WorkspaceGmailConnection {
   connected_at: string | null
   last_error: WorkspaceGmailError | null
   last_error_at: string | null
+  /** When an email was last confirmed sent from this mailbox. Null until one has been. */
+  last_sent_at: string | null
+  /** The reply address set in Client branding, when there is one. */
+  reply_to: string | null
+  /** False while Google still shows its "unverified app" notice on the way through. */
+  google_verified: boolean
+}
+
+export interface WorkspaceGmailTest {
+  status: 'sent' | 'failed' | 'skipped' | 'unknown' | 'not_connected'
+  /** Which mailbox actually sent it. Only 'workspace_gmail' proves the connection. */
+  sent_via: 'workspace_gmail' | 'platform' | null
 }
 
 export const workspaceGmailQueryKey = (workspaceId: string) => ['workspace-gmail-connection', workspaceId] as const
@@ -47,6 +59,23 @@ export async function getWorkspaceGmailConnection(workspaceId: string): Promise<
       ? connection.last_error
       : null,
     last_error_at: typeof connection.last_error_at === 'string' ? connection.last_error_at : null,
+    last_sent_at: typeof connection.last_sent_at === 'string' ? connection.last_sent_at : null,
+    reply_to: typeof connection.reply_to === 'string' ? connection.reply_to : null,
+    google_verified: connection.google_verified === true,
+  }
+}
+
+/** Send the owner one email from the connected mailbox, to that mailbox. */
+export async function sendWorkspaceGmailTest(workspaceId: string): Promise<WorkspaceGmailTest> {
+  const data = await invoke<{ test?: { status?: unknown; sent_via?: unknown } }>(
+    { action: 'test', workspace_id: workspaceId },
+    'The test email could not be sent.',
+  )
+  const status = data.test?.status
+  const sentVia = data.test?.sent_via
+  return {
+    status: status === 'sent' || status === 'skipped' || status === 'unknown' || status === 'not_connected' ? status : 'failed',
+    sent_via: sentVia === 'workspace_gmail' || sentVia === 'platform' ? sentVia : null,
   }
 }
 

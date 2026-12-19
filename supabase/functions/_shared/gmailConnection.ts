@@ -412,20 +412,80 @@ async function markGmailConnection(
   admin: AdminClient,
   workspaceId: string,
   subject: string,
-  change: { status?: GmailConnectionStatus; last_error: GmailConnectionError | null },
+  change: {
+    status?: GmailConnectionStatus
+    /** Omitted leaves the note as it is; null clears it. */
+    last_error?: GmailConnectionError | null
+    /** The workspace mailbox sent a message just now. */
+    sent?: boolean
+  },
 ): Promise<void> {
-  const { error } = await admin
+  const now = new Date().toISOString()
+  let update = admin
     .from('workspace_gmail_connections')
     .update({
       ...(change.status ? { status: change.status } : {}),
-      last_error: change.last_error,
-      last_error_at: change.last_error ? new Date().toISOString() : null,
+      ...(change.last_error !== undefined
+        ? { last_error: change.last_error, last_error_at: change.last_error ? now : null }
+        : {}),
+      ...(change.sent ? { last_sent_at: now } : {}),
     })
     .eq('workspace_id', workspaceId)
     // The account this outcome is about. A reconnect to another account in the
     // meantime must not inherit the old one's failure.
     .eq('google_subject', subject)
-  if (error) console.error('[Gmail Connection] Connection state could not be recorded')
+  // Only the write that takes a working connection out of service returns a
+  // row, so the owner is told once and not on every email that follows.
+  if (change.status === 'reconnect_needed') update = update.eq('status', 'connected')
+  const { data, error } = await update.select('google_email,connected_by')
+  if (error) {
+    console.error('[Gmail Connection] Connection state could not be recorded')
+    return
+  }
+  if (change.status === 'reconnect_needed' && Array.isArray(data) && data.length > 0) {
+    await notifyReconnectNeeded(admin, workspaceId, data[0])
+  }
+}
+
+/**
+ * Tell the owner their mailbox stopped being used. Without this the only sign
+ * was a badge in settings, and the emails this feature exists to change went
+ * back to the platform address with nobody the wiser. Best effort: it is sent
+ * from the platform mailbox, and a failure here changes nothing else.
+ */
+async function notifyReconnectNeeded(
+  admin: AdminClient,
+  workspaceId: string,
+  connection: { google_email?: unknown; connected_by?: unknown },
+): Promise<void> {
+  try {
+    if (typeof connection.connected_by !== 'string') return
+    const [{ data: members }, { data: workspace }] = await Promise.all([
+      admin
+        .from('workspace_memberships')
+        .select('email_normalized')
+        .eq('workspace_id', workspaceId)
+        .eq('user_id', connection.connected_by)
+        .eq('status', 'active')
+        .limit(1),
+      admin.from('workspaces').select('name').eq('id', workspaceId).maybeSingle(),
+    ])
+    const to = validEmailAddress(Array.isArray(members) ? members[0]?.email_normalized : null)
+    if (!to) return
+    await sendAppEmail({
+      event: 'workspace.gmail_reconnect_needed',
+      to: [to],
+      // One a day at most, however many emails find the connection refused.
+      idempotencyKey: `gmail-reconnect:${workspaceId}:${new Date().toISOString().slice(0, 10)}`,
+      data: {
+        workspace_name: String(workspace?.name || 'Your workspace').trim() || 'Your workspace',
+        google_email: validEmailAddress(connection.google_email),
+        settings_url: `${platformOrigin()}/app/settings?section=integrations`,
+      },
+    })
+  } catch {
+    console.error('[Gmail Connection] The owner could not be told to reconnect')
+  }
 }
 
 /**
@@ -494,9 +554,12 @@ async function recordGmailOutcome(
 ): Promise<void> {
   if (result.status !== 'sent') return
   if (result.sentVia === 'workspace_gmail') {
-    if (sender.hadError) {
-      await markGmailConnection(admin, workspaceId, sender.subject, { last_error: null })
-    }
+    // The proof the settings card shows: this mailbox really did send. An
+    // earlier refusal is cleared with it.
+    await markGmailConnection(admin, workspaceId, sender.subject, {
+      sent: true,
+      ...(sender.hadError ? { last_error: null } : {}),
+    })
     return
   }
   if (result.gmailError === undefined) return
@@ -540,4 +603,42 @@ export async function sendWorkspaceEmail(
     console.error('[Gmail Connection] Send outcome could not be recorded')
   }
   return result
+}
+
+export interface GmailTestResult {
+  /** 'not_connected' when there was no working mailbox to send the test from. */
+  status: AppEmailResult['status'] | 'not_connected'
+  sentVia: 'workspace_gmail' | 'platform' | null
+}
+
+/**
+ * Send the owner one email from their connected mailbox, to that mailbox, so
+ * they can see the connection work before a client does. It can only ever be
+ * addressed to the connected address, so it cannot be pointed at anybody else,
+ * and it is keyed by the minute so a double click sends one.
+ */
+export async function sendGmailTestEmail(admin: AdminClient, workspaceId: string): Promise<GmailTestResult> {
+  const sender = await resolveWorkspaceGmailSender(admin, workspaceId)
+  if (!sender) return { status: 'not_connected', sentVia: null }
+  let workspaceName = 'Your workspace'
+  try {
+    const { data: workspace } = await admin.from('workspaces').select('name').eq('id', workspaceId).maybeSingle()
+    workspaceName = String(workspace?.name || workspaceName).trim() || workspaceName
+  } catch {
+    // The name is decoration; the test is the point.
+  }
+  const result = await sendAppEmail({
+    event: 'workspace.gmail_test',
+    to: [sender.address],
+    senderName: workspaceName,
+    idempotencyKey: `gmail-test:${workspaceId}:${Math.floor(Date.now() / 60_000)}`,
+    data: { workspace_name: workspaceName, google_email: sender.address },
+    gmail: { address: sender.address, accessToken: sender.accessToken },
+  })
+  try {
+    await recordGmailOutcome(admin, workspaceId, sender, result)
+  } catch {
+    console.error('[Gmail Connection] Send outcome could not be recorded')
+  }
+  return { status: result.status, sentVia: result.status === 'sent' ? result.sentVia ?? 'platform' : null }
 }

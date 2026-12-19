@@ -19,6 +19,8 @@ function openClientMenu(name: string) {
 
 // Keep the real checklist mounted beside the real client form. Mocking it out
 // hides stale setup data after a successful client mutation on this same page.
+// The Gmail notices read their own data and have their own tests.
+vi.mock('@/components/workspace/WorkspaceGmailNotices', () => ({ GmailReconnectBanner: () => null, GmailSenderHint: () => null }))
 vi.mock('@/components/workspace/WorkspaceLayout', () => ({
   WorkspaceLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))

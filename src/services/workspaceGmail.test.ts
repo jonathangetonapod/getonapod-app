@@ -4,6 +4,7 @@ import {
   completeWorkspaceGmailConnection,
   disconnectWorkspaceGmail,
   getWorkspaceGmailConnection,
+  sendWorkspaceGmailTest,
   startWorkspaceGmailConnection,
 } from './workspaceGmail'
 import { supabase } from '@/lib/supabase'
@@ -31,6 +32,9 @@ describe('workspaceGmail', () => {
           connected_at: '2026-12-19T10:00:00Z',
           last_error: 'something-new',
           last_error_at: null,
+          last_sent_at: '2026-12-19T11:00:00Z',
+          reply_to: 'hello@agency.com',
+          google_verified: 'yes',
           refresh_token: 'must never be surfaced',
         },
       },
@@ -46,10 +50,29 @@ describe('workspaceGmail', () => {
       connected_at: '2026-12-19T10:00:00Z',
       last_error: null,
       last_error_at: null,
+      last_sent_at: '2026-12-19T11:00:00Z',
+      reply_to: 'hello@agency.com',
+      // Only a real true counts: the unverified-app step is shown otherwise.
+      google_verified: false,
     })
     expect(invoke).toHaveBeenCalledWith('workspace-gmail-connection', {
       body: { action: 'status', workspace_id: workspaceId },
     })
+  })
+
+  it('sends a test and reports which mailbox sent it', async () => {
+    invoke.mockResolvedValue({ data: { test: { status: 'sent', sent_via: 'workspace_gmail' } }, error: null })
+    await expect(sendWorkspaceGmailTest(workspaceId)).resolves.toEqual({ status: 'sent', sent_via: 'workspace_gmail' })
+    expect(invoke).toHaveBeenCalledWith('workspace-gmail-connection', {
+      body: { action: 'test', workspace_id: workspaceId },
+    })
+
+    invoke.mockResolvedValue({ data: { test: { status: 'sent', sent_via: 'somewhere-else' } }, error: null })
+    await expect(sendWorkspaceGmailTest(workspaceId)).resolves.toEqual({ status: 'sent', sent_via: null })
+
+    // An answer it cannot read is never reported as a success.
+    invoke.mockResolvedValue({ data: {}, error: null })
+    await expect(sendWorkspaceGmailTest(workspaceId)).resolves.toEqual({ status: 'failed', sent_via: null })
   })
 
   it('treats an empty answer as not connected and not manageable', async () => {

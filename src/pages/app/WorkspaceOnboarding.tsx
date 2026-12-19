@@ -8,6 +8,7 @@ import IntakeTable, { IntakeFilterStrip, type IntakeFilter, type IntakeRowAction
 import NewIntakeDialog, { type CreatedIntake } from '@/components/onboarding/NewIntakeDialog'
 import OnboardingReviewDialog, { type OnboardingReviewComment } from '@/components/onboarding/OnboardingReviewDialog'
 import ReplyToHelpDialog from '@/components/onboarding/ReplyToHelpDialog'
+import { GmailReconnectBanner } from '@/components/workspace/WorkspaceGmailNotices'
 import OnboardingTemplateBuilder, { type OnboardingTemplateDraft } from '@/components/onboarding/OnboardingTemplateBuilder'
 import { starterOnboardingTemplate } from '@/components/onboarding/starterTemplate'
 import { WorkspaceLayout } from '@/components/workspace/WorkspaceLayout'
@@ -702,6 +703,9 @@ const WorkspaceOnboarding = ({ platformWorkspaceId }: Props) => {
         ) : data ? (
           <>
             {!canManage && <Alert><ShieldAlert className="h-4 w-4" /><AlertTitle>Assigned intake access</AlertTitle><AlertDescription>You can review only the intakes assigned to you. Owners and admins manage forms and invitations.</AlertDescription></Alert>}
+            {/* Invitations are sent from here, so this is where it matters
+                most that they have stopped coming from the owner's address. */}
+            <GmailReconnectBanner workspaceId={workspaceId} settingsHref={`${workspaceBaseHref}/settings`} enabled={canManage} />
             {canManage && !emailConfigured && (
               <Alert className="border-amber-200 bg-amber-50 text-amber-900">
                 <MailWarning className="h-4 w-4" />

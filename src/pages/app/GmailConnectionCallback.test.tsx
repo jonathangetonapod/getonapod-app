@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import GmailConnectionCallback from '@/pages/app/GmailConnectionCallback'
 import { takeGmailOAuthCallback } from '@/lib/gmailOAuthCallback'
-import { completeWorkspaceGmailConnection } from '@/services/workspaceGmail'
+import { completeWorkspaceGmailConnection, startWorkspaceGmailConnection } from '@/services/workspaceGmail'
 
 const workspaceId = '11111111-1111-4111-8111-111111111111'
 
@@ -17,6 +17,7 @@ vi.mock('@/components/workspace/WorkspaceLayout', () => ({
 vi.mock('@/lib/gmailOAuthCallback', () => ({ takeGmailOAuthCallback: vi.fn() }))
 vi.mock('@/services/workspaceGmail', () => ({
   completeWorkspaceGmailConnection: vi.fn(),
+  startWorkspaceGmailConnection: vi.fn(),
   workspaceGmailQueryKey: (id: string) => ['workspace-gmail-connection', id],
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -50,7 +51,7 @@ describe('GmailConnectionCallback', () => {
   it('says a declined consent connected nothing, and calls nothing', async () => {
     vi.mocked(takeGmailOAuthCallback).mockReturnValue({ code: null, state: 'the-state', error: 'access_denied' })
     renderPage()
-    expect(await screen.findByText('Google sign-in was cancelled, so nothing was connected.')).toBeInTheDocument()
+    expect(await screen.findByText(/Google sign-in was cancelled, so nothing was connected\./u)).toBeInTheDocument()
     expect(completeWorkspaceGmailConnection).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Back to settings' })).toHaveAttribute('href', '/app/settings?section=integrations')
   })
@@ -65,7 +66,16 @@ describe('GmailConnectionCallback', () => {
   it('does not guess when it is opened with nothing to complete', async () => {
     vi.mocked(takeGmailOAuthCallback).mockReturnValue(null)
     renderPage()
-    await waitFor(() => expect(screen.getByText(/There is no connection to complete here/u)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/The connection was not finished/u)).toBeInTheDocument())
     expect(completeWorkspaceGmailConnection).not.toHaveBeenCalled()
+  })
+
+  it('restarts the connection from the failure page without a trip through settings', async () => {
+    vi.mocked(takeGmailOAuthCallback).mockReturnValue({ code: null, state: 'the-state', error: 'access_denied' })
+    vi.mocked(startWorkspaceGmailConnection).mockReturnValue(new Promise(() => undefined))
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(startWorkspaceGmailConnection).toHaveBeenCalledWith(workspaceId))
+    expect(screen.getByRole('button', { name: 'Opening Google…' })).toBeDisabled()
   })
 })

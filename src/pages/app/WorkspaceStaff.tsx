@@ -35,6 +35,7 @@ import { WorkspaceAiKeysCard } from '@/components/workspace/WorkspaceAiKeysCard'
 import { WorkspaceAiModelsCard } from '@/components/workspace/WorkspaceAiModelsCard'
 import { OutreachConnectionCard } from '@/components/workspace/OutreachConnectionCard'
 import { WorkspaceGmailCard } from '@/components/workspace/WorkspaceGmailCard'
+import { GmailSenderHint } from '@/components/workspace/WorkspaceGmailNotices'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { useSetupProgress } from '@/components/workspace/SetupChecklist'
 import { ClientBrandingSection } from '@/components/workspace/settings/ClientBrandingSection'
@@ -1024,6 +1025,10 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                         onLogoChanged={refreshShellIdentity}
                         onUnsavedChange={setBrandingUnsaved}
                       />
+                      {/* The reply address above is where an owner comes to
+                          change what a client sees on an email, so the
+                          address those emails come from is named here too. */}
+                      <GmailSenderHint workspaceId={workspaceId} integrationsHref={hrefFor('integrations')} />
                     </section>
                   )}
 

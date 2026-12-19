@@ -36,6 +36,8 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
 }))
 
+// The Gmail notices read their own data and have their own tests.
+vi.mock('@/components/workspace/WorkspaceGmailNotices', () => ({ GmailReconnectBanner: () => null, GmailSenderHint: () => null }))
 vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('@/components/admin/WorkspaceSwitcher', () => ({

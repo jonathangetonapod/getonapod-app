@@ -20,6 +20,8 @@ function openClientMenu(name: string) {
   fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' })
 }
 
+// The Gmail notices read their own data and have their own tests.
+vi.mock('@/components/workspace/WorkspaceGmailNotices', () => ({ GmailReconnectBanner: () => null, GmailSenderHint: () => null }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 // The checklist has its own tests and its own service reads.
 vi.mock('@/components/workspace/SetupChecklist', () => ({ SetupChecklist: () => null }))
