@@ -68,12 +68,17 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
 
   const addMutation = useMutation({
     mutationFn: (value: string) => addWorkspaceOwnDomain(workspaceId, value),
-    onSuccess: async () => {
+    onSuccess: async (_result, attempted) => {
+      // Taken back from another workspace: the record that proved it is the
+      // record the address needs, so there is nothing left to create.
+      const tookBack = claimed?.hostname === attempted
       setHostname('')
       setTouched(false)
       setClaimed(null)
       await refresh()
-      toast.success('Address added. Create the DNS record shown below to switch it on.')
+      toast.success(tookBack
+        ? 'Address added. Your DNS record is already in place, so it should go live within a few minutes.'
+        : 'Address added. Create the DNS record shown below to switch it on.')
       // The form is gone, and the cursor with it.
       heading.current?.focus()
     },

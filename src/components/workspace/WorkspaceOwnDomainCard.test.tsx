@@ -131,6 +131,8 @@ describe('WorkspaceOwnDomainCard', () => {
     vi.mocked(addWorkspaceOwnDomain).mockResolvedValue(undefined)
     fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
     await waitFor(() => expect(addWorkspaceOwnDomain).toHaveBeenCalledTimes(4))
+    // Nothing left to create: the record that proved it is the one it needs.
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Address added. Your DNS record is already in place, so it should go live within a few minutes.'))
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
