@@ -36,6 +36,7 @@ import { WorkspaceAiModelsCard } from '@/components/workspace/WorkspaceAiModelsC
 import { OutreachConnectionCard } from '@/components/workspace/OutreachConnectionCard'
 import { WorkspaceGmailCard } from '@/components/workspace/WorkspaceGmailCard'
 import { GmailSenderHint } from '@/components/workspace/WorkspaceGmailNotices'
+import { WorkspaceOwnDomainCard } from '@/components/workspace/WorkspaceOwnDomainCard'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { useSetupProgress } from '@/components/workspace/SetupChecklist'
 import { ClientBrandingSection } from '@/components/workspace/settings/ClientBrandingSection'
@@ -1029,6 +1030,9 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                           change what a client sees on an email, so the
                           address those emails come from is named here too. */}
                       <GmailSenderHint workspaceId={workspaceId} integrationsHref={hrefFor('integrations')} />
+                      {/* The other half of what a client sees: the address
+                          their portal, dashboards and email links are on. */}
+                      <WorkspaceOwnDomainCard workspaceId={workspaceId} />
                     </section>
                   )}
 

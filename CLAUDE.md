@@ -214,5 +214,9 @@ AI, email, Google, Instantly, and webhook secrets are server-only.
   agencies point their CNAME at), and `CLOUDFLARE_SAAS_WORKER` (the worker that rewrites Host to
   the Railway service domain — without it a custom hostname issues a certificate and then 526s,
   because Railway routes by Host and Cloudflare's SNI override is Enterprise-only)
+  A workspace owner attaches one subdomain themselves in Settings → Client branding
+  (`workspace-own-domain`, also an optional setup-checklist step); `workspace-domains` stays the
+  platform-admin surface. A custom domain serves the client-facing pages only (`/portal`, `/client`,
+  `/prospect`, `/onboarding`); the team app stays on the platform's address
 - `ALLOWED_ORIGINS` / `APP_URL` — CORS allowlist (https-only; localhost only when `ENVIRONMENT=development`)
 - Webhook shared secrets: `CLAY_WEBHOOK_SECRET`, `RESEND_WEBHOOK_SECRET`, `ONBOARDING_CAPABILITY_SECRET`

@@ -13,7 +13,9 @@ import {
   getWorkspaceMailboxes,
   type WorkspaceInstantlyIntegration,
 } from '@/services/workspaceCampaigns'
+import { getWorkspaceGmailConnection } from '@/services/workspaceGmail'
 import { listWorkspaceOnboarding } from '@/services/workspaceOnboarding'
+import { getWorkspaceOwnDomain } from '@/services/workspaceOwnDomain'
 import {
   getWorkspaceSubscriptionOverview,
   listWorkspaceStaff,
@@ -69,8 +71,8 @@ interface UseSetupProgressOptions {
  * page that otherwise works would be louder than the thing it reports.
  */
 const dismissedStepsKey = (workspaceId: string) => `setup-checklist-dismissed-steps:${workspaceId}`
-const optionalKeys = new Set(['client-brand', 'onboarding', 'team'])
-const stepOrder = ['client', 'reply-to', 'billing', 'instantly', 'mailbox', 'client-brand', 'onboarding', 'team']
+const optionalKeys = new Set(['client-brand', 'own-domain', 'client-email', 'onboarding', 'team'])
+const stepOrder = ['client', 'reply-to', 'billing', 'instantly', 'mailbox', 'client-brand', 'own-domain', 'client-email', 'onboarding', 'team']
 
 const stepHelp: Record<string, string> = {
   client: 'Add the person or company you want to book on podcasts. You can fill in more details later.',
@@ -78,6 +80,8 @@ const stepHelp: Record<string, string> = {
   billing: 'Activate a plan or resolve billing to add clients and use workspace features.',
   instantly: 'Connect your agency’s sending platform — Instantly, Email Bison or ReachInbox — when you are ready to prepare outreach.',
   mailbox: 'Assign a sending mailbox to your client so their outreach uses the right email address.',
+  'own-domain': 'Until your own address is live, the links in your client emails and your portal address are on getonapod.com. Add a subdomain such as podcasts.youragency.com, create one DNS record, and they switch over.',
+  'client-email': 'Client emails come from the Get On A Pod mailbox under your name until you connect your own Gmail. It takes a minute, and Get On A Pod cannot read your inbox.',
 }
 
 function readDismissedSteps(workspaceId: string): string[] {
@@ -170,6 +174,18 @@ export function useSetupProgress({
     queryFn: quietly(() => getWorkspaceSubscriptionOverview(workspaceId)),
     ...common,
   })
+  // What a client sees that still names the platform: the address their pages
+  // are on, and the address their emails come from.
+  const domainQuery = useQuery({
+    queryKey: ['setup-checklist', workspaceId, 'own-domain'],
+    queryFn: quietly(() => getWorkspaceOwnDomain(workspaceId)),
+    ...common,
+  })
+  const gmailQuery = useQuery({
+    queryKey: ['setup-checklist', workspaceId, 'client-email'],
+    queryFn: quietly(() => getWorkspaceGmailConnection(workspaceId)),
+    ...common,
+  })
 
   const staff = staffView === undefined ? staffQuery.data ?? null : staffView
   const integration = campaignsQuery.data?.integration ?? null
@@ -221,6 +237,30 @@ export function useSetupProgress({
       unknown: clientsQuery.data === null,
     },
     {
+      // Done only when it is serving: an address still waiting on its DNS
+      // record changes nothing a client sees, and that wait is the step.
+      key: 'own-domain',
+      label: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'awaiting_dns' || domain.status === 'provisioning')
+        ? 'Finish setting up your own web address'
+        : 'Put client pages on your own web address',
+      href: `${baseHref}/settings?section=branding`,
+      required: false,
+      done: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'active' && domain.is_primary),
+      unknown: domainQuery.data === null,
+    },
+    // Not offered until connecting is switched on, so the list never points
+    // at something that cannot be done.
+    ...(gmailQuery.data?.available === false && !gmailQuery.data.status ? [] : [{
+      key: 'client-email',
+      label: gmailQuery.data?.status === 'reconnect_needed'
+        ? 'Reconnect Gmail for client emails'
+        : 'Send client emails from your own Gmail',
+      href: `${baseHref}/settings?section=integrations`,
+      required: false,
+      done: gmailQuery.data?.connected === true,
+      unknown: gmailQuery.data === null,
+    }]),
+    {
       key: 'onboarding',
       label: 'Publish an onboarding template',
       href: `${baseHref}/onboarding`,
@@ -265,6 +305,8 @@ export function useSetupProgress({
     mailboxesQuery,
     onboardingQuery,
     billingQuery,
+    domainQuery,
+    gmailQuery,
     ...(staffView === undefined ? [staffQuery] : []),
   ].some((query) => query.isPending)
 

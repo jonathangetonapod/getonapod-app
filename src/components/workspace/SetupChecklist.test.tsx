@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SetupChecklist } from '@/components/workspace/SetupChecklist'
 import { getWorkspaceClients } from '@/services/clients'
 import { getWorkspaceCampaignOverview, getWorkspaceMailboxes } from '@/services/workspaceCampaigns'
+import { getWorkspaceGmailConnection } from '@/services/workspaceGmail'
 import { listWorkspaceOnboarding } from '@/services/workspaceOnboarding'
+import { getWorkspaceOwnDomain } from '@/services/workspaceOwnDomain'
 import { getWorkspaceSubscriptionOverview, listWorkspaceStaff } from '@/services/workspaceStaff'
 
 vi.mock('@/services/clients', () => ({ getWorkspaceClients: vi.fn() }))
@@ -13,7 +15,9 @@ vi.mock('@/services/workspaceCampaigns', () => ({
   getWorkspaceCampaignOverview: vi.fn(),
   getWorkspaceMailboxes: vi.fn(),
 }))
+vi.mock('@/services/workspaceGmail', () => ({ getWorkspaceGmailConnection: vi.fn() }))
 vi.mock('@/services/workspaceOnboarding', () => ({ listWorkspaceOnboarding: vi.fn() }))
+vi.mock('@/services/workspaceOwnDomain', () => ({ getWorkspaceOwnDomain: vi.fn() }))
 vi.mock('@/services/workspaceStaff', () => ({
   getWorkspaceSubscriptionOverview: vi.fn(),
   listWorkspaceStaff: vi.fn(),
@@ -53,7 +57,37 @@ const linkedMailbox = {
   campaigns: [{ campaign_id: 'c1', campaign_name: 'Acme outreach', campaign_status: 'active', client_id: 'cl1', client_name: 'Acme' }],
 }
 
+const gmailConnection = {
+  available: true,
+  can_manage: true,
+  connect_origin: 'https://getonapod.com',
+  connected: false,
+  status: null,
+  google_email: null,
+  connected_at: null,
+  last_error: null,
+  last_error_at: null,
+  last_sent_at: null,
+  reply_to: 'hello@acme.test',
+  google_verified: false,
+}
+
+const ownDomain = {
+  id: '22222222-2222-4222-8222-222222222222',
+  hostname: 'podcasts.acme.test',
+  status: 'awaiting_dns' as const,
+  is_primary: false,
+  dns_record_type: 'CNAME',
+  dns_record_name: 'podcasts',
+  dns_record_value: 'ssl.getonapod.com',
+  last_error: null,
+  last_checked_at: null,
+  activated_at: null,
+}
+
 function primeAllDone() {
+  vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [] })
+  vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(gmailConnection)
   vi.mocked(getWorkspaceClients).mockResolvedValue([{ id: 'cl1', name: 'Acme' } as never])
   vi.mocked(getWorkspaceCampaignOverview).mockResolvedValue({
     integration: connectedIntegration,
@@ -247,6 +281,74 @@ describe('SetupChecklist', () => {
     expect(screen.getByText('5 of 5 required steps done')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 dismissed step' }))
     expect(screen.getByText('Invite your team')).toBeInTheDocument()
+  })
+
+  it('offers the agency its own web address and its own Gmail as optional steps', async () => {
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    // Neither holds setup open: an agency can run on the platform's address.
+    expect(screen.getByText('5 of 5 required steps done')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+
+    const address = screen.getByText('Put client pages on your own web address').closest('li')
+    expect(address).toHaveAttribute('data-done', 'false')
+    expect(within(address as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=branding')
+    const gmail = screen.getByText('Send client emails from your own Gmail').closest('li')
+    expect(gmail).toHaveAttribute('data-done', 'false')
+    expect(within(gmail as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=integrations')
+  })
+
+  it('keeps the web address step open while the address waits on its DNS record', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [ownDomain] })
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+
+    expect(screen.queryByText('Put client pages on your own web address')).not.toBeInTheDocument()
+    expect(screen.getByText('Finish setting up your own web address').closest('li')).toHaveAttribute('data-done', 'false')
+  })
+
+  it('counts the web address done only once it is serving and client links use it', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({
+      can_manage: true,
+      platform_host: 'getonapod.com',
+      domains: [{ ...ownDomain, status: 'active', is_primary: false }],
+    })
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    expect(screen.getByText('Put client pages on your own web address').closest('li')).toHaveAttribute('data-done', 'false')
+  })
+
+  it('marks the web address and Gmail steps done when both are in use', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({
+      can_manage: true,
+      platform_host: 'getonapod.com',
+      domains: [{ ...ownDomain, status: 'active', is_primary: true }],
+    })
+    vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, connected: true, status: 'connected', google_email: 'owner@acme.test' })
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    expect(screen.getByText('Put client pages on your own web address').closest('li')).toHaveAttribute('data-done', 'true')
+    expect(screen.getByText('Send client emails from your own Gmail').closest('li')).toHaveAttribute('data-done', 'true')
+  })
+
+  it('asks for Gmail to be reconnected when the connection has stopped working', async () => {
+    vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, status: 'reconnect_needed', google_email: 'owner@acme.test' })
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    expect(screen.getByText('Reconnect Gmail for client emails').closest('li')).toHaveAttribute('data-done', 'false')
+  })
+
+  it('leaves the Gmail step out while connecting is not switched on', async () => {
+    vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, available: false, can_manage: false })
+    renderChecklist()
+    await screen.findByText('Setup complete')
+    fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
+    expect(screen.getByText('Put client pages on your own web address')).toBeInTheDocument()
+    expect(screen.queryByText('Send client emails from your own Gmail')).not.toBeInTheDocument()
   })
 
   it('starts with the first client and opens creation directly', async () => {

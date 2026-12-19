@@ -6,7 +6,9 @@ import WorkspaceStaff from '@/pages/app/WorkspaceStaff'
 import { useAuth } from '@/contexts/AuthContext'
 import { getWorkspaceClients } from '@/services/clients'
 import { getWorkspaceCampaignOverview, getWorkspaceMailboxes } from '@/services/workspaceCampaigns'
+import { getWorkspaceGmailConnection } from '@/services/workspaceGmail'
 import { listWorkspaceOnboarding } from '@/services/workspaceOnboarding'
+import { getWorkspaceOwnDomain } from '@/services/workspaceOwnDomain'
 import {
   createWorkspaceStaffTemporaryPassword,
   inviteWorkspaceStaff,
@@ -56,6 +58,10 @@ vi.mock('@/services/workspaceOnboarding', () => ({ listWorkspaceOnboarding: vi.f
 vi.mock('@/components/workspace/WorkspaceAiModelsCard', () => ({ WorkspaceAiModelsCard: () => null }))
 // The Gmail sender card has its own data and its own tests.
 vi.mock('@/components/workspace/WorkspaceGmailCard', () => ({ WorkspaceGmailCard: () => null }))
+vi.mock('@/components/workspace/WorkspaceOwnDomainCard', () => ({ WorkspaceOwnDomainCard: () => null }))
+// The setup badge reads both; left unmocked they would reach for the network.
+vi.mock('@/services/workspaceGmail', () => ({ getWorkspaceGmailConnection: vi.fn() }))
+vi.mock('@/services/workspaceOwnDomain', () => ({ getWorkspaceOwnDomain: vi.fn() }))
 vi.mock('@/services/workspaceStaff', () => ({
   createWorkspaceStaffTemporaryPassword: vi.fn(),
   getWorkspaceAiKeys: vi.fn(),
@@ -261,6 +267,8 @@ describe('WorkspaceStaff', () => {
       analytics_errors: [],
     })
     vi.mocked(listWorkspaceOnboarding).mockResolvedValue({ templates: [] } as never)
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [] })
+    vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ available: false, can_manage: false, connected: false, status: null } as never)
     refreshAccount.mockResolvedValue(true)
     refreshSession.mockResolvedValue(true)
     signOut.mockResolvedValue(undefined)

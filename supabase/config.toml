@@ -164,6 +164,9 @@ verify_jwt = true
 [functions.workspace-gmail-connection]
 verify_jwt = true
 
+[functions.workspace-own-domain]
+verify_jwt = true
+
 [functions.resolve-workspace-domain]
 verify_jwt = false
 
