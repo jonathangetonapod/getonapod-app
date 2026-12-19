@@ -335,6 +335,73 @@ export async function releaseGmailGrant(
   }
 }
 
+function embeddedRow(value: unknown): Record<string, unknown> | null {
+  const row = Array.isArray(value) ? value[0] : value
+  return row !== null && typeof row === 'object' ? row as Record<string, unknown> : null
+}
+
+/**
+ * Whether the person who connected the mailbox still owns the workspace.
+ * null when that could not be read, which is not the same as no.
+ *
+ * On the platform's own default workspace an administrator holds the owner's
+ * settings, so an active owner or admin there counts.
+ */
+async function connectorStillOwnsWorkspace(
+  admin: AdminClient,
+  workspaceId: string,
+  connectedBy: unknown,
+): Promise<boolean | null> {
+  // The account was deleted: nobody stands behind this connection any more.
+  if (typeof connectedBy !== 'string' || !connectedBy) return false
+  const { data, error } = await admin
+    .from('workspace_memberships')
+    .select('role,status,workspaces!inner(is_default)')
+    .eq('workspace_id', workspaceId)
+    .eq('user_id', connectedBy)
+    .eq('status', 'active')
+    .limit(2)
+  if (error || !Array.isArray(data)) return null
+  return data.some((row: { role?: unknown; workspaces?: unknown }) =>
+    row.role === 'owner' || (row.role === 'admin' && embeddedRow(row.workspaces)?.is_default === true))
+}
+
+/**
+ * A connection is one person's permission to send from their own mailbox. It
+ * does not pass to whoever owns the workspace next: once the person who
+ * connected it has handed ownership over, been removed or been suspended, the
+ * grant is handed back to Google and forgotten, and the platform mailbox
+ * sends until the current owner connects their own.
+ *
+ * 'unknown' keeps the row and sends from the platform mailbox this once: a
+ * failed read must neither use the mailbox nor throw the connection away.
+ */
+export async function retireGmailConnectionIfOrphaned(
+  admin: AdminClient,
+  connection: {
+    workspace_id: string
+    connected_by: unknown
+    google_subject: string
+    refresh_token_ciphertext: string
+    refresh_token_iv: string
+  },
+): Promise<'kept' | 'retired' | 'unknown'> {
+  const owns = await connectorStillOwnsWorkspace(admin, connection.workspace_id, connection.connected_by)
+  if (owns === null) return 'unknown'
+  if (owns) return 'kept'
+  await releaseGmailGrant(admin, connection)
+  const { error } = await admin
+    .from('workspace_gmail_connections')
+    .delete()
+    .eq('workspace_id', connection.workspace_id)
+    .eq('google_subject', connection.google_subject)
+  if (error) {
+    console.error('[Gmail Connection] An orphaned connection could not be removed')
+    return 'unknown'
+  }
+  return 'retired'
+}
+
 interface ResolvedGmailSender extends AppEmailGmailSender {
   subject: string
   /** The row carries a note from an earlier refusal that a clean send clears. */
@@ -374,12 +441,16 @@ export async function resolveWorkspaceGmailSender(
     if (!settings) return null
     const { data: row, error } = await admin
       .from('workspace_gmail_connections')
-      .select('google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error')
+      .select('google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error,connected_by')
       .eq('workspace_id', workspaceId)
       .maybeSingle()
-    if (error || !row || row.status !== 'connected') return null
+    if (error || !row || typeof row.google_subject !== 'string') return null
+    // Before anything is decrypted: the mailbox is used only while the person
+    // who connected it still owns this workspace.
+    const standing = await retireGmailConnectionIfOrphaned(admin, { ...row, workspace_id: workspaceId })
+    if (standing !== 'kept' || row.status !== 'connected') return null
     const address = validEmailAddress(row.google_email)
-    if (!address || typeof row.google_subject !== 'string') return null
+    if (!address) return null
 
     let refreshToken: string
     try {

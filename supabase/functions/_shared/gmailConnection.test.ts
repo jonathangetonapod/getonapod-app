@@ -7,6 +7,7 @@ import {
   googleIdentityFromIdToken,
   mintGmailAccessToken,
   releaseGmailGrant,
+  retireGmailConnectionIfOrphaned,
   sendWorkspaceEmail,
 } from './gmailConnection.ts'
 import { HttpError } from './httpError.ts'
@@ -63,7 +64,14 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 interface Operation { table: string; kind: 'select' | 'update' | 'delete'; values?: Record<string, unknown>; filters: Array<[string, string, unknown]> }
 
 /** The slice of the Supabase client this module uses, recording every call. */
-function fakeAdmin(rows: { connection?: Record<string, unknown> | null; others?: unknown[] }) {
+const OWNER = [{ role: 'owner', status: 'active', workspaces: { is_default: false } }]
+
+function fakeAdmin(rows: {
+  connection?: Record<string, unknown> | null
+  others?: unknown[]
+  /** The connector's active memberships in the workspace. They own it unless a test says otherwise. */
+  memberships?: unknown[] | null
+}) {
   const operations: Operation[] = []
   const admin = {
     from(table: string) {
@@ -77,8 +85,10 @@ function fakeAdmin(rows: { connection?: Record<string, unknown> | null; others?:
         neq: (column: string, value: unknown) => { operation.filters.push([column, 'neq', value]); return builder },
         limit: () => builder,
         maybeSingle: () => Promise.resolve({ data: rows.connection ?? null, error: null }),
-        then: (resolve: (value: { data: unknown; error: null }) => unknown) =>
-          Promise.resolve({ data: operation.kind === 'select' ? rows.others ?? [] : null, error: null }).then(resolve),
+        then: (resolve: (value: { data: unknown; error: unknown }) => unknown) =>
+          Promise.resolve(table === 'workspace_memberships'
+            ? rows.memberships === null ? { data: null, error: { message: 'unreachable' } } : { data: rows.memberships ?? OWNER, error: null }
+            : { data: operation.kind === 'select' ? rows.others ?? [] : null, error: null }).then(resolve),
       }
       return builder
     },
@@ -96,6 +106,7 @@ async function connectionRow(overrides: Record<string, unknown> = {}): Promise<R
     refresh_token_iv: encrypted.iv,
     status: 'connected',
     last_error: null,
+    connected_by: '22222222-2222-4222-8222-222222222222',
     ...overrides,
   }
 }
@@ -215,6 +226,7 @@ Deno.test('a refused refresh token asks for a reconnect and the platform mailbox
     assert(!('x-gmail-access-token' in stub.calls[1].headers), 'from the platform mailbox')
     const update = operations.find((operation) => operation.kind === 'update')
     assert(update?.values?.status === 'reconnect_needed' && update.values.last_error === 'token_refused', 'reconnect is recorded')
+    assert(update !== undefined, 'an update was made')
     assert(JSON.stringify(update.filters) === JSON.stringify([['workspace_id', 'eq', WORKSPACE], ['google_subject', 'eq', 'google-subject-1']]), 'for this account only')
   } finally { stub.restore() }
 })
@@ -323,5 +335,60 @@ Deno.test('a Google account another workspace sends from is not revoked', async 
     assert(await releaseGmailGrant(alone.admin, row) === 'revoked', 'revoked when nobody else uses it')
     const after: number = stub.calls.length
     assert(after === 1, 'with one call to Google')
+  } finally { stub.restore() }
+})
+
+Deno.test('a mailbox is not used once the person who connected it no longer owns the workspace', async () => {
+  configure()
+  const stub = stubFetch({
+    'https://oauth2.googleapis.com/revoke': () => json(200, {}),
+    [WEBHOOK]: () => json(200, { status: 'sent', provider_message_id: 'gm_1' }),
+  })
+  // Ownership was transferred: the connector is an admin of a tenant workspace now.
+  const { admin, operations } = fakeAdmin({
+    connection: await connectionRow(),
+    memberships: [{ role: 'admin', status: 'active', workspaces: { is_default: false } }],
+  })
+  try {
+    const result = await sendWorkspaceEmail(admin, WORKSPACE, invitation)
+    assert(result.status === 'sent', 'the email still goes out')
+    const send = stub.calls.find((call) => call.url === WEBHOOK)
+    assert(send !== undefined && !('x-gmail-access-token' in send.headers), 'from the platform mailbox')
+    assert(stub.calls.every((call) => call.url !== 'https://oauth2.googleapis.com/token'), 'no token is minted')
+    assert(stub.calls.some((call) => call.url === 'https://oauth2.googleapis.com/revoke'), 'the grant is handed back')
+    const removed = operations.find((operation) => operation.kind === 'delete')
+    assert(removed?.table === 'workspace_gmail_connections', 'and the connection is forgotten')
+  } finally { stub.restore() }
+})
+
+Deno.test('who may stand behind a connection', async () => {
+  configure()
+  const stub = stubFetch({ 'https://oauth2.googleapis.com/revoke': () => json(200, {}) })
+  try {
+    const row = { ...(await connectionRow()), workspace_id: WORKSPACE } as Parameters<typeof retireGmailConnectionIfOrphaned>[1]
+    const verdict = async (memberships: unknown[] | null, connection = row) =>
+      await retireGmailConnectionIfOrphaned(fakeAdmin({ memberships }).admin, connection)
+    assert(await verdict(OWNER) === 'kept', 'the owner')
+    assert(await verdict([{ role: 'admin', status: 'active', workspaces: { is_default: true } }]) === 'kept', 'an administrator of the platform workspace')
+    assert(await verdict([{ role: 'member', status: 'active', workspaces: { is_default: true } }]) === 'retired', 'not a member')
+    assert(await verdict([]) === 'retired', 'not somebody removed or suspended')
+    assert(await verdict(OWNER, { ...row, connected_by: null }) === 'retired', 'not a deleted account')
+    // A failed read is not a verdict: nothing is revoked and nothing deleted.
+    const before: number = stub.calls.length
+    const unreachable = fakeAdmin({ memberships: null })
+    assert(await retireGmailConnectionIfOrphaned(unreachable.admin, row) === 'unknown', 'unknown when it cannot be read')
+    const after: number = stub.calls.length
+    assert(after === before && unreachable.operations.every((operation) => operation.kind === 'select'), 'and the connection is left alone')
+  } finally { stub.restore() }
+})
+
+Deno.test('a membership that cannot be read sends from the platform mailbox and keeps the connection', async () => {
+  configure()
+  const stub = stubFetch({ [WEBHOOK]: () => json(200, { status: 'sent', provider_message_id: 'gm_1' }) })
+  const { admin, operations } = fakeAdmin({ connection: await connectionRow(), memberships: null })
+  try {
+    const result = await sendWorkspaceEmail(admin, WORKSPACE, invitation)
+    assert(result.status === 'sent' && stub.calls.length === 1, 'one request, to the workflow')
+    assert(operations.every((operation) => operation.kind === 'select'), 'nothing is written')
   } finally { stub.restore() }
 })

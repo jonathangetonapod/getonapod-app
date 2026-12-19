@@ -26,7 +26,9 @@ const block = (source, from, to) => {
 // platform administrator acting as somebody else's owner.
 assert.match(config, /\[functions\.workspace-gmail-connection\]\s+verify_jwt = true/u)
 assert.match(fn, /requireAuthenticatedUser\(req\)/u)
-assert.match(fn, /requireWorkspaceFeatureAccess\(context, workspaceId\)/u)
+assert.match(fn, /requireWorkspaceFeatureAccess\(context, workspaceId, \{/u)
+// Seeing and removing a connection outlives the subscription; making one does not.
+assert.match(fn, /billingRecovery: action === 'status' \|\| action === 'disconnect',/u)
 assert.doesNotMatch(fn, /requirePlatformAdmin/u)
 assert.doesNotMatch(fn, /allowAgentToken/u, 'a connected AI app must not be able to attach a mailbox')
 assert.match(
@@ -39,11 +41,29 @@ assert.match(
 const startBlock = block(fn, "if (action === 'start')", "if (action === 'complete')")
 const completeBlock = block(fn, "if (action === 'complete')", "requireOnlyKeys(body, ['action', 'workspace_id'])\n    if (action !== 'disconnect')")
 const disconnectBlock = block(fn, "if (action !== 'disconnect')")
-for (const [name, source] of [['start', startBlock], ['complete', completeBlock], ['disconnect', disconnectBlock]]) {
+for (const [name, source] of [['start', startBlock], ['complete', completeBlock]]) {
   assert.match(source, /requireManager\(access\)/u, `${name} must be owner-only`)
 }
+// Disconnecting: the owner, or the person whose mailbox it is.
+assert.match(
+  disconnectBlock,
+  /if \(!canManage\(access\) && !\(connection && connection\.connected_by === user\.id\)\) \{\s+throw new HttpError\(403/u,
+)
+assert.match(fn, /access\.role === 'member' && action !== 'disconnect'/u)
+
+// A connection is one person's permission. It is used only while the person
+// who made it still owns the workspace, and handed back once they do not.
+const resolveSender = block(shared, 'export async function resolveWorkspaceGmailSender(', 'async function recordGmailOutcome(')
+assert.ok(
+  resolveSender.indexOf('retireGmailConnectionIfOrphaned(') < resolveSender.indexOf('decryptGmailRefreshToken('),
+  'ownership is checked before the credential is decrypted',
+)
+assert.match(resolveSender, /if \(standing !== 'kept' \|\| row\.status !== 'connected'\) return null/u)
+const retire = block(shared, 'export async function retireGmailConnectionIfOrphaned(', 'interface ResolvedGmailSender')
+assert.match(retire, /if \(owns === null\) return 'unknown'/u, 'a failed read neither uses nor discards the connection')
+assert.ok(retire.indexOf('releaseGmailGrant(admin, connection)') < retire.indexOf('.delete()'), 'the grant is released before the row goes')
 const statusBlock = block(fn, "if (action === 'status')", "if (action === 'start')")
-assert.doesNotMatch(statusBlock, /refresh_token/u, 'status must not read the stored credential')
+assert.match(statusBlock, /retireGmailConnectionIfOrphaned\(admin, row\)/u)
 
 // Send only. Reading mail is never requested, so it can never be granted.
 assert.match(
@@ -137,7 +157,6 @@ const send = block(shared, 'export async function sendWorkspaceEmail(')
 assert.match(send, /if \(!sender\) return await sendAppEmail\(input\)/u)
 const resolve = block(shared, 'export async function resolveWorkspaceGmailSender(', 'async function recordGmailOutcome(')
 assert.match(resolve, /\} catch \{\s+return null\s+\}\s+\}\s*$/u, 'resolving a sender never throws')
-assert.match(resolve, /row\.status !== 'connected'\) return null/u)
 // Only Google's own "never again" asks the owner to reconnect.
 assert.match(shared, /reply\.body\?\.error === 'invalid_grant'\) return \{ ok: false, reason: 'refused' \}/u)
 

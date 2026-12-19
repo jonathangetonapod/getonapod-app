@@ -23,6 +23,7 @@ import {
   googleOAuthSettings,
   newGmailOAuthState,
   releaseGmailGrant,
+  retireGmailConnectionIfOrphaned,
 } from '../_shared/gmailConnection.ts'
 import { platformOrigin } from '../_shared/workspaceOrigin.ts'
 
@@ -42,7 +43,7 @@ import { platformOrigin } from '../_shared/workspaceOrigin.ts'
  * platform access never extends to acting as that workspace's owner.
  */
 const METHODS = ['POST'] as const
-const CONNECTION_COLUMNS = 'workspace_id,google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error,last_error_at,connected_at'
+const CONNECTION_COLUMNS = 'workspace_id,google_email,google_subject,refresh_token_ciphertext,refresh_token_iv,status,last_error,last_error_at,connected_at,connected_by'
 
 function canManage(access: WorkspaceFeatureAccess): boolean {
   // The default workspace is the platform's own, and its administrators hold
@@ -76,19 +77,40 @@ serve(async (req) => {
     const context = await requireAuthenticatedUser(req)
     const { admin, user } = context
     const workspaceId = requireUuid(body.workspace_id, 'workspace_id')
-    const access = await requireWorkspaceFeatureAccess(context, workspaceId)
-    if (access.role === 'member') {
+    // Seeing the connection and removing it must outlive the subscription: a
+    // workspace whose plan lapsed still holds somebody's permission to send
+    // from their mailbox, and they have to be able to take it back. Making a
+    // new connection is a feature like any other.
+    const access = await requireWorkspaceFeatureAccess(context, workspaceId, {
+      billingRecovery: action === 'status' || action === 'disconnect',
+    })
+    if (access.role === 'member' && action !== 'disconnect') {
       throw new HttpError(403, 'WORKSPACE_MANAGER_REQUIRED', 'Workspace settings are managed by owners and admins')
     }
 
     if (action === 'status') {
       requireOnlyKeys(body, ['action', 'workspace_id'])
-      const { data: row, error } = await admin
+      const { data: found, error } = await admin
         .from('workspace_gmail_connections')
-        .select('google_email,status,last_error,last_error_at,connected_at')
+        .select(CONNECTION_COLUMNS)
         .eq('workspace_id', workspaceId)
         .maybeSingle()
       if (error) throw new HttpError(503, 'GMAIL_CONNECTION_UNAVAILABLE', 'The Gmail connection could not be read')
+      // A connection made by somebody who no longer owns the workspace is
+      // handed back here as well as at send time, so the card never shows a
+      // former owner's address as the one in use.
+      let row = found
+      if (row && await retireGmailConnectionIfOrphaned(admin, row) === 'retired') {
+        await writeAudit(admin, {
+          workspaceId,
+          actorUserId: null,
+          action: 'workspace.gmail.retired',
+          entityType: 'workspace_gmail_connection',
+          entityId: workspaceId,
+          metadata: { google_email: row.google_email, reason: 'connector_no_longer_owner' },
+        })
+        row = null
+      }
       return jsonResponse(req, METHODS, 200, {
         success: true,
         connection: {
@@ -218,7 +240,6 @@ serve(async (req) => {
     if (action !== 'disconnect') {
       throw new HttpError(400, 'UNKNOWN_ACTION', 'That action is not supported')
     }
-    requireManager(access)
 
     const { data: connection, error: readError } = await admin
       .from('workspace_gmail_connections')
@@ -226,6 +247,12 @@ serve(async (req) => {
       .eq('workspace_id', workspaceId)
       .maybeSingle()
     if (readError) throw new HttpError(503, 'GMAIL_CONNECTION_UNAVAILABLE', 'The Gmail connection could not be read')
+    // The owner, or the person whose mailbox it is whatever their role is now:
+    // nobody should need another person's help to stop mail leaving from
+    // their own address.
+    if (!canManage(access) && !(connection && connection.connected_by === user.id)) {
+      throw new HttpError(403, 'WORKSPACE_OWNER_REQUIRED', 'Only the workspace owner can connect or disconnect Gmail')
+    }
     if (!connection) return jsonResponse(req, METHODS, 200, { success: true, revoked: false })
 
     // Revoke first, while the token is still ours to present. Whatever Google
