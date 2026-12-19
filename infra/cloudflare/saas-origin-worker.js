@@ -16,6 +16,13 @@
  *    their own dashboard link got a card branded by us, pointing at us. The
  *    white label held everywhere except the moment it is most seen.
  *
+ * 3. The origin serves the platform's own marketing site at / and a dozen
+ *    other paths, and it serves it to whoever asks. So an agency's client who
+ *    trimmed their dashboard link, or typed the agency's subdomain on its own,
+ *    landed on our sales page: our name, our founder, our prices, under the
+ *    agency's tab title. Nothing on an agency's domain is ours to show, so
+ *    anything that is not a client page goes to that agency's portal sign-in.
+ *
  * TENANCY WARNING: every tenant hostname is rewritten to the SAME origin URL,
  * so Cloudflare's fetch cache is keyed identically for all of them. That is
  * only safe while the origin serves one static bundle. If anything ever
@@ -28,6 +35,51 @@ const BRAND_TTL_MS = 5 * 60 * 1000
 // Per-isolate, because the same hostname is asked for many times in a row and
 // the answer changes about never.
 const brandCache = new Map()
+
+// What an agency sends its clients to: the portal, their dashboards, intake.
+const CLIENT_PAGE = /^\/(?:portal|client|prospect|onboarding)(?:\/|$)/u
+// What those pages load. A document is never one of them: /index.html is the
+// same shell as /, and would open the marketing site by another name.
+const FILE = /(?:^|\/)[^/]+\.[A-Za-z0-9][A-Za-z0-9_-]{0,15}$/u
+const DOCUMENT = /\.html?$/iu
+// Certificate and platform plumbing that is answered for the hostname itself.
+const PLUMBING = /^\/(?:\.well-known|cdn-cgi)\//u
+const PORTAL_SIGN_IN = '/portal/login'
+
+/**
+ * What to answer on an agency's domain without asking the origin, or null to
+ * pass the request through. Only reads are decided here: nothing a page
+ * submits is ever redirected.
+ */
+function tenantAnswer(incoming, method) {
+  if (method !== 'GET' && method !== 'HEAD') return null
+  const path = incoming.pathname
+  if (CLIENT_PAGE.test(path) || PLUMBING.test(path)) return null
+
+  // The platform's own files of this name list its marketing pages. An
+  // agency's domain holds private client pages and nothing to index.
+  if (path === '/robots.txt') {
+    return new Response('User-agent: *\nDisallow: /\n', {
+      status: 200,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
+  // The web app manifest names the platform too, and client pages do not link it.
+  if (/^\/sitemap[^/]*\.xml$/iu.test(path) || path === '/site.webmanifest') {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    })
+  }
+  if (FILE.test(path) && !DOCUMENT.test(path)) return null
+
+  // Temporary on purpose: what an agency's domain serves at these paths may
+  // change, and a browser never forgets a permanent redirect.
+  return new Response(null, {
+    status: 302,
+    headers: { location: `https://${incoming.hostname}${PORTAL_SIGN_IN}`, 'cache-control': 'no-store' },
+  })
+}
 
 async function brandFor(hostname, env) {
   const cached = brandCache.get(hostname)
@@ -103,6 +155,9 @@ export default {
   async fetch(request, env) {
     const incoming = new URL(request.url)
     try {
+      const answer = tenantAnswer(incoming, request.method)
+      if (answer) return answer
+
       const url = new URL(request.url)
       url.hostname = ORIGIN
       const proxied = new Request(url, request)

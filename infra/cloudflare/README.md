@@ -32,6 +32,18 @@ the head per hostname using the brand from `resolve-workspace-domain`, and
 falls back to a neutral "Client Portal" rather than the platform's name when a
 lookup fails or the hostname has no workspace.
 
+Third, the origin serves the platform's marketing site at `/` and at
+`/platform`, `/blog`, `/signup`, `/login` and the rest, to any hostname that
+asks. An agency's client who trimmed their dashboard link or typed the
+subdomain on its own landed on our sales page under the agency's tab title. So
+on an agency's domain the worker answers every page that is not a client page
+(`/portal`, `/client`, `/prospect`, `/onboarding`) with a temporary redirect to
+`/portal/login`, serves a `robots.txt` that disallows everything, and has no
+sitemap. Files the client pages load pass through as before, and so does
+`/.well-known/`. The team app has never worked on an agency's domain (its
+functions accept calls only from the platform's own origin), so nothing that
+worked is taken away.
+
 `getonapod.com` is not routed through the worker, so the marketing site keeps
 its own SEO untouched.
 
@@ -59,12 +71,18 @@ curl -X PUT \
   -F "worker.js=@infra/cloudflare/saas-origin-worker.js;type=application/javascript+module;filename=worker.js"
 ```
 
-After deploying, load a live tenant hostname and confirm a 200 **and** that the
-head carries the agency's name rather than the platform's:
+After deploying, load a client page on a live tenant hostname and confirm a
+200 **and** that the head carries the agency's name rather than the
+platform's, then confirm the bare hostname goes to the portal sign-in:
 
 ```
-curl -s https://<tenant-host>/ | grep -E '<title>|og:site_name|og:url'
+curl -s https://<tenant-host>/portal/login | grep -E '<title>|og:site_name|og:url'
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<tenant-host>/
 ```
+
+The second line should print `302 https://<tenant-host>/portal/login`. The
+behaviour is covered by `npm run test:saas-origin-worker`, which runs the
+worker itself against a stubbed origin.
 
 Every agency domain runs through this script, so a broken deploy takes all of
 them down at once.
