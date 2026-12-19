@@ -195,6 +195,14 @@ AI, email, Google, Instantly, and webhook secrets are server-only.
   event to the n8n `GOAP email` workflow (`_shared/appEmail.ts`), which renders it and sends it from
   Google Workspace; the copy lives in n8n, not here. Supabase Auth invites and password resets go
   through the same mailbox via the Send Email hook (n8n `GOAP auth email`). Nothing calls Resend
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` — the Google OAuth client behind Connect Gmail
+  in workspace settings (`workspace-gmail-connection`, `_shared/gmailConnection.ts`). A workspace owner
+  connects their own Gmail with the `gmail.send` scope only; the seven client-facing email events then
+  leave from that address, with the access token passed to the n8n workflow in the
+  `x-gmail-access-token` / `x-gmail-send-as` headers. The refresh token is encrypted with
+  `INSTANTLY_CREDENTIAL_ENCRYPTION_KEY`. Unset, the card says connecting is not switched on and every
+  email sends from the platform mailbox. The OAuth client's redirect URI is
+  `<APP_URL>/app/settings/gmail/callback`
 - `STRIPE_SECRET_KEY`, `STRIPE_SUBSCRIPTION_WEBHOOK_SECRET`, `STRIPE_CREDIT_WEBHOOK_SECRET` — workspace subscriptions and credit packs
 - Custom domains: `CUSTOM_DOMAIN_PROVIDER` (`railway` default, or `cloudflare`) selects where
   *new* tenant domains are created. Existing rows keep the provider recorded on them, so

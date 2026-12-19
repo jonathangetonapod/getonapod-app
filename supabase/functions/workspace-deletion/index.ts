@@ -5,6 +5,7 @@ import { decryptInstantlyApiKey } from '../_shared/instantly.ts'
 import { type OutreachProvider, OutreachProviderError } from '../_shared/outreachProvider.ts'
 import { createOutreachProvider, requireProviderKind } from '../_shared/outreachProviderFactory.ts'
 import { deleteProviderDomain, providerOfRow } from '../_shared/domainProviders.ts'
+import { releaseGmailGrant } from '../_shared/gmailConnection.ts'
 import {
   createAdminClient,
   errorResponse,
@@ -42,8 +43,13 @@ const METHODS = ['POST', 'OPTIONS'] as const
  *              money and serves a workspace that now refuses every request. It
  *              is worth a line in the audit, not a blocked deletion.
  *
- * Marking comes last, because it is the step that cannot be retried from the
- * outside once the identifiers are gone.
+ *   Gmail    — record and continue, after the mark. The owner's permission to
+ *              send from their own mailbox is handed back to Google once the
+ *              workspace is closed, never before: a deletion that failed
+ *              earlier must leave a working workspace exactly as it was.
+ *
+ * Marking comes after everything that can refuse, because it is the step that
+ * cannot be retried from the outside once the identifiers are gone.
  */
 serve(async (req) => {
   if (req.method === 'OPTIONS') return optionsResponse(req, METHODS)
@@ -305,6 +311,33 @@ serve(async (req) => {
       throw new HttpError(500, 'DELETE_FAILED', 'The workspace could not be closed')
     }
 
+    // ---------------------------------------------------------------------
+    // 5. The owner's Gmail. Recorded, not fatal.
+    //
+    // After the mark, so a deletion that failed above leaves a live workspace
+    // still sending from its own address. A closed workspace sends nothing,
+    // and a permission to send from somebody's personal mailbox is not ours to
+    // keep through the recovery window: restoring means connecting again.
+    // ---------------------------------------------------------------------
+    let gmailGrant: 'none' | 'revoked' | 'shared' | 'unconfirmed' = 'none'
+    try {
+      const { data: gmail } = await admin
+        .from('workspace_gmail_connections')
+        .select('workspace_id,google_subject,refresh_token_ciphertext,refresh_token_iv')
+        .eq('workspace_id', workspaceId)
+        .maybeSingle()
+      if (gmail) {
+        gmailGrant = await releaseGmailGrant(admin, gmail)
+        const { error: gmailDeleteError } = await admin
+          .from('workspace_gmail_connections')
+          .delete()
+          .eq('workspace_id', workspaceId)
+        if (gmailDeleteError) gmailGrant = 'unconfirmed'
+      }
+    } catch {
+      gmailGrant = 'unconfirmed'
+    }
+
     await writeAudit(admin, {
       workspaceId,
       actorUserId: context.user.id,
@@ -319,6 +352,7 @@ serve(async (req) => {
         // Written down because nothing else will notice: these still exist at
         // the provider and still cost money.
         stranded_domains: strandedDomains,
+        gmail_grant: gmailGrant,
         reason: reason ?? null,
       },
     })

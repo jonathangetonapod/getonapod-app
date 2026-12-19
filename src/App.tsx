@@ -52,6 +52,7 @@ const WorkspaceClientDetail = lazyRoute(() => import("./pages/app/WorkspaceClien
 const WorkspaceClientPitch = lazyRoute(() => import("./pages/app/WorkspaceClientPitch"));
 const WorkspaceOnboarding = lazyRoute(() => import("./pages/app/WorkspaceOnboarding"));
 const MyWorkspaceSettings = lazyRoute(() => import("./pages/app/MyWorkspaceSettings"));
+const GmailConnectionCallback = lazyRoute(() => import("./pages/app/GmailConnectionCallback"));
 const PlatformBilling = lazyRoute(() => import("./pages/app/PlatformBilling"));
 const PlatformBillingWorkspace = lazyRoute(() => import("./pages/app/PlatformBillingWorkspace"));
 const PlatformWorkspace = lazyRoute(() => import("./pages/app/PlatformWorkspace"));
@@ -215,6 +216,14 @@ const App = () => (
               element={
                 <ProtectedRoute>
                   <MyWorkspaceSettings />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/settings/gmail/callback"
+              element={
+                <ProtectedRoute>
+                  <GmailConnectionCallback />
                 </ProtectedRoute>
               }
             />

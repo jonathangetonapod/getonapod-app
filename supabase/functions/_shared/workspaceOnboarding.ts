@@ -1,5 +1,6 @@
 import { textAiFetch, platformTextAiKey, type TextAiCredential } from './textAi.ts'
-import { appEmailConfigured, sendAppEmail, validEmailAddress } from './appEmail.ts'
+import { appEmailConfigured, validEmailAddress } from './appEmail.ts'
+import { sendWorkspaceEmail } from './gmailConnection.ts'
 import { platformOrigin } from './workspaceOrigin.ts'
 import { thinkingForModel } from './promptModels.ts'
 import { HttpError } from './httpError.ts'
@@ -518,6 +519,12 @@ export async function sendOnboardingEmail(input: {
   experienceBody?: string | null
   /** A resend of an invitation the client already has: say so in the subject. */
   reminder?: boolean
+}, workspace?: {
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  admin: any
+  /** The workspace sending it, so the email can leave from its connected Gmail. */
+  workspaceId: string | null | undefined
 }): Promise<{
   status: 'sent' | 'failed' | 'skipped' | 'unknown'
   providerMessageId: string | null
@@ -542,7 +549,7 @@ export async function sendOnboardingEmail(input: {
   const customTitle = changesRequested ? '' : (input.experienceTitle ?? '').replace(/[\r\n]+/gu, ' ').trim().slice(0, 300)
   const customBody = changesRequested ? '' : (input.experienceBody ?? '').trim().slice(0, 3000)
 
-  const delivery = await sendAppEmail({
+  const delivery = await sendWorkspaceEmail(workspace?.admin, workspace?.workspaceId, {
     event: changesRequested ? 'onboarding.changes_requested' : 'onboarding.invitation',
     idempotencyKey: input.operationId ? `onboarding:${input.operationId}` : undefined,
     to: [input.recipientEmail],
@@ -578,6 +585,12 @@ export async function sendDurableOnboardingEmail(
   admin: { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> },
   operationId: string,
   input: Parameters<typeof sendOnboardingEmail>[0],
+  /**
+   * The workspace sending it. Passed beside the payload, not inside it: the
+   * payload is what the claim stores and compares, and which mailbox sends is
+   * decided at send time.
+   */
+  workspaceId?: string | null,
 ): Promise<Awaited<ReturnType<typeof sendOnboardingEmail>> & { operationId: string; recorded: boolean }> {
   const unknown = { status: 'unknown' as const, providerMessageId: null, error: 'Email delivery unknown; check before sending again', operationId, recorded: false }
   try {
@@ -591,7 +604,7 @@ export async function sendDurableOnboardingEmail(
         ? { ...result.result, operationId, recorded: true } : unknown
     }
     if (!result.payload || result.payload.operationId !== operationId) return unknown
-    const delivery = await sendOnboardingEmail(result.payload)
+    const delivery = await sendOnboardingEmail(result.payload, workspaceId ? { admin, workspaceId } : undefined)
     const completed = await admin.rpc('complete_workspace_onboarding_email_operation_v1', {
       p_operation_id: operationId, p_result: delivery,
     })

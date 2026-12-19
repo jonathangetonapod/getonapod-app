@@ -278,6 +278,7 @@ serve(async (req) => {
           recipientEmail: client.email.trim().toLowerCase(),
           url: portalResetUrl(token, linkOrigin),
           loginUrl: portalLoginUrl(typeof client.dashboard_slug === 'string' ? client.dashboard_slug : null, linkOrigin),
+          workspace: { admin, workspaceId },
         })
 
         if (delivery.status === 'sent') {

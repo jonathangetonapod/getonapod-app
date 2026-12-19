@@ -15,6 +15,17 @@
 //
 // Fail-soft by design: an unset webhook is a 'skipped' send, not an error, so
 // a missing setting can never fail the request that triggered the email.
+//
+// A workspace that connected its own Gmail sends client-facing email from it
+// (see gmailConnection.ts). The short-lived access token and the address ride
+// in two request headers, never the body: the body is what the workflow
+// compares for idempotency, and a replay carries a different token. With
+// those headers the workflow sends through the Gmail API as that address, and
+// when Gmail definitively refuses it sends from the platform mailbox in the
+// same run, answering:
+//   200 {status:'sent', sent_via:'workspace_gmail'|'platform', gmail_error?}
+// where gmail_error is the HTTP status Gmail refused with. A workflow that
+// knows nothing of the headers ignores them and sends as it always has.
 
 // A hung workflow must not hold the calling request open.
 const APP_EMAIL_TIMEOUT_MS = 8_000
@@ -48,6 +59,25 @@ export interface AppEmailResult {
   retryable: boolean
   reason?: 'not_configured'
   code?: 'DELIVERY_UNCONFIRMED' | 'IDEMPOTENCY_CONFLICT'
+  /** Set only when a workspace Gmail sender was offered: which mailbox sent it. */
+  sentVia?: 'workspace_gmail' | 'platform'
+  /** The HTTP status Gmail refused with, when the platform mailbox sent instead. */
+  gmailError?: number
+}
+
+/** A workspace's own mailbox, offered to the workflow for one send. */
+export interface AppEmailGmailSender {
+  address: string
+  /** Short-lived, send-only. Never logged and never part of the payload. */
+  accessToken: string
+}
+
+/** Header-safe, or nothing: a malformed token must not become a header injection. */
+function gmailSenderHeaders(sender: AppEmailGmailSender | null | undefined): Record<string, string> | null {
+  const address = validEmailAddress(sender?.address)
+  const token = typeof sender?.accessToken === 'string' ? sender.accessToken : ''
+  if (!address || !/^[\x21-\x7e]{20,4096}$/u.test(token)) return null
+  return { 'x-gmail-access-token': token, 'x-gmail-send-as': address }
 }
 
 function webhookSettings(): { url: string; secret: string } | null {
@@ -92,6 +122,8 @@ export async function sendAppEmail(input: {
    * intentional message needs a new operation identity, not an automatic retry.
    */
   idempotencyKey?: string
+  /** Send as this workspace mailbox when the workflow can; the platform mailbox otherwise. */
+  gmail?: AppEmailGmailSender | null
 }): Promise<AppEmailResult> {
   const settings = webhookSettings()
   if (!settings) {
@@ -116,6 +148,7 @@ export async function sendAppEmail(input: {
       .map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}'
     return JSON.stringify(value)
   }
+  const gmailHeaders = gmailSenderHeaders(input.gmail)
   const unknown = (): AppEmailResult => ({ status: 'unknown', providerMessageId: null,
     error: 'Email delivery is unknown. Check delivery before sending another message.',
     retryable: false, code: 'DELIVERY_UNCONFIRMED' })
@@ -127,7 +160,7 @@ export async function sendAppEmail(input: {
     }
     const response = await fetch(settings.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': settings.secret },
+      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': settings.secret, ...(gmailHeaders ?? {}) },
       body: JSON.stringify({ ...payload, idempotency_key: key }),
       signal: AbortSignal.timeout(APP_EMAIL_TIMEOUT_MS),
     })
@@ -143,7 +176,19 @@ export async function sendAppEmail(input: {
       || response.status === 409) return unknown()
     if (response.ok && result?.status === 'sent' && !result.error && !result.code && result.success !== false
       && typeof result.provider_message_id === 'string' && result.provider_message_id.trim()) {
-      return { status: 'sent', providerMessageId: result.provider_message_id.slice(0, 255), error: null, retryable: false }
+      const sent: AppEmailResult = { status: 'sent', providerMessageId: result.provider_message_id.slice(0, 255), error: null, retryable: false }
+      if (!gmailHeaders) return sent
+      // Anything but an explicit claim is the platform mailbox: a workflow
+      // that ignored the headers says nothing, and sent from there.
+      const reply = result as { sent_via?: unknown; gmail_error?: unknown }
+      const gmailError = Number(reply.gmail_error)
+      return {
+        ...sent,
+        sentVia: reply.sent_via === 'workspace_gmail' ? 'workspace_gmail' : 'platform',
+        ...(reply.sent_via !== 'workspace_gmail' && Number.isInteger(gmailError) && gmailError >= 400 && gmailError <= 599
+          ? { gmailError }
+          : {}),
+      }
     }
     if (response.status === 503 && result?.code === 'DELIVERY_NOT_ATTEMPTED' && result.retryable === true) {
       return { status: 'failed', providerMessageId: null, error: 'Email delivery was not attempted', retryable: true }

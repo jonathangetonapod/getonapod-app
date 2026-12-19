@@ -811,7 +811,7 @@ serve(async (req) => {
           replyTo: await workspaceReplyTo(admin, workspaceId),
           experienceTitle: experience.introTitle,
           experienceBody: experience.introBody,
-        })
+        }, workspaceId)
         : { status: 'skipped' as const, providerMessageId: null, error: null }
       const recorded = sendEmail ? Boolean(delivery.recorded) : await recordDelivery(admin, instanceId, delivery)
       return jsonResponse(req, METHODS, 201, {
@@ -986,7 +986,7 @@ serve(async (req) => {
         experienceTitle: typeof instance.experience_title === 'string' ? instance.experience_title : null,
         experienceBody: typeof instance.experience_body === 'string' ? instance.experience_body : null,
         reminder: true,
-      })
+      }, workspaceId)
       const recorded = delivery.recorded
       return jsonResponse(req, METHODS, 200, {
         instance: await addSignedAssetUrls(admin, instance),
@@ -1201,7 +1201,7 @@ serve(async (req) => {
         expiresAt: responseString(instance.capability_expires_at, 'capability expiry', 64),
         accentColor: responseString(instance.accent_color, 'accent color', 7),
         replyTo: await workspaceReplyTo(admin, workspaceId),
-      })
+      }, workspaceId)
       const recorded = delivery.recorded
       return jsonResponse(req, METHODS, 200, {
         instance,
@@ -1235,7 +1235,7 @@ serve(async (req) => {
         replyTo: await workspaceReplyTo(admin, workspaceId),
         experienceTitle: typeof instance.experience_title === 'string' ? instance.experience_title : null,
         experienceBody: typeof instance.experience_body === 'string' ? instance.experience_body : null,
-      })
+      }, workspaceId)
       const recorded = delivery.recorded
       return jsonResponse(req, METHODS, 200, {
         instance,

@@ -6,7 +6,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import PageSEO from '@/components/seo/PageSEO';
 
-const EFFECTIVE_DATE = '28 September 2026';
+const EFFECTIVE_DATE = '19 December 2026';
 const CONTACT_EMAIL = 'jonathan@getonapod.com';
 
 interface LegalSection {
@@ -72,6 +72,14 @@ const sections: LegalSection[] = [
     ],
     closing: [
       'We also share data with podcast hosts when we pitch a client to their show, with an agency\'s own team members inside its workspace, and with professional advisers, authorities or a successor business where the law requires it or a sale or restructuring makes it necessary.',
+    ],
+  },
+  {
+    heading: 'Connecting a Gmail account',
+    paragraphs: [
+      'A workspace owner can connect a Gmail account so that emails to that agency\'s clients are sent from the owner\'s own address. Connecting is optional. We ask Google for one permission, to send email on the owner\'s behalf, and for the address of the account. We cannot read, search, change or delete any message in the mailbox.',
+      'We use that permission only to send the emails the workspace itself triggers for its clients: onboarding invitations, client portal invites and password resets, and shortlist, booking and episode updates. To keep sending, we store an encrypted credential issued by Google. Disconnecting in workspace settings deletes that credential from our systems and revokes the permission at Google, unless another workspace of the same owner still sends from the same account. The owner can also remove the permission in their Google Account at any time.',
+      'Our use and transfer of information received from Google APIs to any other app adheres to the Google API Services User Data Policy, including the Limited Use requirements.',
     ],
   },
   {

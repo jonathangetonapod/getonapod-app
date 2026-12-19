@@ -11,7 +11,8 @@
 // the mutation that triggered it — callers await the promise but the promise
 // resolves rather than throws, and the send log carries the failure.
 
-import { type AppEmailEvent, sendAppEmail, validEmailAddress } from './appEmail.ts'
+import { type AppEmailEvent, validEmailAddress } from './appEmail.ts'
+import { sendWorkspaceEmail } from './gmailConnection.ts'
 import { workspaceLinkOrigin } from './workspaceOrigin.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -250,7 +251,9 @@ async function deliver(
     }
   }
 
-  const delivery = await sendAppEmail({
+  // From the workspace's own Gmail when it has connected one and the email is
+  // for its client; the platform mailbox otherwise, and whenever Gmail refuses.
+  const delivery = await sendWorkspaceEmail(admin, input.workspaceId, {
     event: input.event,
     to: input.recipients,
     senderName: input.workspaceName,

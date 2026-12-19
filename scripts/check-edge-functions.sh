@@ -26,7 +26,7 @@ mapfile -d '' edge_files < <(
     sort -z
 )
 
-expected_count=126
+expected_count=127
 if [[ "${#edge_files[@]}" -ne "$expected_count" ]]; then
   echo "Expected $expected_count Edge Function entrypoints; found ${#edge_files[@]}." >&2
   exit 1
@@ -49,7 +49,7 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   --frozen \
   --lock=deno.lock \
   --node-modules-dir=none \
-  --allow-env=ALLOWED_ORIGIN,ALLOWED_ORIGINS,APP_URL,ENVIRONMENT,WEB_URL,ANTHROPIC_API_KEY,PODSCAN_API_KEY,OPENAI_API_KEY,BLITZ_API_KEY,WINNR_API_TOKEN,TEXT_AI_PROVIDER,OPENROUTER_API_KEY,INSTANTLY_CREDENTIAL_ENCRYPTION_KEY,EMAILBISON_ALLOWED_HOST_SUFFIXES,CREDIT_ENFORCEMENT_ENABLED,SUPABASE_SERVICE_ROLE_KEY \
+  --allow-env=ALLOWED_ORIGIN,ALLOWED_ORIGINS,APP_URL,ENVIRONMENT,WEB_URL,ANTHROPIC_API_KEY,PODSCAN_API_KEY,OPENAI_API_KEY,BLITZ_API_KEY,WINNR_API_TOKEN,TEXT_AI_PROVIDER,OPENROUTER_API_KEY,INSTANTLY_CREDENTIAL_ENCRYPTION_KEY,EMAILBISON_ALLOWED_HOST_SUFFIXES,CREDIT_ENFORCEMENT_ENABLED,SUPABASE_SERVICE_ROLE_KEY,GOOGLE_OAUTH_CLIENT_ID,GOOGLE_OAUTH_CLIENT_SECRET,N8N_EMAIL_WEBHOOK_URL,N8N_EMAIL_WEBHOOK_SECRET \
   supabase/functions/_shared/accountContextDto.test.ts \
   supabase/functions/_shared/auditEntity.test.ts \
   supabase/functions/_shared/clientFitProfile.test.ts \
@@ -101,6 +101,7 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   supabase/functions/_shared/showText.test.ts \
   supabase/functions/_shared/stripeSignature.test.ts \
   supabase/functions/_shared/workspaceCredentials.test.ts \
+  supabase/functions/_shared/gmailConnection.test.ts \
   supabase/functions/_shared/workspaceAiKeys.test.ts \
   supabase/functions/_shared/workspaceRole.test.ts \
   supabase/functions/send-outreach-webhook/webhookTarget.test.ts

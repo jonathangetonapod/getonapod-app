@@ -144,6 +144,65 @@ describe('sendAppEmail', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  describe('with a workspace Gmail sender', () => {
+    const gmail = { address: 'Owner@Agency.com', accessToken: 'ya29.a-short-lived-access-token' }
+    const send = (extra: Record<string, unknown> = {}) => sendAppEmail({
+      event: 'onboarding.invitation',
+      to: ['client@example.com'],
+      idempotencyKey: 'onboarding:op-1',
+      data: { url: 'https://getonapod.com/onboarding/x' },
+      ...extra,
+    })
+
+    it('offers the mailbox in headers and leaves the body exactly as it is without one', async () => {
+      stubDeno(configured)
+      fetchMock.mockImplementation(() => Promise.resolve(reply(200, { status: 'sent', provider_message_id: 'gm_1', sent_via: 'workspace_gmail' })))
+      await send()
+      await expect(send({ gmail })).resolves.toEqual({
+        status: 'sent', providerMessageId: 'gm_1', error: null, retryable: false, sentVia: 'workspace_gmail',
+      })
+      const [plain, offered] = fetchMock.mock.calls.map(([, init]) => init)
+      expect(offered.headers['x-gmail-access-token']).toBe('ya29.a-short-lived-access-token')
+      expect(offered.headers['x-gmail-send-as']).toBe('Owner@Agency.com')
+      expect(plain.headers).not.toHaveProperty('x-gmail-access-token')
+      // The body is what the workflow compares for idempotency: a retry with a
+      // fresh token, or after a disconnect, must be the same request.
+      expect(offered.body).toBe(plain.body)
+      expect(offered.body).not.toContain('ya29')
+    })
+
+    it('reports the platform mailbox and what Gmail refused with', async () => {
+      stubDeno(configured)
+      fetchMock.mockResolvedValue(reply(200, { status: 'sent', provider_message_id: 'gm_1', sent_via: 'platform', gmail_error: 429 }))
+      await expect(send({ gmail })).resolves.toMatchObject({ status: 'sent', sentVia: 'platform', gmailError: 429 })
+    })
+
+    it('reads a workflow that knows nothing of the headers as the platform mailbox', async () => {
+      stubDeno(configured)
+      fetchMock.mockResolvedValue(reply(200, { status: 'sent', provider_message_id: 'gm_1' }))
+      const result = await send({ gmail })
+      expect(result).toMatchObject({ status: 'sent', sentVia: 'platform' })
+      expect(result).not.toHaveProperty('gmailError')
+    })
+
+    it('never turns a malformed token or address into a header', async () => {
+      stubDeno(configured)
+      fetchMock.mockImplementation(() => Promise.resolve(reply(200, { status: 'sent', provider_message_id: 'gm_1' })))
+      await send({ gmail: { address: 'owner@agency.com', accessToken: 'ya29.token-with-a\r\nX-Injected: header' } })
+      await send({ gmail: { address: 'not an address', accessToken: gmail.accessToken } })
+      for (const [, init] of fetchMock.mock.calls) {
+        expect(init.headers).not.toHaveProperty('x-gmail-access-token')
+        expect(init.headers).not.toHaveProperty('x-gmail-send-as')
+      }
+    })
+
+    it('keeps an uncertain delivery uncertain rather than assuming a fallback', async () => {
+      stubDeno(configured)
+      fetchMock.mockRejectedValue(new Error('timeout'))
+      await expect(send({ gmail })).resolves.toMatchObject({ status: 'unknown', retryable: false, code: 'DELIVERY_UNCONFIRMED' })
+    })
+  })
+
   it('fails without calling out when no recipient is valid', async () => {
     stubDeno(configured)
     await expect(sendAppEmail({ event: 'portal.invite', to: ['nope'], data: {} }))

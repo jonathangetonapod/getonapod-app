@@ -3,7 +3,7 @@
 // skips the send instead of failing the reset request. The wording lives in
 // the n8n email workflow; these functions hand over the facts.
 
-import { sendAppEmail } from './appEmail.ts'
+import { sendWorkspaceEmail } from './gmailConnection.ts'
 import { platformOrigin } from './workspaceOrigin.ts'
 
 export interface PortalResetEmailResult {
@@ -28,14 +28,26 @@ async function capabilityEmailKey(kind: string, url: string): Promise<string> {
   return `${kind}:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
+/**
+ * The workspace an email is sent for, so it can leave from that workspace's
+ * connected Gmail. Omitted, the platform mailbox sends, as it always has.
+ */
+export interface PortalEmailWorkspace {
+  // deno-lint-ignore no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  admin: any
+  workspaceId: string | null | undefined
+}
+
 export async function sendPortalInviteEmail(input: {
   workspaceName: string
   recipientName: string
   recipientEmail: string
   url: string
   loginUrl: string
+  workspace?: PortalEmailWorkspace
 }): Promise<PortalResetEmailResult> {
-  const delivery = await sendAppEmail({
+  const delivery = await sendWorkspaceEmail(input.workspace?.admin, input.workspace?.workspaceId, {
     event: 'portal.invite',
     idempotencyKey: await capabilityEmailKey('portal-invite', input.url),
     to: [input.recipientEmail],
@@ -61,8 +73,9 @@ export async function sendPortalResetEmail(input: {
   recipientName: string
   recipientEmail: string
   url: string
+  workspace?: PortalEmailWorkspace
 }): Promise<PortalResetEmailResult> {
-  const delivery = await sendAppEmail({
+  const delivery = await sendWorkspaceEmail(input.workspace?.admin, input.workspace?.workspaceId, {
     event: 'portal.password_reset',
     idempotencyKey: await capabilityEmailKey('portal-reset', input.url),
     to: [input.recipientEmail],

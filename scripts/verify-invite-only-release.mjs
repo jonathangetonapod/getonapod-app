@@ -25,8 +25,10 @@ const EXPECTED_COUNTS = Object.freeze({
   // 124 and 122 with the remote MCP server for agents (2026-11-30).
   // 125 and 123 with self-serve workspace sign-up (2026-12-06).
   // 126 and 124 with the Podcast Database CSV export (2026-12-16).
-  changedFunctions: 126,
-  deployedFunctions: 124,
+  // 127 and 125 with workspace-gmail-connection: a workspace owner's own
+  // Gmail for client-facing email (2026-12-19).
+  changedFunctions: 127,
+  deployedFunctions: 125,
   excludedFunctions: 2,
   // 45 after the legacy Email Bison inbox, matching experiments, and other
   // admin-era functions with no caller in the app, the other functions, the
@@ -127,7 +129,9 @@ const EXPECTED_COUNTS = Object.freeze({
   // tests, for the Podcast Database CSV export (2026-12-16).
   // 260 with _shared/campaignConversations.ts and its test: who owes the
   // next message in a client campaign conversation (2026-12-17).
-  edgeTypeScriptFiles: 260,
+  // 263 with workspace-gmail-connection/index.ts, and _shared/gmailConnection.ts
+  // with its Deno test: client-facing email from the owner's Gmail (2026-12-19).
+  edgeTypeScriptFiles: 263,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

@@ -34,6 +34,7 @@ import { WorkspaceDeletionCard } from '@/components/workspace/WorkspaceDeletionC
 import { WorkspaceAiKeysCard } from '@/components/workspace/WorkspaceAiKeysCard'
 import { WorkspaceAiModelsCard } from '@/components/workspace/WorkspaceAiModelsCard'
 import { OutreachConnectionCard } from '@/components/workspace/OutreachConnectionCard'
+import { WorkspaceGmailCard } from '@/components/workspace/WorkspaceGmailCard'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { useSetupProgress } from '@/components/workspace/SetupChecklist'
 import { ClientBrandingSection } from '@/components/workspace/settings/ClientBrandingSection'
@@ -1036,6 +1037,9 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                         variant="compact"
                         linkCampaignsHref={`${baseHref}/client-campaigns?assign=1`}
                       />
+                      {/* Which address the workspace's clients hear from. The
+                          owner connects it; anyone on this page can see it. */}
+                      <WorkspaceGmailCard workspaceId={workspaceId} />
                       {canManageAiKeys && <WorkspaceAiKeysCard workspaceId={workspaceId} />}
                       {canManageAiKeys && <WorkspaceAiModelsCard workspaceId={workspaceId} />}
                     </section>

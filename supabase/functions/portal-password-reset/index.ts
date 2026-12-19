@@ -145,6 +145,7 @@ async function issueResetForEmail(admin: AdminClient, email: string, ip: string)
     recipientName: client.name || 'there',
     recipientEmail: email,
     url: portalResetUrl(token, linkOrigin),
+    workspace: { admin, workspaceId: workspace?.id ?? null },
   })
   if (delivery.status !== 'sent') {
     console.error('[Portal Password Reset] Delivery status:', delivery.status)
