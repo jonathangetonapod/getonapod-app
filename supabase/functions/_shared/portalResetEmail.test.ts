@@ -28,6 +28,14 @@ describe('portal mail operation identity', () => {
     await sendPortalInviteEmail(base)
     expect(new Set([key(0), key(1), key(2)]).size).toBe(3)
   })
+  it('carries the agency reply address on both emails, and none when there is none', async () => {
+    await sendPortalInviteEmail({ ...base, replyTo: 'hello@agency.test' })
+    await sendPortalResetEmail({ ...base, replyTo: 'hello@agency.test' })
+    await sendPortalInviteEmail(base)
+    expect(JSON.parse(sent.mock.calls[0][1].body)).toMatchObject({ event: 'portal.invite', reply_to: 'hello@agency.test' })
+    expect(JSON.parse(sent.mock.calls[1][1].body)).toMatchObject({ event: 'portal.password_reset', reply_to: 'hello@agency.test' })
+    expect(JSON.parse(sent.mock.calls[2][1].body).reply_to).toBeNull()
+  })
   it('preserves uncertain delivery instead of issuing another capability or retrying', async () => {
     sent.mockResolvedValue(new Response(JSON.stringify({ code: 'DELIVERY_UNCONFIRMED' }), { status: 409 }))
     await expect(sendPortalResetEmail(base)).resolves.toMatchObject({ status: 'unknown' })

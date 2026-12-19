@@ -45,6 +45,8 @@ export async function sendPortalInviteEmail(input: {
   recipientEmail: string
   url: string
   loginUrl: string
+  /** Where the client's reply should land: the agency, not the sending mailbox. */
+  replyTo?: string | null
   workspace?: PortalEmailWorkspace
 }): Promise<PortalResetEmailResult> {
   const delivery = await sendWorkspaceEmail(input.workspace?.admin, input.workspace?.workspaceId, {
@@ -52,6 +54,7 @@ export async function sendPortalInviteEmail(input: {
     idempotencyKey: await capabilityEmailKey('portal-invite', input.url),
     to: [input.recipientEmail],
     senderName: input.workspaceName,
+    replyTo: input.replyTo,
     data: {
       workspace_name: input.workspaceName,
       recipient_name: input.recipientName,
@@ -73,6 +76,8 @@ export async function sendPortalResetEmail(input: {
   recipientName: string
   recipientEmail: string
   url: string
+  /** Where the client's reply should land: the agency, not the sending mailbox. */
+  replyTo?: string | null
   workspace?: PortalEmailWorkspace
 }): Promise<PortalResetEmailResult> {
   const delivery = await sendWorkspaceEmail(input.workspace?.admin, input.workspace?.workspaceId, {
@@ -80,6 +85,7 @@ export async function sendPortalResetEmail(input: {
     idempotencyKey: await capabilityEmailKey('portal-reset', input.url),
     to: [input.recipientEmail],
     senderName: input.workspaceName,
+    replyTo: input.replyTo,
     data: {
       workspace_name: input.workspaceName,
       recipient_name: input.recipientName,

@@ -17,6 +17,7 @@ import {
   isAcceptableNewPortalPassword,
   MIN_PORTAL_PASSWORD_LENGTH,
 } from '../_shared/portalSecurity.ts'
+import { workspaceReplyTo } from '../_shared/clientNotify.ts'
 import { safeWorkspaceBranding } from '../_shared/portalBranding.ts'
 import { portalResetUrl, sendPortalResetEmail } from '../_shared/portalResetEmail.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
@@ -145,6 +146,7 @@ async function issueResetForEmail(admin: AdminClient, email: string, ip: string)
     recipientName: client.name || 'there',
     recipientEmail: email,
     url: portalResetUrl(token, linkOrigin),
+    replyTo: workspace?.id ? await workspaceReplyTo(admin, workspace.id) : null,
     workspace: { admin, workspaceId: workspace?.id ?? null },
   })
   if (delivery.status !== 'sent') {

@@ -182,6 +182,14 @@ assert.match(migration, /CHECK \(status IN \('connected', 'reconnect_needed'\)\)
 assert.match(migration, /status = 'connected'\s+OR last_error IN \('token_refused', 'gmail_unauthorized'\)/u)
 assert.match(migration, /CHECK \(state_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/u)
 
+// Every client email names the agency's reply address, the portal ones
+// included: without it a reply went to whichever mailbox happened to send.
+assert.equal(portalEmail.match(/replyTo: input\.replyTo,/gu).length, 2, 'both portal emails pass the reply address on')
+for (const name of ['manage-client-portal-password', 'portal-password-reset']) {
+  const source = readFileSync(`supabase/functions/${name}/index.ts`, 'utf8')
+  assert.match(source, /replyTo: [^\n]*await workspaceReplyTo\(admin, /u, `${name} resolves the reply address`)
+}
+
 // The test email: the owner's to send, and only ever to the mailbox they
 // connected. A caller cannot name a recipient, so it cannot be used to send
 // mail from the owner's address to anyone else.

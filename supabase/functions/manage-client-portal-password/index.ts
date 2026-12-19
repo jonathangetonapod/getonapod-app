@@ -22,6 +22,7 @@ import {
   workspaceCredentialIsFresh,
   writeAudit,
 } from '../_shared/workspaceAuth.ts'
+import { workspaceReplyTo } from '../_shared/clientNotify.ts'
 import { safeWorkspaceBranding } from '../_shared/portalBranding.ts'
 import { portalLoginUrl, portalResetUrl, sendPortalInviteEmail } from '../_shared/portalResetEmail.ts'
 import { workspaceLinkOrigin } from '../_shared/workspaceOrigin.ts'
@@ -278,6 +279,9 @@ serve(async (req) => {
           recipientEmail: client.email.trim().toLowerCase(),
           url: portalResetUrl(token, linkOrigin),
           loginUrl: portalLoginUrl(typeof client.dashboard_slug === 'string' ? client.dashboard_slug : null, linkOrigin),
+          // The same reply address as every other client email. Without it a
+          // reply to the invite went to whichever mailbox happened to send it.
+          replyTo: await workspaceReplyTo(admin, workspaceId),
           workspace: { admin, workspaceId },
         })
 
