@@ -213,7 +213,7 @@ assert.match(
 assert.ok(addBlock.indexOf("'HOSTNAME_REVIEW_REQUIRED'") < addBlock.indexOf('createProviderDomain('))
 // 2. A record that points here before the address was added belongs to an
 // earlier claim. Not being able to ask is a refusal too, never a pass.
-const pointed = block(addBlock, 'const created = await createProviderDomain(provider, hostname)', '.insert({')
+const pointed = block(addBlock, 'const created = await createProviderDomain(provider, hostname, hostnameUntracked(admin))', '.insert({')
 assert.match(pointed, /if \(lastHolder !== workspaceId && created\.dnsRecordValue\) \{/u)
 assert.match(pointed, /hostnamePointsAt\(hostname, created\.dnsRecordValue\)\.catch\(\(\) => null\)/u)
 assert.match(pointed, /if \(alreadyPointed !== false\) \{\s+await deleteProviderDomain\(provider, created\.id, hostname\)/u)

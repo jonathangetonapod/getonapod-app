@@ -18,7 +18,7 @@ import {
   providerForNewDomains,
   providerOfRow,
 } from '../_shared/domainProviders.ts'
-import { checkDomain, DOMAIN_CHECK_COLUMNS } from '../_shared/domainCheck.ts'
+import { checkDomain, DOMAIN_CHECK_COLUMNS, hostnameUntracked } from '../_shared/domainCheck.ts'
 
 /**
  * Attaches a custom hostname to a workspace and drives it to serving.
@@ -96,11 +96,13 @@ serve(async (req) => {
 
       // Claimed already? Say so before calling Railway, so a duplicate never
       // creates a domain there that this database will refuse to record.
-      const { data: existing } = await admin
+      const { data: existing, error: existingError } = await admin
         .from('workspace_domains')
         .select('id,workspace_id')
         .eq('hostname', hostname)
         .maybeSingle()
+      // A read that failed is not "nobody holds it".
+      if (existingError) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace domains could not be read')
       if (existing) {
         throw new HttpError(
           409,
@@ -112,7 +114,7 @@ serve(async (req) => {
       }
 
       const provider = providerForNewDomains()
-      const created = await createProviderDomain(provider, hostname)
+      const created = await createProviderDomain(provider, hostname, hostnameUntracked(admin))
       const { data: inserted, error: insertError } = await admin
         .from('workspace_domains')
         .insert({

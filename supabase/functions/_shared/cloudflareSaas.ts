@@ -148,27 +148,42 @@ function routePattern(hostname: string): string {
 const ORPHAN_AGE_MS = 5 * 60 * 1000
 
 /**
+ * Asked before a hostname found at the provider is released: true only when
+ * nothing in this database holds the hostname or the provider's id for it.
+ * It must throw, not answer, when it cannot tell.
+ */
+export type UntrackedCheck = (hostname: string, providerDomainId: string) => Promise<boolean>
+
+/**
  * A hostname Cloudflare already holds that this database does not.
  *
- * Callers only create a hostname no row claims, so a duplicate here is a
- * leftover: a create that timed out after Cloudflare had acted, or a cleanup
- * that failed. Nothing tracks it, so nothing would ever remove it, and the
- * name stayed refused to everybody for good. It is released and the create
- * tried once more. A young one is left alone: it may be another request's,
- * a few lines from writing its row.
+ * A duplicate at create time is usually a leftover: a create that timed out
+ * after Cloudflare had acted, or a cleanup that failed. Nothing tracks it, so
+ * nothing would ever remove it, and the name stayed refused to everybody for
+ * good. It is released and the create tried once more.
+ *
+ * Releasing is deleting, and the hostname found may be one that is serving
+ * somebody's clients. So it is only done on positive answers, every one of
+ * them: the caller confirms nothing here holds it, Cloudflare says when it
+ * was made, and that was long enough ago not to be another request a few
+ * lines from writing its row. Anything unknown leaves it where it is.
  */
-async function releaseOrphanedHostname(hostname: string): Promise<boolean> {
+async function releaseOrphanedHostname(hostname: string, isUntracked: UntrackedCheck): Promise<boolean> {
   const rows = await cloudflareFetchList(`/custom_hostnames?hostname=${encodeURIComponent(hostname)}`, { method: 'GET' })
   const orphan = rows.find((row) => row.hostname === hostname && typeof row.id === 'string')
   if (!orphan) return false
   const created = typeof orphan.created_at === 'string' ? Date.parse(orphan.created_at) : Number.NaN
-  if (!Number.isNaN(created) && Date.now() - created < ORPHAN_AGE_MS) return false
+  if (Number.isNaN(created) || Date.now() - created < ORPHAN_AGE_MS) return false
+  if (await isUntracked(hostname, orphan.id as string) !== true) return false
   await deleteCloudflareHostname(orphan.id as string, hostname)
   return true
 }
 
-/** Registers the hostname and returns the record the agency has to create. */
-export async function createCloudflareHostname(hostname: string): Promise<ProviderDomain> {
+/**
+ * Registers the hostname and returns the record the agency has to create.
+ * Without `isUntracked` a hostname Cloudflare already holds is never released.
+ */
+export async function createCloudflareHostname(hostname: string, isUntracked?: UntrackedCheck): Promise<ProviderDomain> {
   const { fallbackOrigin } = cloudflareConfig()
   const register = () => cloudflareFetch('/custom_hostnames', {
     method: 'POST',
@@ -181,7 +196,8 @@ export async function createCloudflareHostname(hostname: string): Promise<Provid
     if (!(error instanceof HttpError) || error.code !== 'CLOUDFLARE_REJECTED' || !/duplicate|already exists/iu.test(error.message)) {
       throw error
     }
-    if (await releaseOrphanedHostname(hostname).catch(() => false)) return register()
+    // A check that could not be made is a hostname that is not released.
+    if (isUntracked && await releaseOrphanedHostname(hostname, isUntracked).catch(() => false)) return register()
     // Not Cloudflare's wording: it names their object, and the person reading
     // this typed a web address.
     throw new HttpError(409, 'HOSTNAME_BUSY', 'That address is still being set up or released. Try again in a few minutes')

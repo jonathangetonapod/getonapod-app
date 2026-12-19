@@ -5,6 +5,7 @@ import {
   deleteCloudflareHostname,
   type ProviderDomain,
   type ProviderProgress,
+  type UntrackedCheck,
 } from './cloudflareSaas.ts'
 
 /**
@@ -273,8 +274,12 @@ export function providerOfRow(value: unknown): DomainProvider {
   return value === 'cloudflare' ? 'cloudflare' : 'railway'
 }
 
-export function createProviderDomain(provider: DomainProvider, hostname: string): Promise<ProviderDomain> {
-  if (provider === 'cloudflare') return createCloudflareHostname(hostname)
+export function createProviderDomain(
+  provider: DomainProvider,
+  hostname: string,
+  isUntracked?: UntrackedCheck,
+): Promise<ProviderDomain> {
+  if (provider === 'cloudflare') return createCloudflareHostname(hostname, isUntracked)
   return createRailwayDomain(hostname).then((created) => ({
     id: created.id,
     dnsRecordType: created.dnsRecordType ?? 'CNAME',

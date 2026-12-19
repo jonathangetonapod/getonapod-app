@@ -15,7 +15,7 @@ import {
   writeAudit,
   writeAuditOrRefuse,
 } from '../_shared/workspaceAuth.ts'
-import { checkDomain, DOMAIN_CHECK_COLUMNS } from '../_shared/domainCheck.ts'
+import { checkDomain, DOMAIN_CHECK_COLUMNS, hostnameUntracked } from '../_shared/domainCheck.ts'
 import {
   diagnoseHostname,
   endsInCountrySecondLevel,
@@ -374,7 +374,7 @@ serve(async (req) => {
         throw new HttpError(409, 'HOSTNAME_REVIEW_REQUIRED', 'That address needs a manual check before it can be added. Contact support')
       }
 
-      const created = await createProviderDomain(provider, hostname)
+      const created = await createProviderDomain(provider, hostname, hostnameUntracked(admin))
       // The record is only handed out below, so a hostname that already
       // points here was set up for some earlier claim. Whoever asks first
       // would go live on it at once. The workspace it last served may take it

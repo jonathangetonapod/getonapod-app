@@ -76,7 +76,7 @@ for (const signature of [
 // hostname would point a client at a domain answering with a certificate error.
 const addBlock = admin.slice(admin.indexOf("if (action === 'add')"), admin.indexOf("if (action === 'refresh')"))
 assert.ok(
-  addBlock.indexOf('createProviderDomain(provider, hostname)') < addBlock.indexOf(".from('workspace_domains')\n        .insert("),
+  addBlock.indexOf('createProviderDomain(provider, hostname, hostnameUntracked(admin))') < addBlock.indexOf(".from('workspace_domains')\n        .insert("),
   'the provider domain must be created before the row is recorded',
 )
 // And if recording fails, the domain is handed back rather than left as an
@@ -84,9 +84,28 @@ assert.ok(
 assert.match(addBlock, /await deleteProviderDomain\(provider, created\.id\)\.catch\(\(\) => undefined\)/u)
 // A hostname already claimed is refused before any provider is called at all.
 assert.ok(
-  addBlock.indexOf("'HOSTNAME_TAKEN'") < addBlock.indexOf('createProviderDomain(provider, hostname)'),
+  addBlock.indexOf("'HOSTNAME_TAKEN'") < addBlock.indexOf('createProviderDomain(provider, hostname, hostnameUntracked(admin))'),
   'a taken hostname must be refused before Railway is called',
 )
+const saasSource = readFileSync('supabase/functions/_shared/cloudflareSaas.ts', 'utf8')
+// A read that failed is not "nobody holds it": the add stops there.
+assert.match(admin, /const \{ data: existing, error: existingError \} = await admin[\s\S]*?if \(existingError\) throw new HttpError\(503, 'DOMAIN_UNAVAILABLE'/u)
+assert.ok(admin.indexOf('if (existingError) throw') < admin.indexOf('createProviderDomain(provider, hostname, hostnameUntracked(admin))'))
+// A hostname found already registered at the provider is released only on
+// positive answers: nothing here holds it, the provider says when it was made,
+// and that was long enough ago. Anything unknown leaves it in place, because
+// it may be the hostname another workspace's clients are using.
+const release = saasSource.slice(saasSource.indexOf('async function releaseOrphanedHostname('), saasSource.indexOf('export async function createCloudflareHostname('))
+assert.match(release, /if \(Number\.isNaN\(created\) \|\| Date\.now\(\) - created < ORPHAN_AGE_MS\) return false/u, 'no creation time is not an old one')
+assert.match(release, /if \(await isUntracked\(hostname, orphan\.id as string\) !== true\) return false/u)
+assert.ok(release.indexOf('await isUntracked(') < release.indexOf('await deleteCloudflareHostname('))
+assert.equal([...saasSource.matchAll(/releaseOrphanedHostname\(/gu)].length, 2, 'one definition, one caller')
+assert.match(saasSource, /if \(isUntracked && await releaseOrphanedHostname\(hostname, isUntracked\)\.catch\(\(\) => false\)\) return register\(\)/u, 'no check, or a check that failed, releases nothing')
+const untracked = check.slice(check.indexOf('export function hostnameUntracked('), check.indexOf('export const DOMAIN_CHECK_COLUMNS'))
+assert.match(untracked, /\[\['hostname', hostname\], \['provider_domain_id', providerDomainId\]\]/u, 'by name and by the provider id')
+assert.match(untracked, /if \(error \|\| !Array\.isArray\(data\)\) throw new HttpError\(503/u, 'could not tell is never "nothing holds it"')
+assert.match(untracked, /if \(data\.length > 0\) return false/u)
+assert.doesNotMatch(untracked, /\.or\(/u)
 // Provider failures carry the provider's own status and body: a dead token is
 // invisible when every caller replaces it with a generic message.
 assert.match(providers, /Railway returned \$\{response\.status\}/u)

@@ -27,6 +27,25 @@ export interface DomainRow {
   dns_record_value?: string | null
 }
 
+/**
+ * The answer a provider needs before it releases a hostname it found already
+ * registered: does anything here hold that hostname, or that provider id?
+ *
+ * A row means the hostname is somebody's, possibly serving their clients, and
+ * must be left exactly where it is. A read that fails throws, because "could
+ * not tell" must never read as "nothing holds it".
+ */
+export function hostnameUntracked(admin: AdminClient) {
+  return async (hostname: string, providerDomainId: string): Promise<boolean> => {
+    for (const [column, value] of [['hostname', hostname], ['provider_domain_id', providerDomainId]] as const) {
+      const { data, error } = await admin.from('workspace_domains').select('id').eq(column, value).limit(1)
+      if (error || !Array.isArray(data)) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
+      if (data.length > 0) return false
+    }
+    return true
+  }
+}
+
 export const DOMAIN_CHECK_COLUMNS =
   'id,workspace_id,hostname,status,provider,provider_domain_id,consecutive_failures,activated_at,first_activated_at,dns_record_value'
 
