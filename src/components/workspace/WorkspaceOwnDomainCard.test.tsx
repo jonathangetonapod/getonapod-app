@@ -40,6 +40,7 @@ const domain = (overrides: Partial<WorkspaceOwnDomain> = {}): WorkspaceOwnDomain
 const view = (domains: WorkspaceOwnDomain[] = [], overrides: Partial<WorkspaceOwnDomainView> = {}): WorkspaceOwnDomainView => ({
   can_manage: true,
   platform_host: 'getonapod.com',
+  cname_target: 'w0123456789abcdef0123.customers.getonapod.com',
   domains,
   ...overrides,
 })
@@ -105,6 +106,59 @@ describe('WorkspaceOwnDomainCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That address is already in use.'))
     expect(screen.getByLabelText('The address your clients should see')).toHaveValue('podcasts.agency.com')
+  })
+
+  it('shows the owner of a claimed domain the record that takes it back', async () => {
+    vi.mocked(addWorkspaceOwnDomain).mockRejectedValue(Object.assign(new Error('That address is already claimed.'), { code: 'HOSTNAME_TAKEN' }))
+    renderCard()
+    const field = await screen.findByLabelText('The address your clients should see')
+    fireEvent.change(field, { target: { value: 'podcasts.agency.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
+
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('podcasts.agency.com has already been claimed by another workspace.')
+    expect(notice).toHaveTextContent('If the domain is yours, you can take it back.')
+    expect(notice).toHaveTextContent('CNAME')
+    expect(notice).toHaveTextContent('w0123456789abcdef0123.customers.getonapod.com')
+    // Said in the card, where it stays, and not in a toast that goes.
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(field).toHaveValue('podcasts.agency.com')
+
+    // The record is in place: the same address now goes through.
+    vi.mocked(addWorkspaceOwnDomain).mockResolvedValue(undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
+    await waitFor(() => expect(addWorkspaceOwnDomain).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('drops the take-back notice once a different address is typed', async () => {
+    vi.mocked(addWorkspaceOwnDomain).mockRejectedValue(Object.assign(new Error('That address is already claimed.'), { code: 'HOSTNAME_TAKEN' }))
+    renderCard()
+    const field = await screen.findByLabelText('The address your clients should see')
+    fireEvent.change(field, { target: { value: 'podcasts.agency.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
+    await screen.findByRole('alert')
+    fireEvent.change(field, { target: { value: 'shows.agency.com' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('only says an address is in use where there is no record that could prove otherwise', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue(view([], { cname_target: null }))
+    vi.mocked(addWorkspaceOwnDomain).mockRejectedValue(Object.assign(new Error('That address is already in use. If it is yours, contact support'), { code: 'HOSTNAME_TAKEN' }))
+    renderCard()
+    fireEvent.change(await screen.findByLabelText('The address your clients should see'), { target: { value: 'podcasts.agency.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That address is already in use. If it is yours, contact support'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says what the last check found when the record points at the wrong value', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue(view([domain({
+      dns_record_value: 'w0123456789abcdef0123.customers.getonapod.com',
+      last_error: 'The DNS record for podcasts.agency.com does not point at w0123456789abcdef0123.customers.getonapod.com. Set its value to that',
+    })]))
+    renderCard()
+    expect(await screen.findByText(/Last check: The DNS record for podcasts\.agency\.com does not point at w0123456789abcdef0123\.customers\.getonapod\.com\. Set its value to that\./u)).toBeInTheDocument()
   })
 
   it('says links stay on the platform until the DNS record is live, and shows the record', async () => {

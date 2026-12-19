@@ -71,6 +71,12 @@ async function lookup(name: string, type: 'A' | 'AAAA', fetcher: typeof fetch): 
   return readDnsAnswers(payload)
 }
 
+/** Every record a name has. Throws when the resolver cannot be asked. */
+export async function readHostname(name: string, fetcher: typeof fetch = fetch): Promise<DnsReading> {
+  const [a, aaaa] = await Promise.all([lookup(name, 'A', fetcher), lookup(name, 'AAAA', fetcher)])
+  return { aliases: [...a.aliases, ...aaaa.aliases], addresses: [...a.addresses, ...aaaa.addresses] }
+}
+
 /**
  * Throws when the resolver cannot be asked. The caller decides what an
  * unanswered question means; here it must not mean "free".
@@ -80,15 +86,97 @@ export async function hostnamePointsAt(
   target: string,
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
-  const [a, aaaa, targetA, targetAaaa] = await Promise.all([
-    lookup(hostname, 'A', fetcher),
-    lookup(hostname, 'AAAA', fetcher),
-    lookup(target, 'A', fetcher),
-    lookup(target, 'AAAA', fetcher),
-  ])
-  return pointsAt(
-    { aliases: [...a.aliases, ...aaaa.aliases], addresses: [...a.addresses, ...aaaa.addresses] },
-    target,
-    { aliases: [], addresses: [...targetA.addresses, ...targetAaaa.addresses] },
-  )
+  const [own, targetReading] = await Promise.all([readHostname(hostname, fetcher), readHostname(target, fetcher)])
+  return pointsAt(own, target, { aliases: [], addresses: targetReading.addresses })
+}
+
+/**
+ * A DNS target of a workspace's own.
+ *
+ * The shared target cannot say which workspace a record was made for, so
+ * nothing built on it can settle whose a hostname is: whoever claims it first
+ * holds it, and a record left behind serves the next claimant. A target that
+ * carries the workspace settles it. Only somebody who controls the domain can
+ * point it at `w<workspace>.<base>`, and doing so names the one workspace they
+ * mean. The label does not need to be secret, only different per workspace:
+ * knowing another agency's label is no use without their DNS.
+ *
+ * `<base>` is a wildcard record on the platform's zone that leads to the same
+ * place the shared target does, so the provider treats both alike.
+ */
+const WORKSPACE_TARGET = /^w[0-9a-f]{20}\.[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/u
+
+export async function workspaceTargetLabel(workspaceId: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`workspace-domain:${workspaceId}`))
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `w${hex.slice(0, 20)}`
+}
+
+/** The configured base, or null when workspaces do not get their own target. */
+export function workspaceTargetBase(value = Deno.env.get('CLOUDFLARE_SAAS_CNAME_BASE')): string | null {
+  const base = clean(value ?? '').replace(/^\*\./u, '')
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/u.test(base) ? base : null
+}
+
+export async function workspaceTarget(workspaceId: string, base = workspaceTargetBase()): Promise<string | null> {
+  return base ? `${await workspaceTargetLabel(workspaceId)}.${base}` : null
+}
+
+export type WorkspaceProof = 'not_required' | 'proven' | 'missing' | 'unknown'
+
+export interface ProvableDomain {
+  workspace_id: string
+  hostname: string
+  dns_record_value: string | null
+}
+
+/**
+ * Whether the hostname's record names the workspace that holds the row.
+ *
+ * Decided from the row, not from configuration: a row that was handed a
+ * workspace target must keep proving it even if the setting is later removed.
+ * A row handed the shared target (every address an operator attached before
+ * this existed) has nothing to prove.
+ *
+ *   missing   the resolver answered and the record is not there
+ *   unknown   the resolver could not be asked, which says nothing either way
+ */
+export async function workspaceProof(domain: ProvableDomain, fetcher: typeof fetch = fetch): Promise<WorkspaceProof> {
+  const value = clean(domain.dns_record_value ?? '')
+  if (!WORKSPACE_TARGET.test(value)) return 'not_required'
+  // A target carrying some other workspace's label proves nothing for this one.
+  if (!value.startsWith(`${await workspaceTargetLabel(domain.workspace_id)}.`)) return 'missing'
+  try {
+    return (await readHostname(domain.hostname, fetcher)).aliases.includes(value) ? 'proven' : 'missing'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
+ * What a provider's reading is worth once the proof is taken into account.
+ * The provider only knows the record reaches the platform; it would call a
+ * record made for another workspace, or left by one, just as good.
+ */
+export function applyWorkspaceProof(
+  reading: { status: string; error: string | null },
+  proof: WorkspaceProof,
+  domain: { hostname: string; status: string; dns_record_value: string | null },
+): { status: string; error: string | null } {
+  if (proof === 'not_required' || proof === 'proven') return reading
+  // Nothing to withhold: the provider is not saying the record is in place.
+  if (reading.status !== 'active' && reading.status !== 'provisioning') return reading
+  if (proof === 'unknown') {
+    // A resolver that could not be reached is not the address's fault, and
+    // must not take a serving one down. One not yet live waits a little more.
+    if (domain.status === 'active') return reading
+    return {
+      status: 'provisioning',
+      error: 'The DNS record could not be confirmed just now. It is checked again every minute',
+    }
+  }
+  return {
+    status: 'awaiting_dns',
+    error: `The DNS record for ${domain.hostname} does not point at ${domain.dns_record_value}. Set its value to that`,
+  }
 }

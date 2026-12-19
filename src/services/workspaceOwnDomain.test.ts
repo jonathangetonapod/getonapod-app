@@ -24,6 +24,7 @@ describe('workspaceOwnDomain', () => {
       data: {
         can_manage: true,
         platform_host: 'getonapod.com',
+        cname_target: 'w0123456789abcdef0123.customers.getonapod.com',
         domains: [
           {
             id: domainId, hostname: 'podcasts.agency.com', status: 'awaiting_dns', is_primary: false,
@@ -38,6 +39,7 @@ describe('workspaceOwnDomain', () => {
     await expect(getWorkspaceOwnDomain(workspaceId)).resolves.toEqual({
       can_manage: true,
       platform_host: 'getonapod.com',
+      cname_target: 'w0123456789abcdef0123.customers.getonapod.com',
       domains: [{
         id: domainId, hostname: 'podcasts.agency.com', status: 'awaiting_dns', is_primary: false,
         dns_record_type: 'CNAME', dns_record_name: 'podcasts', dns_record_value: 'ssl.getonapod.com',
@@ -52,7 +54,7 @@ describe('workspaceOwnDomain', () => {
   it('treats an empty answer as no address and nothing to manage', async () => {
     invoke.mockResolvedValue({ data: {}, error: null })
     await expect(getWorkspaceOwnDomain(workspaceId)).resolves.toEqual({
-      can_manage: false, platform_host: 'getonapod.com', domains: [],
+      can_manage: false, platform_host: 'getonapod.com', cname_target: null, domains: [],
     })
   })
 

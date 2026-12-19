@@ -214,6 +214,11 @@ AI, email, Google, Instantly, and webhook secrets are server-only.
   agencies point their CNAME at), and `CLOUDFLARE_SAAS_WORKER` (the worker that rewrites Host to
   the Railway service domain — without it a custom hostname issues a certificate and then 526s,
   because Railway routes by Host and Cloudflare's SNI override is Enterprise-only)
+  `CLOUDFLARE_SAAS_CNAME_BASE` (optional, e.g. `sites.getonapod.com`) gives each workspace a DNS
+  target of its own under a wildcard record, so a record proves which workspace it was made for:
+  an owner-added address goes live only when its CNAME names its workspace, and a proven record
+  takes a hostname from an unproven claim (`_shared/domainDns.ts`, `infra/cloudflare/README.md`).
+  Unset, owner-added addresses share the fallback origin under weaker rules
   A workspace owner attaches one subdomain themselves in Settings → Client branding
   (`workspace-own-domain`, also an optional setup-checklist step); `workspace-domains` stays the
   platform-admin surface. A custom domain serves the client-facing pages only (`/portal`, `/client`,

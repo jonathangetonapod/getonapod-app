@@ -56,6 +56,57 @@ its own SEO untouched.
 - **Worker route per hostname** — `<hostname>/*`, created and deleted alongside
   the custom hostname by `_shared/cloudflareSaas.ts`. A hostname without its
   route 526s, so the two are managed together.
+- **Per-workspace CNAME targets** (optional, and what makes owner self-serve
+  safe) — a proxied wildcard record `*.sites` on the `getonapod.com` zone
+  pointing at `ssl.getonapod.com`, with the Supabase secret
+  `CLOUDFLARE_SAAS_CNAME_BASE=sites.getonapod.com`. See below.
+
+## Whose hostname is it
+
+Every agency used to point its record at `ssl.getonapod.com`. That record says
+the domain's holder chose this platform; it cannot say which workspace they
+chose it for. While only an operator attached domains that did not matter. Once
+owners add their own (`workspace-own-domain`) it does: a record left behind
+after an address is removed would serve whichever workspace typed that hostname
+next, and a workspace that typed somebody else's hostname first would hold it.
+
+So each workspace gets a target of its own, `w<20 hex>.sites.getonapod.com`,
+derived from its id (`_shared/domainDns.ts`). The wildcard record sends all of
+them to the same fallback origin, so Cloudflare treats them exactly like the
+shared target. What changes is on our side:
+
+- **Going live needs the record to name the workspace.** `_shared/domainCheck.ts`
+  holds an address at "waiting" until its CNAME is the target of the workspace
+  that holds the row, whatever Cloudflare says. Cloudflare will issue a
+  certificate for any record that reaches the zone; only rows with status
+  `active` are ever resolved to a workspace, so that is the gate.
+- **A claim is only a claim.** An owner whose target a hostname's record
+  already names takes the hostname from whoever claimed it. One whose target it
+  does not name is refused. Nobody without the domain's DNS can take or keep one.
+- **A serving address that stops naming its workspace** (the record was moved
+  to another workspace) drops back to waiting after two consecutive checks.
+- **A DNS resolver outage** never takes a serving address down and never lets
+  one go live.
+
+Addresses attached before this, and any an operator attaches from the admin
+page, carry `ssl.getonapod.com` as their record and are not asked for proof.
+
+With `CLOUDFLARE_SAAS_CNAME_BASE` unset, owner self-serve still works on the
+shared target, with weaker rules: a hostname that last served another workspace
+is refused, and so is one whose record already points here before it is added.
+
+To switch it on:
+
+1. Cloudflare dashboard → `getonapod.com` → DNS → Records → Add record:
+   Type `CNAME`, Name `*.sites`, Target `ssl.getonapod.com`, Proxy status
+   **Proxied**.
+2. Confirm it resolves: `dig +short anything.sites.getonapod.com` returns
+   Cloudflare addresses.
+3. `npx supabase secrets set CLOUDFLARE_SAAS_CNAME_BASE=sites.getonapod.com`.
+
+Until step 1 is done the secret must stay unset: with it set and no record
+behind it, adding an address is refused (`DOMAIN_SETUP_INCOMPLETE`) rather than
+handing out a value that leads nowhere.
 
 ## Deploying a change to the worker
 

@@ -23,6 +23,12 @@ export interface WorkspaceOwnDomainView {
   can_manage: boolean
   /** The address client links use until the workspace's own is serving. */
   platform_host: string
+  /**
+   * The DNS value that names this workspace, known before an address is added.
+   * A record pointing at it proves a hostname is this workspace's, which is how
+   * one somebody else has claimed is taken back. Null where it is not offered.
+   */
+  cname_target: string | null
   /** The address links use first, then the newest. Usually one. */
   domains: WorkspaceOwnDomain[]
 }
@@ -60,13 +66,14 @@ function toDomain(value: unknown): WorkspaceOwnDomain | null {
 }
 
 export async function getWorkspaceOwnDomain(workspaceId: string): Promise<WorkspaceOwnDomainView> {
-  const data = await invoke<{ can_manage?: unknown; platform_host?: unknown; domains?: unknown }>(
+  const data = await invoke<{ can_manage?: unknown; platform_host?: unknown; cname_target?: unknown; domains?: unknown }>(
     { action: 'status', workspace_id: workspaceId },
     'Your web address could not be loaded.',
   )
   return {
     can_manage: data.can_manage === true,
     platform_host: text(data.platform_host) ?? 'getonapod.com',
+    cname_target: text(data.cname_target),
     domains: (Array.isArray(data.domains) ? data.domains : [])
       .map(toDomain)
       .filter((domain): domain is WorkspaceOwnDomain => domain !== null),

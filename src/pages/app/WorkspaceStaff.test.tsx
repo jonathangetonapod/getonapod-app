@@ -267,7 +267,7 @@ describe('WorkspaceStaff', () => {
       analytics_errors: [],
     })
     vi.mocked(listWorkspaceOnboarding).mockResolvedValue({ templates: [] } as never)
-    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [] })
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', cname_target: null, domains: [] })
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ available: false, can_manage: false, connected: false, status: null } as never)
     refreshAccount.mockResolvedValue(true)
     refreshSession.mockResolvedValue(true)

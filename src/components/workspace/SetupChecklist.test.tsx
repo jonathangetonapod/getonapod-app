@@ -86,7 +86,7 @@ const ownDomain = {
 }
 
 function primeAllDone() {
-  vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [] })
+  vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', cname_target: null, domains: [] })
   vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(gmailConnection)
   vi.mocked(getWorkspaceClients).mockResolvedValue([{ id: 'cl1', name: 'Acme' } as never])
   vi.mocked(getWorkspaceCampaignOverview).mockResolvedValue({
@@ -299,7 +299,7 @@ describe('SetupChecklist', () => {
   })
 
   it('keeps the web address step open while the address waits on its DNS record', async () => {
-    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', domains: [ownDomain] })
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({ can_manage: true, platform_host: 'getonapod.com', cname_target: null, domains: [ownDomain] })
     renderChecklist()
     await screen.findByText('Setup complete')
     fireEvent.click(screen.getByText('Optional: branding, client intake and team'))
@@ -312,6 +312,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({
       can_manage: true,
       platform_host: 'getonapod.com',
+      cname_target: null,
       domains: [{ ...ownDomain, status: 'active', is_primary: false }],
     })
     renderChecklist()
@@ -324,6 +325,7 @@ describe('SetupChecklist', () => {
     vi.mocked(getWorkspaceOwnDomain).mockResolvedValue({
       can_manage: true,
       platform_host: 'getonapod.com',
+      cname_target: null,
       domains: [{ ...ownDomain, status: 'active', is_primary: true }],
     })
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue({ ...gmailConnection, connected: true, status: 'connected', google_email: 'owner@acme.test' })

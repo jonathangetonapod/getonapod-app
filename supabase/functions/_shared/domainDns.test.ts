@@ -1,6 +1,15 @@
 import { assertEquals, assertRejects } from 'https://deno.land/std@0.168.0/testing/asserts.ts'
 
-import { hostnamePointsAt, pointsAt, readDnsAnswers } from './domainDns.ts'
+import {
+  applyWorkspaceProof,
+  hostnamePointsAt,
+  pointsAt,
+  readDnsAnswers,
+  workspaceProof,
+  workspaceTarget,
+  workspaceTargetBase,
+  workspaceTargetLabel,
+} from './domainDns.ts'
 
 const none = { aliases: [], addresses: [] }
 
@@ -62,4 +71,88 @@ Deno.test('hostnamePointsAt refuses to guess when the resolver fails', async () 
   await assertRejects(() => hostnamePointsAt('podcasts.agency.com', 'ssl.getonapod.com', servfail))
   const down: typeof fetch = () => Promise.resolve(new Response('', { status: 502 }))
   await assertRejects(() => hostnamePointsAt('podcasts.agency.com', 'ssl.getonapod.com', down))
+})
+
+const workspaceA = '11111111-1111-4111-8111-111111111111'
+const workspaceB = '22222222-2222-4222-8222-222222222222'
+const base = 'customers.getonapod.com'
+
+Deno.test('a workspace target is stable, different per workspace, and a valid DNS label', async () => {
+  const a = await workspaceTargetLabel(workspaceA)
+  assertEquals(a, await workspaceTargetLabel(workspaceA))
+  assertEquals(/^w[0-9a-f]{20}$/u.test(a), true)
+  assertEquals(a === await workspaceTargetLabel(workspaceB), false)
+  assertEquals(await workspaceTarget(workspaceA, base), `${a}.${base}`)
+  assertEquals(await workspaceTarget(workspaceA, null), null)
+})
+
+Deno.test('the base is read leniently and refused when it is not a hostname', () => {
+  assertEquals(workspaceTargetBase(' *.Customers.GetOnAPod.com. '), base)
+  assertEquals(workspaceTargetBase('customers.getonapod.com'), base)
+  assertEquals(workspaceTargetBase(''), null)
+  assertEquals(workspaceTargetBase('https://customers.getonapod.com'), null)
+  assertEquals(workspaceTargetBase('customers'), null)
+})
+
+Deno.test('workspaceProof asks nothing of an address on the shared target', async () => {
+  const never: typeof fetch = () => Promise.reject(new Error('must not be asked'))
+  assertEquals(
+    await workspaceProof({ workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: 'ssl.getonapod.com' }, never),
+    'not_required',
+  )
+  assertEquals(
+    await workspaceProof({ workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: null }, never),
+    'not_required',
+  )
+})
+
+Deno.test('workspaceProof is proven only by a record naming the workspace that holds the row', async () => {
+  const targetA = await workspaceTarget(workspaceA, base) as string
+  const targetB = await workspaceTarget(workspaceB, base) as string
+  const row = { workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: targetA }
+  const pointingAt = (target: string) => resolver({
+    'podcasts.agency.com A': { Status: 0, Answer: [{ type: 5, data: `${target}.` }, { type: 1, data: '104.18.1.1' }] },
+  })
+
+  assertEquals(await workspaceProof(row, pointingAt(targetA)), 'proven')
+  // Made for another workspace, left on the shared target, or not made at all.
+  assertEquals(await workspaceProof(row, pointingAt(targetB)), 'missing')
+  assertEquals(await workspaceProof(row, pointingAt('ssl.getonapod.com')), 'missing')
+  assertEquals(await workspaceProof(row, resolver({})), 'missing')
+  // Hidden behind the agency's own proxy: the alias cannot be seen, so it is not proof.
+  assertEquals(
+    await workspaceProof(row, resolver({ 'podcasts.agency.com A': { Status: 0, Answer: [{ type: 1, data: '104.18.1.1' }] } })),
+    'missing',
+  )
+  // A row carrying another workspace's target proves nothing, whatever DNS says.
+  assertEquals(await workspaceProof({ ...row, dns_record_value: targetB }, pointingAt(targetB)), 'missing')
+})
+
+Deno.test('workspaceProof is unknown, not missing, when the resolver cannot be asked', async () => {
+  const targetA = await workspaceTarget(workspaceA, base) as string
+  const down: typeof fetch = () => Promise.resolve(new Response('', { status: 502 }))
+  assertEquals(
+    await workspaceProof({ workspace_id: workspaceA, hostname: 'podcasts.agency.com', dns_record_value: targetA }, down),
+    'unknown',
+  )
+})
+
+Deno.test('applyWorkspaceProof withholds going live until the record names the workspace', () => {
+  const waiting = { hostname: 'podcasts.agency.com', status: 'awaiting_dns', dns_record_value: `w0123456789abcdef0123.${base}` }
+  const live = { ...waiting, status: 'active' }
+  const active = { status: 'active', error: null }
+
+  assertEquals(applyWorkspaceProof(active, 'not_required', waiting), active)
+  assertEquals(applyWorkspaceProof(active, 'proven', waiting), active)
+  // The provider is satisfied by any record that reaches the platform.
+  assertEquals(applyWorkspaceProof(active, 'missing', waiting).status, 'awaiting_dns')
+  assertEquals(applyWorkspaceProof({ status: 'provisioning', error: 'x' }, 'missing', waiting).status, 'awaiting_dns')
+  // A live address whose record now names somebody else stops being theirs.
+  assertEquals(applyWorkspaceProof(active, 'missing', live).status, 'awaiting_dns')
+  // The provider's own bad news is kept as it is.
+  const failed = { status: 'failed', error: 'The hostname was deleted' }
+  assertEquals(applyWorkspaceProof(failed, 'missing', waiting), failed)
+  // A resolver outage never takes a serving address down, and never lets one go live.
+  assertEquals(applyWorkspaceProof(active, 'unknown', live), active)
+  assertEquals(applyWorkspaceProof(active, 'unknown', waiting).status, 'provisioning')
 })

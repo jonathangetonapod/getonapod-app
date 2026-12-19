@@ -60,6 +60,8 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
   const queryClient = useQueryClient()
   const [hostname, setHostname] = useState('')
   const [removing, setRemoving] = useState<WorkspaceOwnDomain | null>(null)
+  // The hostname that was refused because another workspace has claimed it.
+  const [claimed, setClaimed] = useState<string | null>(null)
   const queryKey = workspaceOwnDomainQueryKey(workspaceId)
   const query = useQuery({
     queryKey,
@@ -77,13 +79,23 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
   ])
 
   const addMutation = useMutation({
-    mutationFn: () => addWorkspaceOwnDomain(workspaceId, normalizeDomainInput(hostname)),
+    mutationFn: (value: string) => addWorkspaceOwnDomain(workspaceId, value),
     onSuccess: async () => {
       setHostname('')
+      setClaimed(null)
       await refresh()
       toast.success('Address added. Create the DNS record shown below to switch it on.')
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'The address could not be added.'),
+    onError: (error, attempted) => {
+      // Claimed by somebody else is not the end of it: the owner of the domain
+      // can prove it, and the card says how in place of a toast that vanishes.
+      if ((error as { code?: unknown }).code === 'HOSTNAME_TAKEN' && query.data?.cname_target) {
+        setClaimed(attempted)
+        return
+      }
+      setClaimed(null)
+      toast.error(error instanceof Error ? error.message : 'The address could not be added.')
+    },
   })
   const checkMutation = useMutation({
     mutationFn: (domain: WorkspaceOwnDomain) => checkWorkspaceOwnDomain(workspaceId, domain.id),
@@ -205,6 +217,12 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
                 </p>
               )}
 
+              {domain.status === 'awaiting_dns' && domain.last_error && (
+                // What the last check actually found. A record that exists but
+                // points at the wrong value reads as "still waiting" otherwise.
+                <p className="text-xs text-muted-foreground">Last check: {domain.last_error}.</p>
+              )}
+
               {domain.status === 'disabled' && (
                 <p className="text-sm text-muted-foreground">
                   This address has been turned off, so client links are on {platformHost}. Contact support to turn it back on or to use a different one.
@@ -261,7 +279,7 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
               className="space-y-2"
               onSubmit={(event) => {
                 event.preventDefault()
-                if (ready && !addMutation.isPending) addMutation.mutate()
+                if (ready && !addMutation.isPending) addMutation.mutate(normalizeDomainInput(hostname))
               }}
             >
               <Label htmlFor="own-domain-hostname">The address your clients should see</Label>
@@ -273,7 +291,10 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
                   autoComplete="off"
                   spellCheck={false}
                   value={hostname}
-                  onChange={(event) => setHostname(event.target.value)}
+                  onChange={(event) => {
+                    setHostname(event.target.value)
+                    if (claimed && normalizeDomainInput(event.target.value) !== claimed) setClaimed(null)
+                  }}
                   aria-invalid={Boolean(problem)}
                   aria-describedby="own-domain-help"
                 />
@@ -285,6 +306,33 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
               <p id="own-domain-help" className={`text-xs ${problem ? 'text-destructive' : 'text-muted-foreground'}`}>
                 {problem ?? 'Pick a subdomain you are not already using. Next you will get one DNS record to add, and the address goes live a few minutes after that.'}
               </p>
+              {claimed && view.cname_target && (
+                <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p className="font-medium">{claimed} has already been claimed by another workspace.</p>
+                  <p>
+                    If the domain is yours, you can take it back. Create this record where your domain is managed, wait a few minutes, then press Add address again. Only someone who controls the domain can do that, which is the proof.
+                  </p>
+                  <dl className="grid gap-2 text-xs sm:grid-cols-3">
+                    <div><dt className="text-amber-900/80">Type</dt><dd className="mt-0.5 font-mono">CNAME</dd></div>
+                    <div className="min-w-0"><dt className="text-amber-900/80">Name</dt><dd className="mt-0.5 truncate font-mono">{claimed}</dd></div>
+                    <div className="min-w-0">
+                      <dt className="text-amber-900/80">Value</dt>
+                      <dd className="mt-0.5 flex items-center gap-1">
+                        <span className="truncate font-mono">{view.cname_target}</span>
+                        <button
+                          type="button"
+                          className="shrink-0 text-amber-900/80 hover:text-amber-950"
+                          onClick={() => void copy(view.cname_target ?? '')}
+                          aria-label={`Copy the DNS value for ${claimed}`}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-xs">If it is not your domain, pick a different address.</p>
+                </div>
+              )}
             </form>
           )}
 

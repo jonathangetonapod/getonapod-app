@@ -1,4 +1,5 @@
 import { HttpError } from './httpError.ts'
+import { applyWorkspaceProof, workspaceProof } from './domainDns.ts'
 import { providerDomainProgress, providerOfRow } from './domainProviders.ts'
 
 /**
@@ -22,10 +23,12 @@ export interface DomainRow {
   consecutive_failures: number | null
   activated_at: string | null
   first_activated_at: string | null
+  /** The record the row was told to create. Decides whether it must prove its workspace. */
+  dns_record_value?: string | null
 }
 
 export const DOMAIN_CHECK_COLUMNS =
-  'id,workspace_id,hostname,status,provider,provider_domain_id,consecutive_failures,activated_at,first_activated_at'
+  'id,workspace_id,hostname,status,provider,provider_domain_id,consecutive_failures,activated_at,first_activated_at,dns_record_value'
 
 // Matches writeAudit exactly. Its actorUserId is typed as string, but the
 // column is nullable and the scheduled caller genuinely has no user — so the
@@ -64,9 +67,18 @@ export async function checkDomain(
     throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'That domain is unavailable')
   }
 
-  const { status: reading, error: servingError } = await providerDomainProgress(
+  const provider = await providerDomainProgress(
     providerOfRow(domain.provider),
     domain.provider_domain_id,
+  )
+  // The provider answers "does this record reach the platform". An address
+  // handed a target of its workspace's own must also answer "was it made for
+  // this workspace", or a record made for another agency, or left behind by
+  // one, would put this workspace live on somebody else's hostname.
+  const { status: reading, error: servingError } = applyWorkspaceProof(
+    provider,
+    await workspaceProof({ ...domain, dns_record_value: domain.dns_record_value ?? null }),
+    { hostname: domain.hostname, status: domain.status, dns_record_value: domain.dns_record_value ?? null },
   )
 
   /**

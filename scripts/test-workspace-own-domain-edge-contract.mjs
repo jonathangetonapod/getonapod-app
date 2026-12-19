@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 const fn = readFileSync('supabase/functions/workspace-own-domain/index.ts', 'utf8')
 const dns = readFileSync('supabase/functions/_shared/domainDns.ts', 'utf8')
+const check = readFileSync('supabase/functions/_shared/domainCheck.ts', 'utf8')
 const operator = readFileSync('supabase/functions/workspace-domains/index.ts', 'utf8')
 const config = readFileSync('supabase/config.toml', 'utf8')
 const service = readFileSync('src/services/workspaceOwnDomain.ts', 'utf8')
@@ -60,10 +61,13 @@ assert.ok(
 // another workspace finds nothing. The only read without a workspace is the
 // "is this hostname taken" check, which returns an id and nothing else.
 const reads = [...fn.matchAll(/\.from\('workspace_domains'\)([\s\S]*?)(?=\n\s*if \(|\n\s*const \{|\n\s*return |\n\s*await )/gu)].map((match) => match[1])
-assert.equal(reads.length, 9, 'every workspace_domains query is accounted for')
+assert.equal(reads.length, 10, 'every workspace_domains query is accounted for')
 const unscoped = reads.filter((query) => !/\.eq\('workspace_id', workspaceId\)/u.test(query) && !/workspace_id: workspaceId/u.test(query))
-assert.equal(unscoped.length, 1)
-assert.match(unscoped[0], /\.select\('id'\)\s+\.eq\('hostname', hostname\)\s+\.maybeSingle\(\)/u)
+// Two reach outside the caller's workspace, both by the exact hostname the
+// caller typed: finding who holds it, and releasing a claim its DNS disowns.
+assert.equal(unscoped.length, 2)
+assert.match(unscoped[0], /\.select\('id,workspace_id,status,provider,provider_domain_id'\)\s+\.eq\('hostname', hostname\)\s+\.maybeSingle\(\)/u)
+assert.match(unscoped[1], /\.delete\(\)\s+\.eq\('id', existing\.id\)\s+\.eq\('hostname', hostname\)/u)
 for (const source of [checkBlock, removeBlock]) {
   assert.match(source, /\.eq\('workspace_id', workspaceId\)\s+\.eq\('id', domainId\)/u)
 }
@@ -76,9 +80,56 @@ assert.match(
 assert.ok(removeBlock.indexOf("'DOMAIN_DISABLED'") < removeBlock.indexOf('deleteProviderDomain('))
 assert.match(card, /view\?\.can_manage && domain\.status !== 'disabled' && \(/u, 'no Remove button on a turned-off address')
 // A hostname another agency holds is refused without naming the holder.
-const takenBlock = block(addBlock, ".eq('hostname', hostname)", 'const provider = providerForNewDomains()')
+const takenBlock = block(addBlock, 'if (existing) {', '// Without targets of their own')
 assert.match(takenBlock, /HOSTNAME_TAKEN/u)
-assert.doesNotMatch(takenBlock, /workspace_id|workspaces|\.name/u)
+// Nothing about the holder reaches a response or an error message.
+for (const message of takenBlock.matchAll(/new HttpError\(\d+, '[A-Z_]+', '([^']+)'\)/gu)) {
+  assert.doesNotMatch(message[1], /workspace|\$\{/u)
+}
+assert.doesNotMatch(block(addBlock, 'return jsonResponse('), /existing/u)
+
+// A claim is only a claim. The hostname goes to the workspace its DNS record
+// names, and to nobody on any other ground.
+assert.match(
+  takenBlock,
+  /if \(!ownTarget \|\| existing\.status === 'disabled' \|\| existing\.workspace_id === workspaceId\) \{\s+throw new HttpError\(409, 'HOSTNAME_TAKEN'/u,
+  'no target of its own, or an address an operator turned off: nothing is released',
+)
+assert.match(takenBlock, /readHostname\(hostname\)\.then\(\(reading\) => reading\.aliases\.includes\(ownTarget\)\)\.catch\(\(\) => null\)/u)
+assert.match(takenBlock, /if \(named === null\) \{\s+throw new HttpError\(503, 'DOMAIN_UNVERIFIABLE'/u, 'not being able to ask is not proof')
+assert.match(takenBlock, /if \(!named\) \{\s+throw new HttpError\(409, 'HOSTNAME_TAKEN'/u)
+assert.ok(
+  takenBlock.indexOf("if (!named)") < takenBlock.indexOf('deleteProviderDomain(providerOfRow(existing.provider)'),
+  'nothing is released before the record has been seen to name the caller',
+)
+assert.match(takenBlock, /action: 'workspace\.domain\.displaced',/u)
+assert.match(takenBlock, /workspaceId: existing\.workspace_id,/u, 'written where the workspace that lost it will find it')
+const displacedAudit = block(takenBlock, "action: 'workspace.domain.displaced'")
+assert.doesNotMatch(displacedAudit, /workspaceId\b(?!: existing)/u, 'and silent about who took it')
+
+// The target is the workspace's own, and the row carries it, which is what
+// makes the shared check hold the address back until the record names it.
+assert.match(fn, /return provider === 'cloudflare' \? workspaceTarget\(workspaceId\) : Promise\.resolve\(null\)/u)
+assert.match(addBlock, /dns_record_value: ownTarget \?\? created\.dnsRecordValue,/u)
+assert.match(statusBlock, /cname_target: await ownTargetFor\(providerForNewDomains\(\), workspaceId\),/u)
+// A target with no wildcard record behind it is not handed out.
+assert.match(addBlock, /readHostname\(ownTarget\)\.then\(\(reading\) => reading\.addresses\.length > 0\)\.catch\(\(\) => false\)/u)
+assert.match(addBlock, /if \(!reachable\) \{\s+throw new HttpError\(503, 'DOMAIN_SETUP_INCOMPLETE'/u)
+assert.ok(addBlock.indexOf("'DOMAIN_SETUP_INCOMPLETE'") < addBlock.indexOf('createProviderDomain('))
+
+assert.match(check, /applyWorkspaceProof\(\s+provider,\s+await workspaceProof\(/u, 'every check, by button or by schedule, asks for the proof')
+assert.match(check, /first_activated_at,dns_record_value'/u, 'and reads the record the row was handed')
+assert.match(dns, /if \(!WORKSPACE_TARGET\.test\(value\)\) return 'not_required'/u, 'decided from the row, so removing the setting cannot waive it')
+assert.match(dns, /if \(!value\.startsWith\(`\$\{await workspaceTargetLabel\(domain\.workspace_id\)\}\.`\)\) return 'missing'/u)
+assert.match(dns, /\.aliases\.includes\(value\) \? 'proven' : 'missing'/u, 'an alias, never a shared address: every workspace target ends at the same ones')
+assert.match(dns, /if \(domain\.status === 'active'\) return reading/u, 'a resolver outage does not take a serving address down')
+
+// Each add costs a provider hostname, and may release somebody's claim.
+const allowance = block(fn, 'async function requireAddAllowance(', 'function platformHost()')
+assert.match(allowance, /\.eq\('workspace_id', workspaceId\)\s+\.eq\('action', 'workspace\.domain\.added'\)\s+\.gte\('created_at'/u)
+assert.match(allowance, /throw new HttpError\(429, 'DOMAIN_RATE_LIMITED'/u)
+assert.match(addBlock, /if \(!operator\) await requireAddAllowance\(admin, workspaceId\)/u)
+assert.ok(addBlock.indexOf('requireAddAllowance(') < addBlock.indexOf('createProviderDomain('))
 
 // One address through this door, checked before the provider is called.
 assert.match(addBlock, /DOMAIN_LIMIT_REACHED/u)
@@ -93,14 +144,24 @@ assert.match(recheck, /\.delete\(\)\.eq\('workspace_id', workspaceId\)\.eq\('id'
 assert.match(recheck, /deleteProviderDomain\(provider, created\.id\)/u)
 assert.ok(addBlock.indexOf(".order('created_at', { ascending: true })") > addBlock.indexOf('.insert({'))
 
-// Whose hostname is it? Every agency's record points at the same target, so
-// a correct record does not say which workspace it was created for.
-// 1. A hostname another workspace held last is not handed to whoever asks.
-const holder = block(fn, 'async function lastHolderOf(', 'function platformHost()')
+// Where workspaces have no target of their own, every agency's record points
+// at the same one and does not say which workspace it was created for. Then:
+// 1. A hostname that last served another workspace is not handed to whoever
+// asks. Only going live counts: adding a hostname proves nothing about who
+// controls it, so it must not earn a pass or block the real holder.
+const holder = block(fn, 'async function lastServedWorkspace(', 'function ownTargetFor(')
 assert.match(holder, /\.from\('workspace_audit_log'\)/u)
-assert.match(holder, /\.in\('action', \['workspace\.domain\.added', 'workspace\.domain\.removed'\]\)/u)
+assert.match(holder, /\.eq\('action', 'workspace\.domain\.primary_set'\)/u)
+assert.doesNotMatch(holder, /\.(eq|in)\([^)]*workspace\.domain\.(added|removed)/u, 'an unproven claim is not a previous holder')
+assert.match(check, /if \(promoted && !wasPrimaryBefore\) \{\s+await writeAudit\(admin, \{[\s\S]*?action: 'workspace\.domain\.primary_set',/u, 'going live is what writes the entry')
+assert.match(operator, /DOMAIN_NOT_SERVING/u, 'an operator can only choose a serving address for links')
 assert.match(holder, /\.eq\('metadata->>hostname', hostname\)\s+\.order\('created_at', \{ ascending: false \}\)\s+\.limit\(1\)/u)
 assert.match(holder, /if \(error\) throw new HttpError\(503/u, 'a failed read is not "never held"')
+assert.match(
+  addBlock,
+  /const lastHolder = operator \|\| ownTarget \? workspaceId : await lastServedWorkspace\(admin, hostname\)/u,
+  'the fallback applies only where there is no target to prove with',
+)
 assert.match(
   addBlock,
   /if \(lastHolder && lastHolder !== workspaceId\) \{\s+throw new HttpError\(409, 'HOSTNAME_REVIEW_REQUIRED'/u,
@@ -134,7 +195,7 @@ assert.match(removeBlock, /deleteProviderDomain\(providerOfRow\(domain\.provider
 assert.ok(removeBlock.indexOf('deleteProviderDomain(') < removeBlock.indexOf('.delete()'))
 
 // Both changes are written down, with who made them.
-assert.match(addBlock, /action: 'workspace\.domain\.added',[\s\S]*?metadata: \{ hostname, by: access\.role \}/u)
+assert.match(addBlock, /action: 'workspace\.domain\.added',[\s\S]*?metadata: \{ hostname, by: access\.role, \.\.\.\(existing \? \{ displaced: true \} : \{\}\) \}/u)
 assert.match(removeBlock, /action: 'workspace\.domain\.removed',[\s\S]*?metadata: \{ hostname: domain\.hostname, by: access\.role \}/u)
 
 // Hostname rules: the operator's, plus subdomains only.
@@ -145,7 +206,8 @@ for (const [name, source] of [['owner', fn], ['operator', operator]]) {
   assert.ok(source.includes(reserved), `${name} reserved hostnames`)
   assert.ok(source.includes(".replace(/^https?:\\/\\//u, '')"), `${name} scheme stripping`)
 }
-assert.match(fn, /if \(hostname\.split\('\.'\)\.length < 3 \|\| hostname\.startsWith\('www\.'\)\) \{\s+throw new HttpError\(400, 'SUBDOMAIN_REQUIRED'/u)
+assert.match(fn, /if \(labels\.length < 3 \|\| countryRoot \|\| hostname\.startsWith\('www\.'\)\) \{\s+throw new HttpError\(400, 'SUBDOMAIN_REQUIRED'/u)
+assert.match(fn, /const countryRoot = labels\.length === 3 && labels\[2\]\.length === 2 && COUNTRY_SECOND_LEVELS\.has\(labels\[1\]\)/u, 'agency.co.uk is a root too')
 
 // What the browser is told: the DNS record and the state, never the provider's ids.
 const columns = fn.match(/const DOMAIN_COLUMNS = '([^']+)'/u)?.[1] ?? ''
@@ -166,6 +228,10 @@ for (const action of ['status', 'add', 'check', 'remove']) {
 // The point of the card: the wait is said out loud, and so is the fallback.
 assert.match(card, /Not live yet\. Until it is, the links in your client emails and your portal address stay on \{platformHost\}\./u)
 assert.match(card, /This address is not working, so client links are on \{platformHost\}\./u)
+// A claimed address is not a dead end for the domain's real holder.
+assert.match(card, /\.code === 'HOSTNAME_TAKEN' && query\.data\?\.cname_target/u)
+assert.match(card, /If the domain is yours, you can take it back\./u)
+assert.match(service, /cname_target: text\(data\.cname_target\),/u)
 assert.match(settings, /<WorkspaceOwnDomainCard workspaceId=\{workspaceId\} \/>/u)
 // Onboarding: an optional step that is done only once the address is serving
 // and client links use it.
