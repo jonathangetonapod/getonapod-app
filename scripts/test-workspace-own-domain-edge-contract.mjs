@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const fn = readFileSync('supabase/functions/workspace-own-domain/index.ts', 'utf8')
+const dns = readFileSync('supabase/functions/_shared/domainDns.ts', 'utf8')
 const operator = readFileSync('supabase/functions/workspace-domains/index.ts', 'utf8')
 const config = readFileSync('supabase/config.toml', 'utf8')
 const service = readFileSync('src/services/workspaceOwnDomain.ts', 'utf8')
@@ -59,7 +60,7 @@ assert.ok(
 // another workspace finds nothing. The only read without a workspace is the
 // "is this hostname taken" check, which returns an id and nothing else.
 const reads = [...fn.matchAll(/\.from\('workspace_domains'\)([\s\S]*?)(?=\n\s*if \(|\n\s*const \{|\n\s*return |\n\s*await )/gu)].map((match) => match[1])
-assert.equal(reads.length, 7, 'every workspace_domains query is accounted for')
+assert.equal(reads.length, 9, 'every workspace_domains query is accounted for')
 const unscoped = reads.filter((query) => !/\.eq\('workspace_id', workspaceId\)/u.test(query) && !/workspace_id: workspaceId/u.test(query))
 assert.equal(unscoped.length, 1)
 assert.match(unscoped[0], /\.select\('id'\)\s+\.eq\('hostname', hostname\)\s+\.maybeSingle\(\)/u)
@@ -67,6 +68,13 @@ for (const source of [checkBlock, removeBlock]) {
   assert.match(source, /\.eq\('workspace_id', workspaceId\)\s+\.eq\('id', domainId\)/u)
 }
 assert.match(removeBlock, /\.delete\(\)\s+\.eq\('workspace_id', workspaceId\)\s+\.eq\('id', domainId\)/u)
+// Turned off by an operator: removing it and adding it again would undo that.
+assert.match(
+  removeBlock,
+  /if \(domain\.status === 'disabled' && access\.role !== 'platform_admin'\) \{\s+throw new HttpError\(409, 'DOMAIN_DISABLED'/u,
+)
+assert.ok(removeBlock.indexOf("'DOMAIN_DISABLED'") < removeBlock.indexOf('deleteProviderDomain('))
+assert.match(card, /view\?\.can_manage && domain\.status !== 'disabled' && \(/u, 'no Remove button on a turned-off address')
 // A hostname another agency holds is refused without naming the holder.
 const takenBlock = block(addBlock, ".eq('hostname', hostname)", 'const provider = providerForNewDomains()')
 assert.match(takenBlock, /HOSTNAME_TAKEN/u)
@@ -76,6 +84,39 @@ assert.doesNotMatch(takenBlock, /workspace_id|workspaces|\.name/u)
 assert.match(addBlock, /DOMAIN_LIMIT_REACHED/u)
 assert.ok(addBlock.indexOf('DOMAIN_LIMIT_REACHED') < addBlock.indexOf('createProviderDomain('))
 assert.ok(addBlock.indexOf('HOSTNAME_TAKEN') < addBlock.indexOf('createProviderDomain('))
+// The limit is read, then the row is written, and two requests can both pass
+// the read. After the insert the earliest row stands and a later one undoes
+// itself, at the provider as well.
+const recheck = block(addBlock, ".order('created_at', { ascending: true })", 'await writeAudit(')
+assert.match(recheck, /rows\[0\]\?\.id !== inserted\.id/u)
+assert.match(recheck, /\.delete\(\)\.eq\('workspace_id', workspaceId\)\.eq\('id', inserted\.id\)/u)
+assert.match(recheck, /deleteProviderDomain\(provider, created\.id\)/u)
+assert.ok(addBlock.indexOf(".order('created_at', { ascending: true })") > addBlock.indexOf('.insert({'))
+
+// Whose hostname is it? Every agency's record points at the same target, so
+// a correct record does not say which workspace it was created for.
+// 1. A hostname another workspace held last is not handed to whoever asks.
+const holder = block(fn, 'async function lastHolderOf(', 'function platformHost()')
+assert.match(holder, /\.from\('workspace_audit_log'\)/u)
+assert.match(holder, /\.in\('action', \['workspace\.domain\.added', 'workspace\.domain\.removed'\]\)/u)
+assert.match(holder, /\.eq\('metadata->>hostname', hostname\)\s+\.order\('created_at', \{ ascending: false \}\)\s+\.limit\(1\)/u)
+assert.match(holder, /if \(error\) throw new HttpError\(503/u, 'a failed read is not "never held"')
+assert.match(
+  addBlock,
+  /if \(lastHolder && lastHolder !== workspaceId\) \{\s+throw new HttpError\(409, 'HOSTNAME_REVIEW_REQUIRED'/u,
+)
+assert.ok(addBlock.indexOf("'HOSTNAME_REVIEW_REQUIRED'") < addBlock.indexOf('createProviderDomain('))
+// 2. A record that points here before the address was added belongs to an
+// earlier claim. Not being able to ask is a refusal too, never a pass.
+const pointed = block(addBlock, 'const created = await createProviderDomain(provider, hostname)', '.insert({')
+assert.match(pointed, /if \(lastHolder !== workspaceId && created\.dnsRecordValue\) \{/u)
+assert.match(pointed, /hostnamePointsAt\(hostname, created\.dnsRecordValue\)\.catch\(\(\) => null\)/u)
+assert.match(pointed, /if \(alreadyPointed !== false\) \{\s+await deleteProviderDomain\(provider, created\.id\)/u)
+assert.match(pointed, /'DOMAIN_UNVERIFIABLE'/u)
+assert.match(pointed, /'HOSTNAME_ALREADY_POINTED'/u)
+assert.match(dns, /if \(status !== 0 && status !== 3\) throw new Error/u, 'a failing resolver is not an empty answer')
+assert.match(dns, /if \(!response\.ok\) throw new Error/u)
+
 // A new address starts waiting; only a check can make it live and primary.
 assert.match(addBlock, /status: 'awaiting_dns',/u)
 assert.doesNotMatch(addBlock, /is_primary/u, 'an address is never created as the one links use')

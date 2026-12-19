@@ -134,7 +134,8 @@ const EXPECTED_COUNTS = Object.freeze({
   // 263 with workspace-gmail-connection/index.ts, and _shared/gmailConnection.ts
   // with its Deno test: client-facing email from the owner's Gmail (2026-12-19).
   // 264 with workspace-own-domain/index.ts (2026-12-19).
-  edgeTypeScriptFiles: 264,
+  // 266 with _shared/domainDns.ts and its test (2026-12-19).
+  edgeTypeScriptFiles: 266,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

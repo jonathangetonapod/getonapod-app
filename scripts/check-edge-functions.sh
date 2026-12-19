@@ -57,6 +57,7 @@ export DENO_DIR="${DENO_DIR:-${TMPDIR:-/tmp}/getonapod-deno-cache}"
   supabase/functions/_shared/clientNotify.test.ts \
   supabase/functions/_shared/clientPortalAccess.test.ts \
   supabase/functions/_shared/compatibilityPrompt.test.ts \
+  supabase/functions/_shared/domainDns.test.ts \
   supabase/functions/_shared/cors.test.ts \
   supabase/functions/_shared/mcpProtocol.test.ts \
   supabase/functions/_shared/sourceIp.test.ts \

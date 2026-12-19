@@ -153,6 +153,16 @@ describe('WorkspaceOwnDomainCard', () => {
     expect(screen.getByRole('button', { name: 'Check now' })).toBeInTheDocument()
   })
 
+  it('does not let an owner remove an address that support turned off', async () => {
+    vi.mocked(getWorkspaceOwnDomain).mockResolvedValue(view([domain({ status: 'disabled' })]))
+    renderCard()
+    expect(await screen.findByText('Turned off')).toBeInTheDocument()
+    expect(screen.getByText(/This address has been turned off, so client links are on getonapod\.com\. Contact support/u)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check now' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add address' })).not.toBeInTheDocument()
+  })
+
   it('removes an address only after the owner confirms what that undoes', async () => {
     vi.mocked(getWorkspaceOwnDomain).mockResolvedValue(view([domain({ status: 'active', is_primary: true })]))
     vi.mocked(removeWorkspaceOwnDomain).mockResolvedValue(undefined)

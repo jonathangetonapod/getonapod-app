@@ -176,7 +176,7 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
                       Check now
                     </Button>
                   )}
-                  {view?.can_manage && (
+                  {view?.can_manage && domain.status !== 'disabled' && (
                     <Button type="button" variant="outline" size="sm" onClick={() => setRemoving(domain)}>Remove</Button>
                   )}
                 </div>
@@ -202,6 +202,12 @@ export const WorkspaceOwnDomainCard = ({ workspaceId }: WorkspaceOwnDomainCardPr
                     Not live yet. Until it is, the links in your client emails and your portal address stay on {platformHost}.
                     {domain.status === 'provisioning' ? ' Your record is in place and the secure certificate is being issued, which usually takes a few minutes.' : ''}
                   </span>
+                </p>
+              )}
+
+              {domain.status === 'disabled' && (
+                <p className="text-sm text-muted-foreground">
+                  This address has been turned off, so client links are on {platformHost}. Contact support to turn it back on or to use a different one.
                 </p>
               )}
 

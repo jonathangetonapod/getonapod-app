@@ -15,6 +15,7 @@ import {
   writeAudit,
 } from '../_shared/workspaceAuth.ts'
 import { checkDomain, DOMAIN_CHECK_COLUMNS } from '../_shared/domainCheck.ts'
+import { hostnamePointsAt } from '../_shared/domainDns.ts'
 import {
   createProviderDomain,
   deleteProviderDomain,
@@ -42,6 +43,13 @@ import { platformOrigin } from '../_shared/workspaceOrigin.ts'
  * The differences here are deliberate: every action names one workspace and is
  * refused outside it, a workspace holds one address through this door, and a
  * hostname somebody else has claimed is refused without saying who holds it.
+ *
+ * Opening this to owners is what makes hostname ownership a question. Every
+ * agency's DNS record points at the same target, so a correct record says the
+ * domain's holder chose this platform, not which workspace they chose. Two
+ * checks in `add` keep one agency from going live on another's hostname: a
+ * hostname last held by a different workspace is not handed over, and neither
+ * is one whose record already points here before anybody has added it.
  */
 const METHODS = ['POST'] as const
 const MAX_HOSTNAME_LENGTH = 253
@@ -86,6 +94,27 @@ function requireManager(access: WorkspaceFeatureAccess): void {
   if (!canManage(access)) {
     throw new HttpError(403, 'WORKSPACE_OWNER_REQUIRED', 'Only the workspace owner can change the workspace address')
   }
+}
+
+// deno-lint-ignore no-explicit-any
+type AdminClient = any
+
+/**
+ * The workspace that last held a hostname, from the append-only audit trail.
+ * Null when it has never been attached. The trail outlives the row, which is
+ * the point: a removed address leaves nothing else behind to say whose it was.
+ */
+async function lastHolderOf(admin: AdminClient, hostname: string): Promise<string | null> {
+  const { data, error } = await admin
+    .from('workspace_audit_log')
+    .select('workspace_id')
+    .in('action', ['workspace.domain.added', 'workspace.domain.removed'])
+    .eq('metadata->>hostname', hostname)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
+  const row = Array.isArray(data) ? data[0] : null
+  return typeof row?.workspace_id === 'string' ? row.workspace_id : null
 }
 
 function platformHost(): string {
@@ -165,8 +194,31 @@ serve(async (req) => {
         throw new HttpError(409, 'HOSTNAME_TAKEN', 'That address is already in use. If it is yours, contact support')
       }
 
+      // Somebody else's address before? Then it is theirs to hand over, not
+      // this caller's to take. An operator moves one deliberately, from the
+      // operator's page.
+      const lastHolder = access.role === 'platform_admin' ? workspaceId : await lastHolderOf(admin, hostname)
+      if (lastHolder && lastHolder !== workspaceId) {
+        throw new HttpError(409, 'HOSTNAME_REVIEW_REQUIRED', 'That address needs a manual check before it can be added. Contact support')
+      }
+
       const provider = providerForNewDomains()
       const created = await createProviderDomain(provider, hostname)
+      // The record is only handed out below, so a hostname that already
+      // points here was set up for some earlier claim. Whoever asks first
+      // would go live on it at once. The workspace that held it last may take
+      // it back; anybody else removes the record first, which only the
+      // domain's real holder can do.
+      if (lastHolder !== workspaceId && created.dnsRecordValue) {
+        const alreadyPointed = await hostnamePointsAt(hostname, created.dnsRecordValue).catch(() => null)
+        if (alreadyPointed !== false) {
+          await deleteProviderDomain(provider, created.id).catch(() => undefined)
+          if (alreadyPointed === null) {
+            throw new HttpError(503, 'DOMAIN_UNVERIFIABLE', 'That address could not be checked just now. Try again in a minute')
+          }
+          throw new HttpError(409, 'HOSTNAME_ALREADY_POINTED', 'That address already has a DNS record pointing here. Remove the record at your DNS host, add the address again, then create the record shown')
+        }
+      }
       const { data: inserted, error: insertError } = await admin
         .from('workspace_domains')
         .insert({
@@ -186,6 +238,26 @@ serve(async (req) => {
         // back rather than leaving an orphan that blocks the name for good.
         await deleteProviderDomain(provider, created.id).catch(() => undefined)
         throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
+      }
+
+      // The one-address check above is a read, and two requests can both pass
+      // it. Look again now that the row exists: the earliest row stands, and
+      // a later one undoes itself. Both requests see the same order, so they
+      // cannot both keep theirs or both give way.
+      const { data: rows, error: rowsError } = await admin
+        .from('workspace_domains')
+        .select('id')
+        .eq('workspace_id', workspaceId)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+      if (rowsError || !Array.isArray(rows) || rows[0]?.id !== inserted.id) {
+        await admin.from('workspace_domains').delete().eq('workspace_id', workspaceId).eq('id', inserted.id)
+        await deleteProviderDomain(provider, created.id).catch(() => undefined)
+        // Not knowing is not the same as losing: say which it was.
+        if (rowsError || !Array.isArray(rows)) {
+          throw new HttpError(500, 'DOMAIN_ADD_FAILED', 'The address could not be saved. Try again')
+        }
+        throw new HttpError(409, 'DOMAIN_LIMIT_REACHED', 'This workspace already has an address. Remove it before adding a different one')
       }
 
       await writeAudit(admin, {
@@ -228,12 +300,17 @@ serve(async (req) => {
     requireManager(access)
     const { data: domain, error: domainError } = await admin
       .from('workspace_domains')
-      .select('id,hostname,provider,provider_domain_id')
+      .select('id,hostname,status,provider,provider_domain_id')
       .eq('workspace_id', workspaceId)
       .eq('id', domainId)
       .maybeSingle()
     if (domainError) throw new HttpError(503, 'DOMAIN_UNAVAILABLE', 'The workspace address could not be read')
     if (!domain) throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'That address is not set up for this workspace')
+    // An operator turned this one off. Removing it and adding it again would
+    // turn it back on, so that stays the operator's to undo.
+    if (domain.status === 'disabled' && access.role !== 'platform_admin') {
+      throw new HttpError(409, 'DOMAIN_DISABLED', 'That address has been turned off. Contact support')
+    }
 
     if (domain.provider_domain_id) {
       await deleteProviderDomain(providerOfRow(domain.provider), domain.provider_domain_id)
