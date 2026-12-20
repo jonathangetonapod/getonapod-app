@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkspaceMailboxAccount } from '@/services/workspaceCampaigns'
 import {
+  connectionLabel,
   effectiveStatus,
   formatRelativeTime,
-  formatWarmup,
   groupMailboxes,
+  inClientScope,
+  mailboxOverview,
   matchesFilter,
   matchesSearch,
+  pageGroups,
   paginate,
   sendDataPoints,
   sentText,
+  shownHealth,
   sortMailboxes,
   statusLabel,
+  timeZoneShortName,
+  warmupState,
 } from './mailboxView'
 
 const week = (sent: number[]) => sent.map((count, index) => ({ date: `2026-10-${String(index + 10).padStart(2, '0')}`, sent: count }))
@@ -61,23 +67,6 @@ describe('effectiveStatus', () => {
 
   it('does not guess warming when the send history failed to load', () => {
     expect(effectiveStatus(mailbox({ send_history: [] }))).toBe('healthy')
-  })
-})
-
-describe('formatWarmup', () => {
-  it('says what each number is', () => {
-    expect(formatWarmup(mailbox())).toBe('70 sent · target 10/day')
-    expect(formatWarmup(mailbox({ warmup_limit: null }))).toBe('70 sent')
-  })
-
-  it('says Not warming instead of a blank over a target', () => {
-    expect(formatWarmup(mailbox({ warmup_status: 0, warmup_emails: null }))).toBe('Not warming')
-    expect(formatWarmup(mailbox({ status: -3, warmup_emails: null }))).toBe('Not warming')
-    expect(formatWarmup(mailbox({ status: 2 }))).toBe('Not warming')
-  })
-
-  it('does not invent a zero when warmup is on but analytics did not load', () => {
-    expect(formatWarmup(mailbox({ warmup_emails: null }))).toBe('No data yet · target 10/day')
   })
 })
 
@@ -194,5 +183,119 @@ describe('helpers', () => {
     expect(formatRelativeTime('2026-10-23T11:59:40Z', now)).toBe('just now')
     expect(formatRelativeTime('2026-10-23T09:00:00Z', now)).toBe('3 hr ago')
     expect(formatRelativeTime('not a date', now)).toBeNull()
+  })
+})
+
+describe('mailboxOverview', () => {
+  const client = (id: string) => ({ campaign_id: `c-${id}`, campaign_name: 'C', campaign_status: 'active', client_id: id, client_name: id })
+  const blocked = (email: string, extra: Partial<WorkspaceMailboxAccount> = {}) => mailbox({ email, status: -1, status_message: 'Not connected', sent_today: null, ...extra })
+
+  it('counts a mailbox that is both blocked and unassigned once', () => {
+    const overview = mailboxOverview([
+      blocked('a@example.com'),
+      blocked('b@example.com', { campaigns: [client('one')] }),
+      mailbox({ email: 'c@example.com', campaigns: [client('one'), client('two')] }),
+      mailbox({ email: 'd@example.com' }),
+    ])
+    expect(overview.total).toBe(4)
+    expect(overview.connected).toBe(2)
+    expect(overview.blockedIds).toEqual(['a@example.com', 'b@example.com'])
+    expect(overview.blockedUnassigned).toBe(1)
+    expect(overview.unassigned).toBe(2)
+  })
+
+  it('leaves blocked and paused mailboxes out of capacity and out of sends', () => {
+    const overview = mailboxOverview([
+      blocked('a@example.com', { sent_today: 9, daily_limit: 50 }),
+      mailbox({ email: 'b@example.com', status: 2, sent_today: 4, daily_limit: 50 }),
+      mailbox({ email: 'c@example.com', sent_today: 5, daily_limit: 20 }),
+    ])
+    expect(overview.capacity).toBe(20)
+    expect(overview.sentToday).toBe(5)
+    expect(overview.percent).toBe(25)
+  })
+
+  it('reports no total and no percentage when nothing was reported, and a real zero when it was', () => {
+    const silent = mailboxOverview([mailbox({ sent_today: null }), mailbox({ email: 'b@example.com', sent_today: null })])
+    expect(silent.sentToday).toBeNull()
+    expect(silent.percent).toBeNull()
+    expect(silent.partial).toBe(false)
+
+    const zero = mailboxOverview([mailbox({ sent_today: 0 })])
+    expect(zero.sentToday).toBe(0)
+    expect(zero.percent).toBe(0)
+  })
+
+  it('treats a partly reported total as a floor, rounding the percentage down', () => {
+    const overview = mailboxOverview([
+      mailbox({ sent_today: 2, daily_limit: 3 }),
+      mailbox({ email: 'b@example.com', sent_today: null, daily_limit: 3 }),
+    ])
+    expect(overview.partial).toBe(true)
+    expect(overview.reporting).toBe(1)
+    expect(overview.percent).toBe(33)
+  })
+
+  it('has no percentage without a limit to measure against', () => {
+    const overview = mailboxOverview([mailbox({ sent_today: 4, daily_limit: null })])
+    expect(overview.percent).toBeNull()
+    expect(overview.limitUnknown).toBe(1)
+  })
+
+  it('never adds warmup mail to sends', () => {
+    expect(mailboxOverview([mailbox({ sent_today: 1, warmup_emails: 500 })]).sentToday).toBe(1)
+  })
+})
+
+describe('warmup, health and scope', () => {
+  it('tells off, not reported, running without a count and a reported zero apart', () => {
+    expect(warmupState(mailbox({ warmup_status: 0 }))).toEqual({ kind: 'off' })
+    expect(warmupState(mailbox({ warmup_status: null }))).toEqual({ kind: 'unknown' })
+    expect(warmupState(mailbox({ warmup_emails: null }))).toEqual({ kind: 'on', sent: null })
+    expect(warmupState(mailbox({ warmup_emails: 0 }))).toEqual({ kind: 'on', sent: 0 })
+    expect(warmupState(mailbox({ status: -1 }))).toEqual({ kind: 'off' })
+  })
+
+  it('shows no health for a mailbox that cannot send, and keeps a real zero', () => {
+    expect(shownHealth(mailbox({ status: -1, health_score: 100 }))).toBeNull()
+    expect(shownHealth(mailbox({ health_score: null }))).toBeNull()
+    expect(shownHealth(mailbox({ health_score: 0 }))).toBe(0)
+  })
+
+  it('names a blocked mailbox by what is wrong, in a few words', () => {
+    expect(connectionLabel(mailbox({ status: -1, status_message: 'Email Bison reports this mailbox as Not connected' }))).toBe('Disconnected')
+    expect(connectionLabel(mailbox({ status: -3, status_message: '550 5.4.5 Daily user sending limit exceeded' }))).toBe('Gmail daily limit')
+    expect(connectionLabel(mailbox({ status: 2 }))).toBe('Paused')
+    expect(connectionLabel(mailbox())).toBe('Connected')
+  })
+
+  it('scopes to a client whatever the casing of its id, and to everything with none', () => {
+    const account = mailbox({ campaigns: [{ campaign_id: 'c', campaign_name: 'C', campaign_status: 'active', client_id: 'ABC', client_name: 'A' }] })
+    expect(inClientScope(account, 'abc')).toBe(true)
+    expect(inClientScope(account, 'other')).toBe(false)
+    expect(inClientScope(mailbox(), null)).toBe(true)
+    expect(inClientScope(mailbox(), 'abc')).toBe(false)
+  })
+
+  it('names the reset zone, or nothing when there is none', () => {
+    expect(timeZoneShortName('America/New_York')).toBe('ET')
+    expect(timeZoneShortName(undefined)).toBeNull()
+    expect(timeZoneShortName('Not/AZone')).toBeNull()
+  })
+})
+
+describe('pageGroups', () => {
+  it('groups before slicing, so a page can end inside a group and says how much of it is shown', () => {
+    const list = Array.from({ length: 7 }, (_, index) => mailbox({
+      email: `m${index}@example.com`,
+      tags: [{ id: 't', label: index < 4 ? 'Batch A' : 'Batch B', description: null }],
+    }))
+    const groups = groupMailboxes(list, 'batch')
+    const first = pageGroups(groups, 1, 5)
+    expect(first.map((slice) => [slice.label, slice.accounts.length, slice.total])).toEqual([['Batch A', 4, 4], ['Batch B', 1, 3]])
+    const second = pageGroups(groups, 2, 5)
+    expect(second.map((slice) => [slice.label, slice.accounts.length, slice.total])).toEqual([['Batch B', 2, 3]])
+    const ids = [...first, ...second].flatMap((slice) => slice.accounts.map((account) => account.email))
+    expect(new Set(ids).size).toBe(7)
   })
 })

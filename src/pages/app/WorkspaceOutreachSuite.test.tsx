@@ -206,31 +206,28 @@ describe('WorkspaceOutreachSuite', () => {
     expect(mockedView).not.toHaveBeenCalled()
   })
 
-  it('renders live Instantly accounts in the supplied operational table layout', async () => {
+  it('renders live accounts in one table under a single page title', async () => {
     renderPage('mailboxes')
 
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
     expect(screen.getByRole('heading', { name: 'Mailboxes', level: 1 })).toBeInTheDocument()
     expect(screen.queryByTestId('instantly-connection-state')).not.toBeInTheDocument()
-    const table = screen.getByRole('table', { name: 'Mailbox accounts' })
-    expect(within(table).getByRole('columnheader', { name: 'Email' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Sent today' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Client' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Warmup' })).toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Mailbox accounts' })
+    for (const name of ['Mailbox', 'Health', 'Sent today', 'Warmup', 'Client']) {
+      expect(within(table).getByRole('columnheader', { name })).toBeInTheDocument()
+    }
     expect(within(table).getByRole('columnheader', { name: /^Status/ })).toHaveAttribute('aria-sort', 'ascending')
-    await within(table).findByText('admin@solaraccountreview.help')
     expect(within(table).getAllByRole('row')).toHaveLength(11)
-    expect(within(table).getAllByText('Solar - CI 04/23/2026')).toHaveLength(10)
+    expect(within(table).getAllByText('Instantly · Solar - CI 04/23/2026')).toHaveLength(10)
     expect(within(table).getAllByText('Sending error')).toHaveLength(3)
 
-    const account = within(table).getByText('admin@solaraccountreview.help').closest('tr')
-    expect(account).not.toBeNull()
-    expect(within(account as HTMLElement).getByText('0 of 15')).toBeInTheDocument()
-    // Warmup total and per-day target are different things, so each is named.
-    expect(within(account as HTMLElement).getByText('70 sent · target 70/day')).toBeInTheDocument()
-    expect(account).toHaveTextContent('Healthy')
-    expect(account).toHaveTextContent('Health 100%')
-    expect(screen.queryByText('No mailboxes synced yet')).not.toBeInTheDocument()
-    expect(screen.queryByText('Mailbox health signals')).not.toBeInTheDocument()
+    const account = within(table).getByText('admin@solaraccountreview.help').closest('tr') as HTMLElement
+    // A reported zero is a zero, over the configured limit.
+    expect(within(account).getByTitle('Sent today / daily limit')).toHaveTextContent('0/ 15')
+    // Warmup stands apart from sends.
+    expect(within(account).getByTitle(/^70 warmup emails sent/)).toBeInTheDocument()
+    expect(account).toHaveTextContent('Connected')
+    expect(account).toHaveTextContent('100%')
     expect(screen.queryByText(/layout preview/i)).not.toBeInTheDocument()
     expect(mockedMailboxes).toHaveBeenCalledWith(defaultWorkspaceId)
   })
@@ -272,7 +269,7 @@ describe('WorkspaceOutreachSuite', () => {
     expect(screen.queryByTestId('instantly-connection-state')).not.toBeInTheDocument()
   })
 
-  it('puts the mailboxes that cannot send at the top, and says why on the row', async () => {
+  it('puts the mailboxes that cannot send at the top, with the provider message in the details', async () => {
     renderPage('mailboxes')
 
     const table = await screen.findByRole('table', { name: 'Mailbox accounts' })
@@ -280,8 +277,10 @@ describe('WorkspaceOutreachSuite', () => {
     // Three accounts are in a hard sending error. They used to sit in provider
     // order, which buried them among healthy ones.
     expect(rows.slice(0, 3).every((row) => within(row).queryByText('Sending error'))).toBe(true)
-    // The SMTP failure was a title attribute — invisible without a mouse.
-    expect(within(rows[0]).getByText('SMTP send failed')).toBeInTheDocument()
+    // One status on the row; what the provider said is one click away.
+    expect(rows[0]).not.toHaveTextContent('SMTP send failed')
+    fireEvent.click(within(rows[0]).getByRole('button', { name: /^View / }))
+    expect(screen.getByTestId('mailbox-details')).toHaveTextContent('SMTP send failed')
   })
 
   it('sums the sending capacity and names the day it belongs to', async () => {
@@ -289,17 +288,20 @@ describe('WorkspaceOutreachSuite', () => {
 
     // Seven of ten accounts are active at 15/day.
     const summary = await screen.findByTestId('mailbox-capacity')
-    expect(summary).toHaveTextContent('0 / 105 sent today, resets midnight America/Chicago')
-    expect(summary).toHaveTextContent('3 mailboxes cannot send')
-    expect(summary).toHaveTextContent('9 not connected to any client')
+    expect(summary).toHaveTextContent('0 / 105')
+    expect(summary).toHaveTextContent('Resets at midnight CT')
+    const status = screen.getByTestId('mailbox-status')
+    expect(status).toHaveTextContent('3 mailboxes can’t send')
+    // The three are among the nine without a client, not in addition to them.
+    expect(status).toHaveTextContent('All 3 are also unassigned.')
+    expect(screen.getByRole('button', { name: /No client/ })).toHaveTextContent('9')
   })
 
   it('filters down to the mailboxes that need attention', async () => {
     renderPage('mailboxes')
     await screen.findByRole('table', { name: 'Mailbox accounts' })
 
-    fireEvent.click(screen.getByLabelText('Filter mailboxes'))
-    fireEvent.click(await screen.findByRole('option', { name: /Needs attention/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Needs attention/ }))
 
     const rows = within(screen.getByRole('table', { name: 'Mailbox accounts' })).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(3)
@@ -317,12 +319,12 @@ describe('WorkspaceOutreachSuite', () => {
     const assigned = within(table).getByText('admin@solaraccountreview.help').closest('tr') as HTMLElement
     expect(assigned).toHaveTextContent('Dallas Fontaine')
 
-    // The client cell is the menu; Dallas is already checked.
-    const trigger = within(assigned).getByRole('button', { name: 'Client for admin@solaraccountreview.help: Dallas Fontaine' })
-    trigger.focus()
-    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' })
-    expect(await screen.findByRole('menuitemcheckbox', { name: 'Dallas Fontaine' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Rae Whitfield' }))
+    // The client cell opens the assignment dialog; Dallas is already checked.
+    fireEvent.click(within(assigned).getByRole('button', { name: 'Client for admin@solaraccountreview.help: Dallas Fontaine' }))
+    const dialog = await screen.findByTestId('mailbox-assign')
+    expect(within(dialog).getByRole('checkbox', { name: /Dallas Fontaine/ })).toBeChecked()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Rae Whitfield/ }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
 
     const clientReads = mockedClients.mock.calls.length
     const mailboxReads = mockedMailboxes.mock.calls.length
@@ -337,7 +339,7 @@ describe('WorkspaceOutreachSuite', () => {
     expect(mockedClients.mock.calls.length).toBe(clientReads)
   })
 
-  it('takes a mailbox back off a client by unchecking it in the client cell', async () => {
+  it('takes a mailbox back off a client by unchecking it, after a confirmation', async () => {
     mockedClients.mockResolvedValue([
       { id: 'client-one', name: 'Dallas Fontaine', status: 'active' },
     ] as never)
@@ -346,10 +348,14 @@ describe('WorkspaceOutreachSuite', () => {
 
     const table = await screen.findByRole('table', { name: 'Mailbox accounts' })
     const assigned = within(table).getByText('admin@solaraccountreview.help').closest('tr') as HTMLElement
-    const trigger = within(assigned).getByRole('button', { name: 'Client for admin@solaraccountreview.help: Dallas Fontaine' })
-    trigger.focus()
-    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' })
-    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Dallas Fontaine' }))
+    fireEvent.click(within(assigned).getByRole('button', { name: 'Client for admin@solaraccountreview.help: Dallas Fontaine' }))
+    const dialog = await screen.findByTestId('mailbox-assign')
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Dallas Fontaine/ }))
+    expect(dialog).toHaveTextContent('1 mailbox will change. 1 will have no client.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    // Taking a client away is confirmed first.
+    expect(vi.mocked(setWorkspaceMailboxClient)).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove and save' }))
 
     await waitFor(() => expect(vi.mocked(setWorkspaceMailboxClient)).toHaveBeenCalledWith({
       workspaceId: defaultWorkspaceId,
@@ -411,7 +417,7 @@ describe('WorkspaceOutreachSuite', () => {
     renderPage('mailboxes')
 
     expect(await screen.findByRole('heading', { name: 'Instantly declined the connected key' })).toBeInTheDocument()
-    expect(screen.getByText('Instantly rejected the saved API key. Reconnect Instantly in Client Campaigns with a current key.')).toBeInTheDocument()
+    expect(screen.getByText('Instantly rejected the saved API key. Reconnect it in Client Campaigns with a current key.')).toBeInTheDocument()
   })
 
   it('distinguishes a mailbox request error from a disconnected workspace', async () => {
@@ -419,10 +425,9 @@ describe('WorkspaceOutreachSuite', () => {
 
     renderPage('mailboxes')
 
-    expect(await screen.findByRole('heading', { name: 'Mailbox data unavailable' })).toBeInTheDocument()
-    expect(screen.getByText('Mailbox request failed')).toBeInTheDocument()
-    expect(screen.getByText('Unavailable')).toBeInTheDocument()
-    expect(screen.queryByText('Not connected')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Mailboxes could not be refreshed. Mailbox request failed')
+    expect(screen.getByRole('heading', { name: 'No mailbox list to show' })).toBeInTheDocument()
+    expect(screen.queryByText('No sending platform is connected')).not.toBeInTheDocument()
   })
 
   it('loads a selected workspace and scopes every suite route to it', async () => {

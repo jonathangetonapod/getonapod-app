@@ -18,7 +18,26 @@ export type EffectiveStatus = 'error' | 'disconnected' | 'paused' | 'warming' | 
 
 export type MailboxFilter = 'all' | 'attention' | 'sending' | 'unassigned'
 export type MailboxGroupBy = 'none' | 'error' | 'client' | 'batch'
-export type MailboxSortKey = 'status' | 'health' | 'email' | 'sent' | 'client'
+export type MailboxSortKey = 'email' | 'status' | 'health' | 'sent' | 'warmup' | 'client'
+/** Where the mailbox itself is hosted, when the sending platform says. */
+export type MailboxHost = 'google' | 'microsoft' | 'other'
+export type MailboxHostFilter = 'all' | MailboxHost
+export type MailboxWarmupFilter = 'all' | 'on' | 'off'
+
+export const MAILBOX_SORT_LABEL: Record<MailboxSortKey, string> = {
+  email: 'Mailbox',
+  status: 'Status',
+  health: 'Health',
+  sent: 'Sent today',
+  warmup: 'Warmup',
+  client: 'Client',
+}
+
+export const MAILBOX_HOST_LABEL: Record<MailboxHost, string> = {
+  google: 'Google',
+  microsoft: 'Microsoft',
+  other: 'Other host',
+}
 
 export interface MailboxSort {
   key: MailboxSortKey
@@ -47,6 +66,148 @@ export const STATUS_LABEL: Record<EffectiveStatus, string> = {
   paused: 'Paused',
   warming: 'Warming',
   healthy: 'Healthy',
+}
+
+/**
+ * A mailbox has no id of its own in any provider response this app keeps; its
+ * address, lower-cased, is the key the server stores assignments under.
+ */
+export function mailboxId(account: Pick<WorkspaceMailboxAccount, 'email'>): string {
+  return account.email.trim().toLowerCase()
+}
+
+/**
+ * The one status a row shows. A mailbox that cannot send says why in a few
+ * words ("Disconnected", "Gmail daily limit"); the provider's own message is
+ * for the details panel.
+ */
+export function connectionLabel(account: WorkspaceMailboxAccount, status = effectiveStatus(account)): string {
+  if (status === 'disconnected') return 'Disconnected'
+  if (status === 'error') return mailboxError(account)?.label ?? 'Sending error'
+  if (status === 'paused') return statusLabel(account, status)
+  return status === 'warming' ? 'Warming up' : 'Connected'
+}
+
+export function mailboxHost(account: WorkspaceMailboxAccount): MailboxHost | null {
+  return account.mail_host === 'google' || account.mail_host === 'microsoft' || account.mail_host === 'other'
+    ? account.mail_host
+    : null
+}
+
+/**
+ * Warmup, kept apart from outreach. `off` is the platform saying warmup is not
+ * running (or the mailbox is not active); `unknown` is the platform not saying;
+ * `on` with a null count is warmup running with no figure reported, which is
+ * not the same as a reported zero.
+ */
+export type WarmupState =
+  | { kind: 'off' }
+  | { kind: 'unknown' }
+  | { kind: 'on'; sent: number | null }
+
+export function warmupState(account: WorkspaceMailboxAccount): WarmupState {
+  if (account.warmup_status === null || account.warmup_status === undefined) return { kind: 'unknown' }
+  if (account.status !== 1 || account.warmup_status !== 1) return { kind: 'off' }
+  return { kind: 'on', sent: typeof account.warmup_emails === 'number' ? account.warmup_emails : null }
+}
+
+/** The health worth showing: none for a mailbox that cannot send, whatever its warmup score says. */
+export function shownHealth(account: WorkspaceMailboxAccount, status = effectiveStatus(account)): number | null {
+  return cannotSend(status) ? null : healthScore(account)
+}
+
+export function clientIds(account: WorkspaceMailboxAccount): string[] {
+  return [...new Set((account.campaigns ?? []).map((link) => link.client_id.toLowerCase()))]
+}
+
+/** The mailboxes a working client sends from; every mailbox when no client is chosen. */
+export function inClientScope(account: WorkspaceMailboxAccount, clientId: string | null): boolean {
+  return !clientId || clientIds(account).includes(clientId.toLowerCase())
+}
+
+export function matchesHost(account: WorkspaceMailboxAccount, filter: MailboxHostFilter): boolean {
+  return filter === 'all' || mailboxHost(account) === filter
+}
+
+export function matchesWarmup(account: WorkspaceMailboxAccount, filter: MailboxWarmupFilter): boolean {
+  if (filter === 'all') return true
+  const state = warmupState(account).kind
+  return filter === 'on' ? state === 'on' : state === 'off'
+}
+
+export interface MailboxOverview {
+  total: number
+  /** Every mailbox the platform does not report as disconnected. */
+  connected: number
+  /** Mailboxes that cannot send, each once, worst first. */
+  blockedIds: string[]
+  /** How many of those also have no client: an overlap, not a second set. */
+  blockedUnassigned: number
+  unassigned: number
+  sending: number
+  /** Active mailboxes: the only ones that count toward capacity. */
+  active: number
+  /** Active mailboxes whose send count for today was reported. */
+  reporting: number
+  /** Null when no active mailbox reported a count; a reported zero stays 0. */
+  sentToday: number | null
+  capacity: number
+  /** Active mailboxes with no daily limit reported, so capacity is a floor. */
+  limitUnknown: number
+  /** Some active mailboxes reported and some did not: the total is a minimum. */
+  partial: boolean
+  /** Null with nothing reported or no capacity to measure against. */
+  percent: number | null
+}
+
+/**
+ * The page's overview, from every mailbox in the client scope and never from
+ * the filtered list. Sends and capacity are summed over the same active
+ * mailboxes, so the meter cannot pass 100% when one errs after sending.
+ */
+export function mailboxOverview(accounts: WorkspaceMailboxAccount[]): MailboxOverview {
+  const blocked = sortMailboxes(
+    accounts.filter((account) => cannotSend(effectiveStatus(account))),
+    DEFAULT_MAILBOX_SORT,
+  )
+  const active = accounts.filter((account) => account.status === 1)
+  const reporting = active.filter((account) => typeof account.sent_today === 'number')
+  const sentToday = reporting.length
+    ? reporting.reduce((total, account) => total + (account.sent_today ?? 0), 0)
+    : null
+  const capacity = active.reduce((total, account) => total + (account.daily_limit ?? 0), 0)
+  const partial = reporting.length > 0 && reporting.length < active.length
+  const percent = sentToday === null || capacity <= 0
+    ? null
+    : Math.min(partial ? Math.floor((sentToday / capacity) * 100) : Math.round((sentToday / capacity) * 100), 100)
+  return {
+    total: accounts.length,
+    connected: accounts.filter((account) => effectiveStatus(account) !== 'disconnected').length,
+    blockedIds: blocked.map(mailboxId),
+    blockedUnassigned: blocked.filter(isUnassigned).length,
+    unassigned: accounts.filter(isUnassigned).length,
+    sending: accounts.filter((account) => matchesFilter(account, 'sending')).length,
+    active: active.length,
+    reporting: reporting.length,
+    sentToday,
+    capacity,
+    limitUnknown: active.filter((account) => typeof account.daily_limit !== 'number').length,
+    partial,
+    percent,
+  }
+}
+
+/** "ET" for America/New_York; null when there is no zone or the browser cannot name it. */
+export function timeZoneShortName(timeZone: string | null | undefined, now: Date = new Date()): string | null {
+  if (!timeZone) return null
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortGeneric' })
+      .formatToParts(now)
+      .find((item) => item.type === 'timeZoneName')
+    return part?.value || null
+  } catch {
+    return null
+  }
 }
 
 export function mailboxError(account: WorkspaceMailboxAccount): HumanizedMailboxError | null {
@@ -79,19 +240,6 @@ export function cannotSend(status: EffectiveStatus): boolean {
   return status === 'error' || status === 'disconnected'
 }
 
-/**
- * `warmup_emails` is Instantly's warmup total over its reporting window and
- * `warmup_limit` is the per-day warmup target, so "70 of 10" compared two
- * different things. Stated as what each is.
- */
-export function formatWarmup(account: WorkspaceMailboxAccount): string {
-  if (account.status !== 1 || account.warmup_status !== 1) return 'Not warming'
-  const sent = typeof account.warmup_emails === 'number' ? account.warmup_emails : null
-  const target = account.warmup_limit ? ` · target ${account.warmup_limit}/day` : ''
-  if (sent === null) return `No data yet${target}`
-  return `${sent} sent${target}`
-}
-
 /** "3 of 20"; with no analytics, says so instead of reading "No data of 20". */
 export function sentText(account: WorkspaceMailboxAccount): string {
   if (typeof account.sent_today !== 'number') {
@@ -108,6 +256,14 @@ export function healthScore(account: WorkspaceMailboxAccount): number | null {
 
 export function batchLabel(account: WorkspaceMailboxAccount): string | null {
   return account.tags?.[0]?.label || null
+}
+
+/** "Google · Batch 01": the host where known, else the sending platform, then the batch tag. */
+export function mailboxSubtitle(account: WorkspaceMailboxAccount, providerLabel: string | null): string {
+  const host = mailboxHost(account)
+  const batch = batchLabel(account)
+  const extra = (account.tags?.length ?? 0) > 1 ? ` +${account.tags.length - 1}` : ''
+  return [host ? MAILBOX_HOST_LABEL[host] : providerLabel, batch ? `${batch}${extra}` : null].filter(Boolean).join(' · ') || 'No batch tag'
 }
 
 export function clientNames(account: WorkspaceMailboxAccount): string[] {
@@ -151,6 +307,10 @@ function sortValue(key: MailboxSortKey, account: WorkspaceMailboxAccount): numbe
   if (key === 'email') return account.email
   if (key === 'health') return cannotSend(effectiveStatus(account)) ? null : healthScore(account)
   if (key === 'sent') return typeof account.sent_today === 'number' ? account.sent_today : null
+  if (key === 'warmup') {
+    const warmup = warmupState(account)
+    return warmup.kind === 'on' ? warmup.sent : null
+  }
   if (key === 'client') return clientNames(account)[0] ?? null
   return STATUS_RANK[effectiveStatus(account)]
 }
@@ -206,6 +366,27 @@ export function groupMailboxes(accounts: WorkspaceMailboxAccount[], groupBy: Mai
     if (groupBy === 'error') return right.accounts.length - left.accounts.length || left.label.localeCompare(right.label)
     return left.label.localeCompare(right.label)
   })
+}
+
+export interface MailboxGroupSlice extends MailboxGroup {
+  /** Every mailbox in the group, of which `accounts` is this page's share. */
+  total: number
+}
+
+/**
+ * One page across the groups: grouping happens first, so a page boundary can
+ * fall inside a group, and a group shows only its share with the full count
+ * beside it.
+ */
+export function pageGroups(groups: MailboxGroup[], page: number, pageSize: number): MailboxGroupSlice[] {
+  let offset = (Math.max(page, 1) - 1) * pageSize
+  const slices: MailboxGroupSlice[] = []
+  for (const group of groups) {
+    const accounts = group.accounts.slice(Math.max(offset, 0), Math.max(offset + pageSize, 0))
+    offset -= group.accounts.length
+    if (accounts.length) slices.push({ ...group, accounts, total: group.accounts.length })
+  }
+  return slices
 }
 
 export function paginate<T>(items: T[], page: number, pageSize: number): { items: T[]; page: number; pageCount: number } {

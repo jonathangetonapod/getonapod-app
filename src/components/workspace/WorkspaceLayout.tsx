@@ -33,6 +33,7 @@ import {
   Megaphone,
   MessageSquare,
   Menu,
+  PanelLeft,
   Search,
   CreditCard,
   Settings,
@@ -44,7 +45,10 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/AuthContext'
+import { ClientSwitcher } from '@/components/workspace/clients/ClientSwitcher'
 import { JoinRequestsBadge } from '@/components/workspace/JoinRequestsBadge'
+import { WorkingClientContext } from '@/components/workspace/WorkingClientContext'
+import '@/components/workspace/clients/clientDirectoryShell.css'
 import { describeWaitingJoinRequests, useWaitingJoinRequests } from '@/hooks/useWaitingJoinRequests'
 import { WorkspaceSwitcher } from '@/components/admin/WorkspaceSwitcher'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -348,6 +352,14 @@ interface WorkspaceLayoutProps {
    * page whose own h1 already says it right underneath.
    */
   hidePageName?: boolean
+  /**
+   * 'directory' is the Clients redesign: a lighter, narrower sidebar that can
+   * be collapsed, a slimmer header and the compact working-client selector.
+   * Every other page keeps the default shell until it is redesigned too.
+   */
+  variant?: 'default' | 'directory'
+  /** Page-owned controls on the right of the header, before the admin controls. */
+  headerActions?: React.ReactNode
 }
 
 interface WorkspaceBrandLogoProps {
@@ -448,22 +460,41 @@ export const WorkspaceBrandLogo = ({
   </Avatar>
 )
 
-/** Below Tailwind's md, where the sidebar is a drawer. False wherever matchMedia is missing. */
+/** Below Tailwind's md, where the admin controls move into the drawer. False wherever matchMedia is missing. */
 function useBelowMd(): boolean {
+  return useMaxWidth(767)
+}
+
+/** Below Tailwind's lg, where the sidebar is a drawer. */
+function useBelowLg(): boolean {
+  return useMaxWidth(1023)
+}
+
+function useMaxWidth(maxWidth: number): boolean {
   const [below, setBelow] = useState(false)
   useEffect(() => {
-    const query = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 767px)') : null
+    const query = typeof window.matchMedia === 'function' ? window.matchMedia(`(max-width: ${maxWidth}px)`) : null
     if (!query || typeof query.addEventListener !== 'function') return
     const update = () => setBelow(query.matches)
     update()
     query.addEventListener('change', update)
     return () => query.removeEventListener('change', update)
-  }, [])
+  }, [maxWidth])
   return below
 }
 
-export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = false }: WorkspaceLayoutProps) => {
-  const { isPlatformAdmin, membership, signOut, user, workspace } = useAuth()
+export const WorkspaceLayout = ({
+  children,
+  platformWorkspace,
+  hidePageName = false,
+  variant = 'default',
+  headerActions,
+}: WorkspaceLayoutProps) => {
+  const { canWriteClients, isPlatformAdmin, membership, signOut, user, workspace } = useAuth()
+  const directoryShell = variant === 'directory'
+  // Desktop only: the directory shell's toggle folds the sidebar away.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const sidebarIsDrawer = useBelowLg()
   const navigate = useNavigate()
   const location = useLocation()
   const matchesPath = (href: string) => location.pathname === href || location.pathname.startsWith(`${href}/`)
@@ -702,8 +733,8 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
     setWorkingClientId(null)
   }, [headerDrivesAddress, requestedClientId, user?.id, workingClientId, workingClientWorkspaceId])
 
-  const handleWorkingClientChange = (value: string) => {
-    const next = value === ALL_CLIENTS ? null : normalizeWorkingClientId(value)
+  const handleWorkingClientChange = (value: string | null) => {
+    const next = value === null || value === ALL_CLIENTS ? null : normalizeWorkingClientId(value)
     writeWorkingClient(workingClientWorkspaceId, user?.id, next)
     setWorkingClientId(next)
     if (!headerDrivesAddress) return
@@ -827,6 +858,18 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
     )
   }
 
+  // Rebuilt each render on purpose: the handler reads the address it rewrites.
+  const workingClientSelection = { workingClientId, setWorkingClient: handleWorkingClientChange }
+
+  /*
+   * The directory shell's one toggle: it opens the drawer where the sidebar is
+   * a drawer, and folds the sidebar away where it is always on screen.
+   */
+  const toggleDirectorySidebar = () => {
+    if (sidebarIsDrawer) setSidebarOpen(true)
+    else setSidebarCollapsed((collapsed) => !collapsed)
+  }
+
   const handleSignOut = async () => {
     try {
       await signOut()
@@ -839,7 +882,16 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
   return (
     // Its own provider, so the shell's tooltips do not depend on where it is mounted.
     <TooltipProvider delayDuration={200}>
-    <div data-testid="workspace-layout" className="min-h-screen max-w-full overflow-x-clip bg-background">
+    <WorkingClientContext.Provider value={workingClientSelection}>
+    <div
+      data-testid="workspace-layout"
+      data-shell={variant}
+      className={cn(
+        'min-h-screen max-w-full overflow-x-clip bg-background',
+        directoryShell && 'cdir-shell',
+        directoryShell && sidebarCollapsed && 'cdir-shell-collapsed',
+      )}
+    >
       {sidebarOpen && (
         <button
           type="button"
@@ -860,7 +912,7 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
         )}
       >
         <div className="flex h-full flex-col">
-          <div className="flex h-16 items-center gap-3 border-b border-border px-4">
+          <div data-shell-part="brand" className="flex h-16 items-center gap-3 border-b border-border px-4">
             <WorkspaceBrandLogo
               logoUrl={logoUrl}
               workspaceName={workspaceName}
@@ -970,7 +1022,7 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
             </DndContext>
           </nav>
 
-          <div className="flex items-center gap-1 border-t border-border p-3">
+          <div data-shell-part="account" className="flex items-center gap-1 border-t border-border p-3">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -1033,66 +1085,99 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
         </div>
       </aside>
 
-      <div className="min-w-0 lg:pl-64">
-        <header className="sticky top-0 z-30 flex h-20 items-center gap-3 border-b border-border bg-card px-4 sm:px-6">
-          <Button
-            ref={sidebarTriggerRef}
-            variant="ghost"
-            size="icon"
-            onClick={() => setSidebarOpen(true)}
-            aria-controls="workspace-sidebar"
-            aria-expanded={sidebarOpen}
-            aria-label="Open workspace navigation"
-            className="lg:hidden"
-          >
-            <Menu className="h-5 w-5" />
-          </Button>
-          {/* The page, not the workspace again: the workspace is named in the
-              sidebar and, for a platform admin, in the switcher on the right,
-              so the header said "My Workspace" twice. */}
-          {/* A page name is short, so it keeps its width; only a long
-              workspace name, the fallback, truncates. */}
-          <div className={activeNavItem ? 'hidden shrink-0 lg:block' : 'hidden min-w-0 lg:block'}>
-            <p className="truncate text-sm font-semibold">{headerTitle}</p>
-          </div>
-          <div className="min-w-0 flex-1 lg:hidden">
-            <p className="truncate text-sm font-semibold">{headerTitle}</p>
-          </div>
-          {workingClientWorkspaceId && !onPlatformPage && !onSettingsPage && (
-            <div className="flex min-w-0 shrink items-center gap-2 lg:ml-4">
-              <span className="hidden whitespace-nowrap text-xs font-medium text-muted-foreground md:inline">Working on</span>
-              <Select value={workingClientId ?? ALL_CLIENTS} onValueChange={handleWorkingClientChange}>
-                <SelectTrigger aria-label="Working client" className="h-9 w-36 sm:w-52">
-                  {/* The name is known once the list loads; before that the
-                      trigger says so rather than sitting blank. */}
-                  <SelectValue placeholder="All clients">
-                    {workingClientId ? workingClient?.name || 'Selected client' : 'All clients'}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectLabel className="text-xs font-medium text-muted-foreground">Active clients only</SelectLabel>
-                    <SelectItem value={ALL_CLIENTS}>All clients</SelectItem>
-                    {workingClients.map((client) => (
-                      <SelectItem key={client.id} value={client.id.toLowerCase()}>{client.name}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                  {inactiveClientCount > 0 && (
-                    <>
-                      <SelectSeparator />
-                      <p className="px-2 py-1.5 text-xs text-muted-foreground">
-                        {inactiveClientCount === 1
-                          ? '1 paused or churned client is not listed.'
-                          : `${inactiveClientCount} paused or churned clients are not listed.`}
-                        {' '}Set a client to Active on the Clients page to work on it.
-                      </p>
-                    </>
-                  )}
-                </SelectContent>
-              </Select>
+      <div data-shell-part="content" className="min-w-0 lg:pl-64">
+        <header data-shell-part="header" className="sticky top-0 z-30 flex h-20 items-center gap-3 border-b border-border bg-card px-4 sm:px-6">
+          {directoryShell ? (
+            <>
+              <Button
+                ref={sidebarTriggerRef}
+                variant="ghost"
+                size="icon"
+                onClick={toggleDirectorySidebar}
+                aria-controls="workspace-sidebar"
+                aria-expanded={sidebarIsDrawer ? sidebarOpen : !sidebarCollapsed}
+                aria-label="Toggle workspace navigation"
+                className="cdir-shell-toggle"
+              >
+                <PanelLeft className="h-[18px] w-[18px]" />
+              </Button>
+              {workingClientWorkspaceId && !onPlatformPage && !onSettingsPage && (
+                <>
+                  <span aria-hidden="true" className="cdir-shell-divider" />
+                  <ClientSwitcher
+                    clients={workingClients}
+                    workingClientId={workingClientId}
+                    workingClientName={workingClient?.name ?? null}
+                    inactiveClientCount={inactiveClientCount}
+                    addClientHref={platformWorkspace || canWriteClients ? `${baseHref}/clients?new=1` : undefined}
+                    onChange={handleWorkingClientChange}
+                  />
+                </>
+              )}
+            </>
+          ) : (
+            <>
+            <Button
+              ref={sidebarTriggerRef}
+              variant="ghost"
+              size="icon"
+              onClick={() => setSidebarOpen(true)}
+              aria-controls="workspace-sidebar"
+              aria-expanded={sidebarOpen}
+              aria-label="Open workspace navigation"
+              className="lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            {/* The page, not the workspace again: the workspace is named in the
+                sidebar and, for a platform admin, in the switcher on the right,
+                so the header said "My Workspace" twice. */}
+            {/* A page name is short, so it keeps its width; only a long
+                workspace name, the fallback, truncates. */}
+            <div className={activeNavItem ? 'hidden shrink-0 lg:block' : 'hidden min-w-0 lg:block'}>
+              <p className="truncate text-sm font-semibold">{headerTitle}</p>
             </div>
+            <div className="min-w-0 flex-1 lg:hidden">
+              <p className="truncate text-sm font-semibold">{headerTitle}</p>
+            </div>
+            {workingClientWorkspaceId && !onPlatformPage && !onSettingsPage && (
+              <div className="flex min-w-0 shrink items-center gap-2 lg:ml-4">
+                <span className="hidden whitespace-nowrap text-xs font-medium text-muted-foreground md:inline">Working on</span>
+                <Select value={workingClientId ?? ALL_CLIENTS} onValueChange={handleWorkingClientChange}>
+                  <SelectTrigger aria-label="Working client" className="h-9 w-36 sm:w-52">
+                    {/* The name is known once the list loads; before that the
+                        trigger says so rather than sitting blank. */}
+                    <SelectValue placeholder="All clients">
+                      {workingClientId ? workingClient?.name || 'Selected client' : 'All clients'}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectLabel className="text-xs font-medium text-muted-foreground">Active clients only</SelectLabel>
+                      <SelectItem value={ALL_CLIENTS}>All clients</SelectItem>
+                      {workingClients.map((client) => (
+                        <SelectItem key={client.id} value={client.id.toLowerCase()}>{client.name}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                    {inactiveClientCount > 0 && (
+                      <>
+                        <SelectSeparator />
+                        <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                          {inactiveClientCount === 1
+                            ? '1 paused or churned client is not listed.'
+                            : `${inactiveClientCount} paused or churned clients are not listed.`}
+                          {' '}Set a client to Active on the Clients page to work on it.
+                        </p>
+                      </>
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            </>
           )}
           <div className="ml-auto flex min-w-0 items-center justify-end gap-2">
+            {headerActions}
             {/* Next to the workspace it belongs to. A platform admin viewing a
                 tenant sees it too — supporting an agency means knowing whether
                 they are about to run out — but it leads to the platform billing
@@ -1180,6 +1265,7 @@ export const WorkspaceLayout = ({ children, platformWorkspace, hidePageName = fa
         <main className="min-w-0 p-4 sm:p-6">{children}</main>
       </div>
     </div>
+    </WorkingClientContext.Provider>
     </TooltipProvider>
   )
 }

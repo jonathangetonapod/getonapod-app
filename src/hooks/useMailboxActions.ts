@@ -5,6 +5,7 @@ import {
   setWorkspaceMailboxClient,
   setWorkspaceMailboxesPaused,
   type WorkspaceMailboxAccount,
+  type WorkspaceMailboxesResponse,
 } from '@/services/workspaceCampaigns'
 import { plural } from '@/lib/plural'
 
@@ -36,7 +37,27 @@ interface AssignInput {
   assigned: boolean
 }
 
+/** What one mailbox's clients change by: who it starts sending for, and who it stops. */
+export interface MailboxAssignmentChange {
+  email: string
+  add: MailboxClientTarget[]
+  remove: MailboxClientTarget[]
+}
+
+/** A change that did not fully save, holding only the part still to do, so a retry repeats nothing. */
+export interface MailboxAssignmentFailure extends MailboxAssignmentChange {
+  message: string
+}
+
+export interface MailboxAssignmentResult {
+  /** Mailboxes whose every change saved. */
+  saved: string[]
+  failed: MailboxAssignmentFailure[]
+}
+
 interface MailboxActionOptions {
+  /** Called with the addresses when the clipboard refuses, so the page can offer them to copy by hand. */
+  onCopyDenied?: (emails: string[]) => void
   /** Called with the mailboxes a write succeeded for, so the page can drop them from the selection. */
   onDone?: (emails: string[]) => void
   /**
@@ -74,11 +95,12 @@ function errorMessage(error: unknown, fallback: string): string {
  * writes it back whole, so two in flight would drop each other's mailbox. A
  * second click while one is saving queues behind it.
  */
-export const useMailboxActions = (workspaceId: string, { onDone, canPause = true }: MailboxActionOptions = {}) => {
+export const useMailboxActions = (workspaceId: string, { onDone, onCopyDenied, canPause = true }: MailboxActionOptions = {}) => {
   const queryClient = useQueryClient()
   // Emails with a write in flight, so only those rows show a spinner.
   const [pendingEmails, setPendingEmails] = useState<Set<string>>(() => new Set())
   const assignQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const [savingChanges, setSavingChanges] = useState(false)
 
   const markPending = (emails: string[], pending: boolean) => setPendingEmails((current) => {
     const next = new Set(current)
@@ -93,16 +115,15 @@ export const useMailboxActions = (workspaceId: string, { onDone, canPause = true
   // [tenant|platform, user, 'workspace', id, 'mailboxes'] on the Mailboxes
   // screen, ['workspace-mailboxes', id] on the client page), its campaigns,
   // and the setup checklist's mailbox step.
+  const isMailboxListQuery = (queryKey: readonly unknown[]) => {
+    const [scope, , kind, keyWorkspaceId, module] = queryKey
+    return (scope === 'tenant' || scope === 'platform')
+      && kind === 'workspace'
+      && keyWorkspaceId === workspaceId
+      && module === 'mailboxes'
+  }
   const invalidate = () => Promise.all([
-    queryClient.invalidateQueries({
-      predicate: (query) => {
-        const [scope, , kind, keyWorkspaceId, module] = query.queryKey as unknown[]
-        return (scope === 'tenant' || scope === 'platform')
-          && kind === 'workspace'
-          && keyWorkspaceId === workspaceId
-          && module === 'mailboxes'
-      },
-    }),
+    queryClient.invalidateQueries({ predicate: (query) => isMailboxListQuery(query.queryKey) }),
     queryClient.invalidateQueries({ queryKey: ['workspace-client-campaigns', workspaceId] }),
     // The client page's mailbox card and campaign sender picker.
     queryClient.invalidateQueries({ queryKey: ['workspace-mailboxes', workspaceId] }),
@@ -257,8 +278,100 @@ export const useMailboxActions = (workspaceId: string, { onDone, canPause = true
     try {
       await navigator.clipboard.writeText(emails.join('\n'))
       toast.success(emails.length === 1 ? 'Email copied.' : `${emails.length} emails copied.`)
+      return true
     } catch {
-      toast.error('The clipboard is not available in this browser. Select the addresses and copy them by hand.')
+      if (onCopyDenied) onCopyDenied(emails)
+      else toast.error('The clipboard is not available in this browser. Select the addresses and copy them by hand.')
+      return false
+    }
+  }
+
+  /**
+   * What the list shows between a save and the refresh that follows it: each
+   * saved change applied to the cached list, so the counts move at once. The
+   * refresh replaces it with what the server holds.
+   */
+  const patchCachedLinks = (email: string, client: MailboxClientTarget, assigned: boolean) => {
+    queryClient.setQueriesData<WorkspaceMailboxesResponse>(
+      { predicate: (query) => isMailboxListQuery(query.queryKey) },
+      (current) => (current && Array.isArray(current.accounts) ? {
+        ...current,
+        accounts: current.accounts.map((account) => {
+          if (account.email.trim().toLowerCase() !== email) return account
+          const others = (account.campaigns ?? []).filter((link) => link.client_id !== client.id)
+          return {
+            ...account,
+            campaigns: assigned
+              ? [...others, { campaign_id: '', campaign_name: '', campaign_status: '', client_id: client.id, client_name: client.name }]
+              : others,
+          }
+        }),
+      } : current),
+    )
+  }
+
+  const runChanges = async (changes: MailboxAssignmentChange[]): Promise<MailboxAssignmentResult> => {
+    const result: MailboxAssignmentResult = { saved: [], failed: [] }
+    // A refusal about a client itself ("has no campaign") is the same for every mailbox after it.
+    const refused = new Map<string, string>()
+    const total = changes.length
+    const progress = total > 1 ? toast.loading(`Saving 0 of ${total} mailboxes`) : undefined
+    try {
+      for (const [index, change] of changes.entries()) {
+        const email = change.email.trim().toLowerCase()
+        const left: MailboxAssignmentFailure = { email: change.email, add: [], remove: [], message: '' }
+        // Adds first, so a mailbox being moved is never briefly on no client.
+        const steps = [
+          ...change.add.map((client) => ({ client, assigned: true })),
+          ...change.remove.map((client) => ({ client, assigned: false })),
+        ]
+        for (const step of steps) {
+          const fail = (message: string) => {
+            left[step.assigned ? 'add' : 'remove'].push(step.client)
+            left.message = left.message || `${step.client.name}: ${message}`
+          }
+          const known = step.assigned ? refused.get(step.client.id) : undefined
+          if (known) {
+            fail(known)
+            continue
+          }
+          try {
+            await setWorkspaceMailboxClient({ workspaceId, clientId: step.client.id, email, assigned: step.assigned })
+            patchCachedLinks(email, step.client, step.assigned)
+          } catch (error) {
+            const message = errorMessage(error, 'The assignment could not be saved.')
+            const code = errorCode(error)
+            if (step.assigned && code && CLIENT_REFUSALS.has(code)) refused.set(step.client.id, message)
+            fail(message)
+          }
+        }
+        if (left.add.length || left.remove.length) result.failed.push(left)
+        else result.saved.push(change.email)
+        if (progress !== undefined) toast.loading(`Saving ${index + 1} of ${total} mailboxes`, { id: progress })
+      }
+    } finally {
+      if (progress !== undefined) toast.dismiss(progress)
+    }
+    return result
+  }
+
+  /**
+   * Save a set of assignment changes, one write at a time behind anything
+   * already saving, and say per mailbox what happened. Each write adds or
+   * removes one mailbox on one client, so clients not named are left alone.
+   */
+  const applyAssignments = async (changes: MailboxAssignmentChange[]): Promise<MailboxAssignmentResult> => {
+    const emails = changes.map((change) => change.email)
+    markPending(emails, true)
+    setSavingChanges(true)
+    const run = assignQueue.current.then(() => runChanges(changes))
+    assignQueue.current = run.catch(() => undefined)
+    try {
+      return await run
+    } finally {
+      markPending(emails, false)
+      setSavingChanges(false)
+      void invalidate()
     }
   }
 
@@ -267,8 +380,9 @@ export const useMailboxActions = (workspaceId: string, { onDone, canPause = true
     unassign,
     setPaused,
     canPause,
+    applyAssignments,
     copyEmails,
     pendingEmails,
-    busy: assignMutation.isPending || pauseMutation.isPending,
+    busy: assignMutation.isPending || pauseMutation.isPending || savingChanges,
   }
 }

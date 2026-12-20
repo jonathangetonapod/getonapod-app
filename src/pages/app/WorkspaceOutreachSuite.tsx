@@ -215,6 +215,33 @@ const WorkspaceOutreachSuite = ({ module, platformWorkspaceId }: WorkspaceOutrea
     ? selectedWorkspaceQuery.error instanceof Error ? selectedWorkspaceQuery.error : null
     : tenantClientsQuery.error instanceof Error ? tenantClientsQuery.error : null
 
+  const retryClients = () => {
+    if (isSelectedWorkspace) void selectedWorkspaceQuery.refetch()
+    else void tenantClientsQuery.refetch()
+  }
+
+  // Mailboxes is on the redesigned shell and carries its own title.
+  if (module === 'mailboxes') {
+    return (
+      <WorkspaceLayout platformWorkspace={platformWorkspace} variant="directory" hidePageName>
+        <MailboxesTable
+          // A different workspace is a different list: no selection or open panel carries over.
+          key={effectiveWorkspace.id}
+          workspaceId={effectiveWorkspace.id}
+          data={mailboxesQuery.data}
+          loading={mailboxesQuery.isLoading}
+          refreshing={mailboxesQuery.isFetching}
+          error={mailboxesQuery.error instanceof Error ? mailboxesQuery.error : null}
+          onRetry={() => { if (!mailboxesQuery.isFetching) void mailboxesQuery.refetch() }}
+          canManage={canManage}
+          clients={campaignClients}
+          clientsError={campaignClientsError}
+          onRetryClients={retryClients}
+        />
+      </WorkspaceLayout>
+    )
+  }
+
   return (
     <WorkspaceLayout platformWorkspace={platformWorkspace}>
       <div className="min-w-0 space-y-5 sm:space-y-6">
@@ -228,39 +255,14 @@ const WorkspaceOutreachSuite = ({ module, platformWorkspaceId }: WorkspaceOutrea
           </div>
         </header>
 
-        {module === 'client-campaigns' && (
-          <WorkspaceCampaigns
-            workspaceId={effectiveWorkspace.id}
-            clients={campaignClients}
-            clientsLoading={campaignClientsLoading}
-            clientsError={campaignClientsError}
-            baseHref={baseHref}
-            onRetryClients={() => {
-              if (isSelectedWorkspace) void selectedWorkspaceQuery.refetch()
-              else void tenantClientsQuery.refetch()
-            }}
-          />
-        )}
-        {module === 'mailboxes' && (
-          <>
-            <MailboxesTable
-              workspaceId={effectiveWorkspace.id}
-              data={mailboxesQuery.data}
-              loading={mailboxesQuery.isLoading}
-              refreshing={mailboxesQuery.isFetching}
-              error={mailboxesQuery.error instanceof Error ? mailboxesQuery.error : null}
-              onRetry={() => void mailboxesQuery.refetch()}
-              canManage={canManage}
-              clients={campaignClients}
-              clientsError={campaignClientsError}
-              onRetryClients={() => {
-                if (isSelectedWorkspace) void selectedWorkspaceQuery.refetch()
-                else void tenantClientsQuery.refetch()
-              }}
-            />
-          </>
-        )}
-
+        <WorkspaceCampaigns
+          workspaceId={effectiveWorkspace.id}
+          clients={campaignClients}
+          clientsLoading={campaignClientsLoading}
+          clientsError={campaignClientsError}
+          baseHref={baseHref}
+          onRetryClients={retryClients}
+        />
       </div>
     </WorkspaceLayout>
   )

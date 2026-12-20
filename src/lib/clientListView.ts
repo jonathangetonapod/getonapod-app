@@ -53,3 +53,21 @@ export function clientListView<T extends ListClient>(
       return STATUS_RANK[left.status] - STATUS_RANK[right.status] || byName(left, right)
     })
 }
+
+/** Two letters for a client with no picture. */
+export function clientInitials(name: string): string {
+  return name.trim().split(/\s+/u).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase() || '?'
+}
+
+const MARK_TINTS: Array<[string, string]> = [
+  ['#ede8ff', '#5435bc'], ['#fce5d9', '#b4491f'], ['#dcebff', '#2a5cc0'], ['#d6f4ee', '#0b7c69'],
+  ['#ffe99f', '#5c4a12'], ['#f5dfeb', '#9b2f5f'], ['#e1e8bf', '#566220'], ['#dbe0ff', '#3d4cc4'],
+]
+
+/** A steady background and text colour for a client's initials, from its name. */
+export function clientMarkTint(name: string): { background: string; color: string } {
+  let hash = 0
+  for (const char of name) hash = (hash * 31 + char.codePointAt(0)!) % 9973
+  const [background, color] = MARK_TINTS[hash % MARK_TINTS.length]
+  return { background, color }
+}

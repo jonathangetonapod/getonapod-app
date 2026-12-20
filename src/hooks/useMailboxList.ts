@@ -1,151 +1,198 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   DEFAULT_MAILBOX_SORT,
-  cannotSend,
-  effectiveStatus,
   groupMailboxes,
-  isUnassigned,
+  inClientScope,
+  mailboxHost,
+  mailboxId,
+  mailboxOverview,
   matchesFilter,
+  matchesHost,
   matchesSearch,
+  matchesWarmup,
+  pageGroups,
   paginate,
   sortMailboxes,
   type MailboxFilter,
   type MailboxGroupBy,
+  type MailboxHost,
+  type MailboxHostFilter,
   type MailboxSort,
   type MailboxSortKey,
+  type MailboxWarmupFilter,
 } from '@/lib/mailboxView'
 import type { WorkspaceMailboxAccount } from '@/services/workspaceCampaigns'
 
 export const DEFAULT_MAILBOX_PAGE_SIZE = 50
+export const MAILBOX_PAGE_SIZES = [25, 50, 100, 200] as const
+
+const PAGE_SIZE_STORAGE_KEY = 'goap:mailboxes:page-size'
+/** Columns whose first click shows the largest value first. */
+const DESCENDING_FIRST = new Set<MailboxSortKey>(['health', 'sent', 'warmup'])
+
+function readPageSize(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY))
+    return (MAILBOX_PAGE_SIZES as readonly number[]).includes(saved) ? saved : DEFAULT_MAILBOX_PAGE_SIZE
+  } catch {
+    return DEFAULT_MAILBOX_PAGE_SIZE
+  }
+}
+
+function writePageSize(value: number): void {
+  try {
+    window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(value))
+  } catch {
+    // The choice still applies for this visit when storage is unavailable.
+  }
+}
 
 /**
- * The view state of the mailbox list: what is filtered, sorted, grouped,
- * paged, selected and expanded, and the rows that follow from it.
+ * The view state of the mailbox list: which client it is scoped to, what is
+ * searched, filtered, sorted, grouped and paged, and the rows that follow.
  *
- * Changing what matches (filter, search, grouping) clears the selection, so a
- * bulk action can never reach rows the operator can no longer see.
+ * The overview and the four view counts come from every mailbox in the client
+ * scope; search, the view and the filters only narrow the list below them.
+ *
+ * The selection is only ever rows on screen. Anything that changes which rows
+ * those are (search, view, filter, sort, grouping, a folded group, the page,
+ * the client scope) clears it, so a bulk action can never reach a mailbox the
+ * operator cannot see.
  */
-export const useMailboxList = (accounts: WorkspaceMailboxAccount[]) => {
+export const useMailboxList = (accounts: WorkspaceMailboxAccount[], scopeClientId: string | null = null) => {
   const [search, setSearchValue] = useState('')
   const [filter, setFilterValue] = useState<MailboxFilter>('all')
+  const [hostFilter, setHostFilterValue] = useState<MailboxHostFilter>('all')
+  const [warmupFilter, setWarmupFilterValue] = useState<MailboxWarmupFilter>('all')
   const [groupBy, setGroupByValue] = useState<MailboxGroupBy>('none')
-  const [sort, setSort] = useState<MailboxSort>(DEFAULT_MAILBOX_SORT)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSizeValue] = useState(DEFAULT_MAILBOX_PAGE_SIZE)
+  const [sort, setSortValue] = useState<MailboxSort>(DEFAULT_MAILBOX_SORT)
+  const [page, setPageValue] = useState(1)
+  const [pageSize, setPageSizeValue] = useState(readPageSize)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
-  const [details, setDetails] = useState<Set<string>>(() => new Set())
-  // null means "the default": only the first group open. Which group that is
-  // gets pinned once, so a refresh that reorders groups by size does not
-  // swap the open one under the operator.
-  const [openGroups, setOpenGroups] = useState<Set<string> | null>(null)
-  const [defaultGroup, setDefaultGroup] = useState<string | null>(null)
-  const [groupPages, setGroupPages] = useState<Record<string, number>>({})
+  const [folded, setFolded] = useState<Set<string>>(() => new Set())
 
   const resetView = () => {
-    setPage(1)
+    setPageValue(1)
     setSelected(new Set())
-    setOpenGroups(null)
-    setDefaultGroup(null)
-    setGroupPages({})
+    setFolded(new Set())
   }
 
-  const filtered = useMemo(() => sortMailboxes(
-    accounts.filter((account) => matchesFilter(account, filter) && matchesSearch(account, search)),
-    sort,
-  ), [accounts, filter, search, sort])
-  const groups = useMemo(() => groupMailboxes(filtered, groupBy), [filtered, groupBy])
-  const pageInfo = paginate(filtered, page, pageSize)
-
-  const firstGroup = groups[0]?.key ?? null
+  // A different client is a different list: nothing chosen in the old one carries over.
   useEffect(() => {
-    if (defaultGroup === null && firstGroup !== null) setDefaultGroup(firstGroup)
-  }, [defaultGroup, firstGroup])
-  const openByDefault = defaultGroup ?? firstGroup
-  const isGroupOpen = (key: string) => (openGroups ? openGroups.has(key) : key === openByDefault)
-  const groupPage = (key: string, groupAccounts: WorkspaceMailboxAccount[]) => (
-    paginate(groupAccounts, groupPages[key] ?? 1, pageSize)
-  )
-  const visibleRows = groupBy === 'none'
-    ? pageInfo.items
-    : groups.filter((group) => isGroupOpen(group.key)).flatMap((group) => groupPage(group.key, group.accounts).items)
+    setPageValue(1)
+    setSelected(new Set())
+    setFolded(new Set())
+  }, [scopeClientId])
 
-  const setMany = (emails: string[], on: boolean) => setSelected((current) => {
+  const scoped = useMemo(
+    () => accounts.filter((account) => inClientScope(account, scopeClientId)),
+    [accounts, scopeClientId],
+  )
+  const overview = useMemo(() => mailboxOverview(scoped), [scoped])
+  const counts = useMemo<Record<MailboxFilter, number>>(() => ({
+    all: scoped.length,
+    attention: overview.blockedIds.length,
+    sending: overview.sending,
+    unassigned: overview.unassigned,
+  }), [overview, scoped.length])
+  // Only hosts the platform actually reported; with none, there is no host filter to offer.
+  const hosts = useMemo(
+    () => (['google', 'microsoft', 'other'] as MailboxHost[])
+      .filter((host) => scoped.some((account) => mailboxHost(account) === host)),
+    [scoped],
+  )
+
+  const filtered = useMemo(() => sortMailboxes(
+    scoped.filter((account) => matchesFilter(account, filter)
+      && matchesSearch(account, search)
+      && matchesHost(account, hostFilter)
+      && matchesWarmup(account, warmupFilter)),
+    sort,
+  ), [scoped, filter, search, hostFilter, warmupFilter, sort])
+  const groups = useMemo(() => groupMailboxes(filtered, groupBy), [filtered, groupBy])
+  // Clamped, so a page that empties when rows leave the view falls back to the last one.
+  const pageInfo = paginate(filtered, page, pageSize)
+  const slices = useMemo(
+    () => pageGroups(groups, pageInfo.page, pageSize),
+    [groups, pageInfo.page, pageSize],
+  )
+  const visibleRows = slices.flatMap((slice) => (folded.has(slice.key) ? [] : slice.accounts))
+
+  const setMany = (ids: string[], on: boolean) => setSelected((current) => {
     const next = new Set(current)
-    for (const email of emails) {
-      if (on) next.add(email)
-      else next.delete(email)
+    for (const id of ids) {
+      if (on) next.add(id)
+      else next.delete(id)
     }
     return next
   })
-  // Only rows that still match the view: a refresh or an action can move a
-  // selected mailbox out of it, and a bulk action must not reach rows the
-  // operator can no longer see.
-  const selectedAccounts = filtered.filter((account) => selected.has(account.email))
-  const allVisibleSelected = visibleRows.length > 0 && visibleRows.every((account) => selected.has(account.email))
-  const someVisibleSelected = visibleRows.some((account) => selected.has(account.email))
+  // Only rows still on screen: a refresh or a save can move a selected mailbox out of the view.
+  const selectedAccounts = visibleRows.filter((account) => selected.has(mailboxId(account)))
+  const allVisibleSelected = visibleRows.length > 0 && selectedAccounts.length === visibleRows.length
+  const someVisibleSelected = selectedAccounts.length > 0
 
-  const stats = useMemo(() => {
-    // Both sums count the SAME accounts (active), so the meter can't read
-    // over 100% when a mailbox errs after sending.
-    const active = accounts.filter((account) => account.status === 1)
-    return {
-      problemCount: accounts.filter((account) => cannotSend(effectiveStatus(account))).length,
-      unassignedCount: accounts.filter(isUnassigned).length,
-      capacity: active.reduce((total, account) => total + (account.daily_limit ?? 0), 0),
-      sentToday: active.reduce((total, account) => total + (account.sent_today ?? 0), 0),
-    }
-  }, [accounts])
+  const activeFilterCount = Number(hostFilter !== 'all') + Number(warmupFilter !== 'all')
 
   return {
+    scoped,
+    overview,
+    counts,
+    hosts,
     search,
     setSearch: (value: string) => { setSearchValue(value); resetView() },
     filter,
     setFilter: (value: MailboxFilter) => { setFilterValue(value); resetView() },
+    hostFilter,
+    setHostFilter: (value: MailboxHostFilter) => { setHostFilterValue(value); resetView() },
+    warmupFilter,
+    setWarmupFilter: (value: MailboxWarmupFilter) => { setWarmupFilterValue(value); resetView() },
+    activeFilterCount,
+    clearSecondaryFilters: () => { setHostFilterValue('all'); setWarmupFilterValue('all'); resetView() },
     groupBy,
     setGroupBy: (value: MailboxGroupBy) => { setGroupByValue(value); resetView() },
-    clearFilters: () => { setSearchValue(''); setFilterValue('all'); resetView() },
-    sort,
-    toggleSort: (key: MailboxSortKey) => {
-      setSort((current) => (current.key === key
-        ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
-        : { key, direction: key === 'sent' ? 'desc' : 'asc' }))
-      setPage(1)
-      setGroupPages({})
+    /** Back to every mailbox in the scope, default order. */
+    clearFilters: () => {
+      setSearchValue('')
+      setFilterValue('all')
+      setHostFilterValue('all')
+      setWarmupFilterValue('all')
+      resetView()
     },
+    sort,
+    isDefaultSort: sort.key === DEFAULT_MAILBOX_SORT.key && sort.direction === DEFAULT_MAILBOX_SORT.direction,
+    toggleSort: (key: MailboxSortKey) => {
+      setSortValue((current) => (current.key === key
+        ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: DESCENDING_FIRST.has(key) ? 'desc' : 'asc' }))
+      resetView()
+    },
+    setSort: (value: MailboxSort) => { setSortValue(value); resetView() },
     page: pageInfo.page,
     pageCount: pageInfo.pageCount,
-    setPage,
+    setPage: (value: number) => { setPageValue(value); setSelected(new Set()); setFolded(new Set()) },
     pageSize,
-    setPageSize: (value: number) => { setPageSizeValue(value); setPage(1); setGroupPages({}) },
+    setPageSize: (value: number) => { setPageSizeValue(value); writePageSize(value); resetView() },
     filtered,
-    groups,
-    pageRows: pageInfo.items,
+    slices,
     visibleRows,
-    isGroupOpen,
-    toggleGroup: (key: string) => setOpenGroups((current) => {
-      const next = new Set(current ?? (openByDefault ? [openByDefault] : []))
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    }),
-    groupPage,
-    setGroupPage: (key: string, value: number) => setGroupPages((current) => ({ ...current, [key]: value })),
-    isSelected: (email: string) => selected.has(email),
-    setSelectedOne: (email: string, on: boolean) => setMany([email], on),
+    isFolded: (key: string) => folded.has(key),
+    toggleFold: (key: string) => {
+      setFolded((current) => {
+        const next = new Set(current)
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+        return next
+      })
+      setSelected(new Set())
+    },
+    isSelected: (id: string) => selected.has(id),
+    setSelectedOne: (id: string, on: boolean) => setMany([id], on),
     setMany,
-    selectAllMatching: () => setMany(filtered.map((account) => account.email), true),
+    selectAllVisible: (on: boolean) => setSelected(on ? new Set(visibleRows.map(mailboxId)) : new Set()),
     clearSelection: () => setSelected(new Set()),
     selectedAccounts,
     allVisibleSelected,
     someVisibleSelected,
-    detailsOpen: (email: string) => details.has(email),
-    toggleDetails: (email: string) => setDetails((current) => {
-      const next = new Set(current)
-      if (next.has(email)) next.delete(email)
-      else next.add(email)
-      return next
-    }),
-    stats,
   }
 }
 

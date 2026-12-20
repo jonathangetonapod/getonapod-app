@@ -97,6 +97,12 @@ export interface WorkspaceMailboxAccount {
    * about.
    */
   has_signature?: boolean
+  /**
+   * Where the mailbox itself is hosted. No sending platform's adapter reports
+   * this yet, so it is absent from every response today; the Mailboxes screen
+   * shows the host and offers it as a filter only once it arrives.
+   */
+  mail_host?: 'google' | 'microsoft' | 'other' | null
   tags: WorkspaceMailboxTag[]
   campaigns?: WorkspaceMailboxCampaignLink[]
 }

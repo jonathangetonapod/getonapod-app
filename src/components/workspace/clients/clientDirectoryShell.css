@@ -1,0 +1,236 @@
+/*
+ * The Clients redesign's shell: applied only where WorkspaceLayout is given
+ * variant="directory" (the .cdir-shell class), so every other page keeps the
+ * default shell. Selectors lean on the sidebar's id and the data-shell-part
+ * hooks so they outrank the layout's utility classes without editing them.
+ */
+:root {
+  --cdir-text: #181923;
+  --cdir-sub: #626879;
+  --cdir-line: #e5e6ed;
+  --cdir-edge: #dcdfe7;
+  --cdir-primary: #5943da;
+  --cdir-lite: #eeeaff;
+  --cdir-shade: #f8f9fc;
+  --cdir-shadow: 0 1px 2px #1f244009;
+  --cdir-side: 238px;
+  --cdir-space: clamp(24px, 3vw, 56px);
+  --cdir-head: 70px;
+  --cdir-nav: 40px;
+  --cdir-font: Inter, "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@media (min-width: 1500px) { :root { --cdir-side: 255px; } }
+@media (max-height: 840px) { :root { --cdir-head: 60px; --cdir-nav: 36px; } }
+@media (max-width: 1210px) { :root { --cdir-side: 208px; --cdir-space: 23px; } }
+@media (max-width: 790px) { :root { --cdir-space: 18px; --cdir-head: 60px; } }
+@media (max-width: 625px) { :root { --cdir-space: 16px; } }
+
+.cdir-shell {
+  background: #fff;
+  color: var(--cdir-text);
+  font-family: var(--cdir-font);
+  letter-spacing: -0.022em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Sidebar */
+.cdir-shell #workspace-sidebar {
+  width: var(--cdir-side);
+  background: var(--cdir-shade);
+  border-right: 1px solid var(--cdir-line);
+}
+@media (max-width: 1023px) {
+  .cdir-shell #workspace-sidebar { width: 242px; }
+}
+@media (min-width: 1024px) {
+  .cdir-shell [data-shell-part="content"] { padding-left: var(--cdir-side); }
+  .cdir-shell-collapsed #workspace-sidebar { display: none; }
+  .cdir-shell-collapsed [data-shell-part="content"] { padding-left: 0; }
+}
+
+.cdir-shell [data-shell-part="brand"] {
+  height: var(--cdir-head);
+  flex: none;
+  gap: 10px;
+  padding: 0 18px 0 21px;
+  border-bottom: 0;
+}
+.cdir-shell [data-shell-part="brand"] [data-testid="workspace-logo-sidebar"] {
+  height: 34px;
+  width: 34px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+.cdir-shell [data-shell-part="brand"] [data-testid="workspace-logo-sidebar"][data-logo-state="uploaded"] {
+  width: auto;
+  max-width: 84px;
+  aspect-ratio: auto;
+}
+.cdir-shell [data-shell-part="brand"] p {
+  font-size: 16.96px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  color: var(--cdir-text);
+}
+
+.cdir-shell #workspace-sidebar nav { padding: 5px 13px 16px; }
+.cdir-shell #workspace-sidebar nav > div > div { margin-top: 0; }
+.cdir-shell #workspace-sidebar nav p[id^="workspace-nav-group-"] {
+  margin: 23px 13px 9px;
+  padding: 0;
+  color: #737889;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.065em;
+}
+.cdir-shell #workspace-sidebar nav > div > div:first-child p[id^="workspace-nav-group-"] { margin-top: 13px; }
+.cdir-shell #workspace-sidebar nav li > a,
+.cdir-shell #workspace-sidebar nav li > button:disabled {
+  height: var(--cdir-nav);
+  gap: 12px;
+  padding: 0 13px;
+  border-radius: 8px;
+  color: #484d60;
+  font-size: 14.4px;
+  font-weight: 500;
+}
+.cdir-shell #workspace-sidebar nav li > a svg,
+.cdir-shell #workspace-sidebar nav li > button:disabled svg {
+  width: 18px;
+  height: 18px;
+  color: #666e80;
+  stroke-width: 1.75;
+}
+.cdir-shell #workspace-sidebar nav li > a:hover { background: #edeff6; color: #484d60; }
+.cdir-shell #workspace-sidebar nav li > a[aria-current="page"] { background: #eae7fe; color: #5239d4; font-weight: 600; }
+.cdir-shell #workspace-sidebar nav li > a[aria-current="page"] svg { color: #583fe0; stroke-width: 2; }
+.cdir-shell [data-shell-part="account"] { border-top: 1px solid var(--cdir-line); padding: 9px 12px; }
+
+@media (max-height: 840px) {
+  .cdir-shell #workspace-sidebar nav p[id^="workspace-nav-group-"] { margin-top: 16px; margin-bottom: 5px; }
+  .cdir-shell #workspace-sidebar nav > div > div:first-child p[id^="workspace-nav-group-"] { margin-top: 9px; }
+}
+@media (max-width: 1210px) {
+  .cdir-shell [data-shell-part="brand"] { padding-inline: 18px; }
+  .cdir-shell #workspace-sidebar nav { padding-inline: 10px; }
+  .cdir-shell #workspace-sidebar nav li > a { gap: 10px; padding: 0 10px; font-size: 14px; }
+}
+
+/* Header */
+.cdir-shell header[data-shell-part="header"] {
+  height: var(--cdir-head);
+  gap: 0;
+  padding: 0 var(--cdir-space);
+  background: #fff;
+  border-bottom: 1px solid var(--cdir-line);
+}
+.cdir-shell header[data-shell-part="header"] > div:last-child { gap: 6px; }
+.cdir-shell button.cdir-shell-toggle {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-left: -8px;
+  color: var(--cdir-sub);
+}
+.cdir-shell button.cdir-shell-toggle:hover { background: #f1f2f7; color: var(--cdir-text); }
+.cdir-shell-divider {
+  width: 1px;
+  height: 22px;
+  flex: none;
+  margin: 0 8px;
+  background: var(--cdir-line);
+}
+.cdir-shell main { padding: 0; }
+.cdir-shell [data-testid="platform-tenant-strip"] { top: var(--cdir-head); padding-inline: var(--cdir-space); }
+
+/* Compact working-client selector. Only this control is compact. */
+button.cdir-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 0;
+  max-width: 172px;
+  padding: 0 8px;
+  border: 1px solid var(--cdir-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cdir-text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+button.cdir-switcher:hover { background: #f1f2f7; }
+button.cdir-switcher[data-state="open"] { background: var(--cdir-shade); border-color: var(--cdir-edge); }
+button.cdir-switcher:focus-visible { outline: 3px solid #9a8efa; outline-offset: 2px; }
+.cdir-switcher-chevron { width: 13px; height: 13px; flex: none; color: #686f7f; transition: transform 0.14s; }
+button.cdir-switcher[data-state="open"] .cdir-switcher-chevron { transform: rotate(180deg); }
+
+[role="menu"].cdir-switcher-menu {
+  width: 214px;
+  min-width: 0;
+  max-width: calc(100vw - 18px);
+  max-height: min(244px, calc(var(--radix-dropdown-menu-content-available-height, 260px) - 8px));
+  padding: 4px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  border: 1px solid var(--cdir-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 10px 35px #1514351a, 0 2px 5px #1715320b;
+  color: var(--cdir-text);
+  font-family: var(--cdir-font);
+  letter-spacing: -0.022em;
+}
+.cdir-switcher-menu .cdir-menu-legend { padding: 5px 7px; color: var(--cdir-sub); font-size: 12px; font-weight: 600; }
+[role="menuitem"].cdir-switcher-option {
+  height: 32px;
+  gap: 7px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: #353849;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+[role="menuitem"].cdir-switcher-option:focus { background: #f1f2f7; color: #353849; }
+[role="menuitem"].cdir-switcher-option[data-current="true"] { background: #f3f1ff; color: var(--cdir-primary); }
+.cdir-switcher-note { padding: 6px 7px 4px; color: var(--cdir-sub); font-size: 11.52px; line-height: 1.4; }
+.cdir-tick { width: 16px; height: 16px; flex: none; margin-left: auto; }
+
+@media (pointer: coarse) {
+  button.cdir-switcher,
+  [role="menuitem"].cdir-switcher-option { height: 38px; }
+}
+@media (max-width: 625px) {
+  button.cdir-switcher { max-width: min(172px, calc(100vw - 174px)); padding: 0 4px; }
+  .cdir-shell-divider { margin-inline: 4px; }
+  .cdir-shell header[data-shell-part="header"] > div:last-child { gap: 1px; }
+}
+
+/* A client's picture or initials. */
+.cdir-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1px #1e22430a;
+  font-size: 14.4px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.cdir-mark img { width: 100%; height: 100%; object-fit: cover; }
+.cdir-mark-mini { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; }
+.cdir-mark-panel { width: 46px; height: 46px; }
+.cdir-crop { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cdir-shell *, .cdir-switcher-menu * { transition: none !important; }
+}
