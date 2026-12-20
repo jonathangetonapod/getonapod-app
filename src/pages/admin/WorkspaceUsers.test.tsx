@@ -373,6 +373,17 @@ describe('Workspaces page', () => {
     expect(await screen.findByText('No workspaces yet')).toBeInTheDocument()
   })
 
+  // Resetting an active owner's password puts the row back to Invited. The
+  // workspace is in use, so it gets the guarded close, not the instant delete.
+  it('offers Close, not Delete, for an invited owner who has signed in before', async () => {
+    mockedList.mockResolvedValue([{ ...manualUser, accepted_at: '2026-07-22T00:00:00Z' }])
+    renderPage()
+
+    await openMenu('Acme Workspace')
+    expect(await screen.findByRole('menuitem', { name: 'Close workspace' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete workspace' })).toBeNull()
+  })
+
   it('names the replacement-password rule inside the Issue temporary password dialog', async () => {
     mockedList.mockResolvedValue([{ ...manualUser, invite_expires_at: '2099-01-08T00:00:00Z' }])
     renderPage()

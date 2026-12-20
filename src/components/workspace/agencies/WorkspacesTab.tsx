@@ -166,7 +166,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
         action === 'suspend' ? 'Workspace suspended.'
           : action === 'reactivate' ? 'Workspace unsuspended.'
             : action === 'retry_invite' ? 'Invitation finalized.'
-              : 'Workspace deleted.',
+              : 'Invitation cancelled and workspace archived.',
       )
     },
     onError: (error) => {
@@ -229,8 +229,11 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
   const menuItems = (user: ManagedWorkspaceUser, gates: ReturnType<typeof rowGates>): RowMenuItem[] => {
     const settingsHref = user.workspace?.id ? workspaceModuleHref(selectedWorkspaceBaseHref(user.workspace.id), 'settings') : undefined
     const manual = isTemporaryPasswordAccount(user)
-    // The owner never signed in, so nothing is in the workspace yet: cancelling
-    // the invitation removes it outright, with no 30-day recovery window.
+    // Cancelling the invitation revokes the owner and archives the workspace,
+    // with no typed confirmation and no place in Closed to restore it from.
+    // That is only right for a workspace nobody has ever been inside, and an
+    // Invited row is not proof of that: resetting an active owner's password
+    // puts them back to Invited. accepted_at survives the reset, so it decides.
     const deleteUnusedWorkspace: RowMenuItem = {
       label: 'Delete workspace',
       icon: <Trash2 className="mr-2 h-4 w-4" />,
@@ -244,6 +247,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
       destructive: true,
       onSelect: () => { setCloseName(''); setCloseReason(''); setClosing(user) },
     }
+    const endWorkspace = user.accepted_at ? closeWorkspace : deleteUnusedWorkspace
     const manageUsers: RowMenuItem[] = settingsHref ? [{ label: 'Manage users', icon: <Settings2 className="mr-2 h-4 w-4" />, to: settingsHref }] : []
 
     if (user.status === 'active') {
@@ -269,7 +273,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
           ? { label: 'Retry setup', icon: <RefreshCw className="mr-2 h-4 w-4" />, disabled: gates.manualSetupRetryBlocked, onSelect: () => void issueOwnerCredential(user) }
           : { label: 'Retry invitation', icon: <Send className="mr-2 h-4 w-4" />, disabled: user.invite_reconciliation_pending, onSelect: () => setConfirmation({ user, action: 'retry_invite' }) },
         'divider',
-        deleteUnusedWorkspace,
+        endWorkspace,
       ]
     }
     // Invited or invite expired. A replacement password only exists for an
@@ -279,7 +283,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
         ? [{ label: 'Issue temporary password', icon: <KeyRound className="mr-2 h-4 w-4" />, disabled: gates.rotationBlocked, onSelect: () => setCredentialConfirmation(user) }]
         : []),
       'divider',
-      deleteUnusedWorkspace,
+      endWorkspace,
     ]
   }
 
@@ -537,7 +541,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCrede
                   {confirmation.action === 'suspend' ? `${confirmation.user.email} and their team cannot sign in until you unsuspend it. Nothing is deleted.`
                     : confirmation.action === 'reactivate' ? `${confirmation.user.email} and their team can sign in again.`
                       : confirmation.action === 'retry_invite' ? `This finishes sending the invitation to ${confirmation.user.email}.`
-                        : `The owner never signed in, so the workspace is empty. It is removed now, and ${confirmation.user.email} can no longer use their link or temporary password. You can invite the same email again afterwards.`}
+                        : `${confirmation.user.email} has never signed in. Their invitation is cancelled, so the link or temporary password stops working, and the workspace is archived and leaves this list. It cannot be restored from Closed. You can invite the same email again afterwards.`}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
