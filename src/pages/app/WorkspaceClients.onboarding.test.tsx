@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WorkspaceClients from '@/pages/app/WorkspaceClients'
@@ -147,6 +147,8 @@ describe.each(['tenant', 'selected agency'] as const)('Client onboarding in %s m
     openClientMenu(client.name)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove client' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove client?' })
+    // The dialog first looks for a client intake that would be deleted too.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove client' })).toBeEnabled())
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove client' }))
 
     expect(await screen.findByText('Next: Add your first client')).toBeInTheDocument()

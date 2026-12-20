@@ -30,6 +30,7 @@ import {
   type WorkspaceClientInput,
 } from '@/services/clients'
 import { getAdminWorkspaceView, type AdminWorkspaceView } from '@/services/adminWorkspaces'
+import { archiveOnboardingInstance, listWorkspaceOnboarding, purgeOnboardingInstance } from '@/services/workspaceOnboarding'
 import { workspaceLogoUrl } from '@/lib/workspaceLogo'
 import { openClientPortalPreview, PORTAL_POPUP_BLOCKED_MESSAGE } from '@/lib/clientPortalPreview'
 import { MY_WORKSPACE_BASE_HREF, selectedWorkspaceBaseHref } from '@/lib/workspaceRoutes'
@@ -258,9 +259,39 @@ const WorkspaceClients = ({ platformWorkspaceId }: WorkspaceClientsProps) => {
     },
   })
 
+  /*
+   * A client with a client intake on file cannot be deleted while the intake
+   * exists: the database keeps intake answers until someone purges them on
+   * purpose. So the dialog looks the intakes up, says that removing the client
+   * deletes them too, and on confirmation purges each one (the server's own
+   * archive-then-purge, which also deletes the uploaded files) before the
+   * client. A viewer who cannot read intakes gets the server's refusal instead.
+   */
+  const deletingId = deleting?.id.toLowerCase() || ''
+  const deletingIntakesQuery = useQuery({
+    queryKey: ['workspace-client-removal-intakes', workspaceId.toLowerCase(), deletingId],
+    queryFn: async () => {
+      const { instances } = await listWorkspaceOnboarding(workspaceId, ['instances'])
+      return instances.filter((instance) => instance.client_id.toLowerCase() === deletingId)
+    },
+    enabled: Boolean(workspaceId && deletingId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+  const deletingIntakes = deletingIntakesQuery.data ?? []
   const deleteMutation = useMutation({
     mutationFn: async (client: WorkspaceClient) => {
       if (!workspaceId) throw new Error('Workspace is unavailable.')
+      for (const intake of deletingIntakes) {
+        try {
+          if (!intake.archived_at) await archiveOnboardingInstance(workspaceId, intake.id)
+          await purgeOnboardingInstance(workspaceId, intake.id)
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : 'The intake could not be deleted.'
+          throw new Error(`${client.name} was not removed. Its client intake could not be deleted: ${reason}`)
+        }
+      }
       await deleteWorkspaceClient(workspaceId, client.id)
     },
     onSuccess: async (_data, client) => {
@@ -269,7 +300,12 @@ const WorkspaceClients = ({ platformWorkspaceId }: WorkspaceClientsProps) => {
       setDeleting(null)
       toast.success('Client removed.')
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Unable to remove client.'),
+    onError: (error, client) => {
+      // An intake may already be gone even though the client is not.
+      void invalidateClientCaches(client.id)
+      void deletingIntakesQuery.refetch()
+      toast.error(error instanceof Error ? error.message : 'Unable to remove client.')
+    },
   })
 
   /*
@@ -485,7 +521,13 @@ const WorkspaceClients = ({ platformWorkspaceId }: WorkspaceClientsProps) => {
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setDeleting(null) }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Remove client?</DialogTitle><DialogDescription>This permanently removes {deleting?.name} and may remove connected records. This action cannot be undone.</DialogDescription></DialogHeader>
-          <DialogFooter><Button variant="outline" disabled={deleteMutation.isPending} onClick={() => setDeleting(null)}>Cancel</Button><Button variant="destructive" disabled={deleteMutation.isPending} onClick={() => deleting && deleteMutation.mutate(deleting)}>{deleteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Remove client</Button></DialogFooter>
+          {deletingIntakes.length > 0 && (
+            <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+              {deleting?.name} has {deletingIntakes.length === 1 ? 'a client intake' : `${deletingIntakes.length} client intakes`} on file.
+              Removing the client also permanently deletes {deletingIntakes.length === 1 ? 'that intake' : 'those intakes'}: the answers and any files the client uploaded.
+            </p>
+          )}
+          <DialogFooter><Button variant="outline" disabled={deleteMutation.isPending} onClick={() => setDeleting(null)}>Cancel</Button><Button variant="destructive" disabled={deleteMutation.isPending || deletingIntakesQuery.isLoading} onClick={() => deleting && deleteMutation.mutate(deleting)}>{(deleteMutation.isPending || deletingIntakesQuery.isLoading) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{deletingIntakes.length > 0 ? 'Remove client and intake' : 'Remove client'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </WorkspaceLayout>

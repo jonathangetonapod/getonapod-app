@@ -339,6 +339,18 @@ function rpcError(error: { message?: string; details?: string | null }): never {
   ) {
     throw new HttpError(403, 'WORKSPACE_ACCESS_REQUIRED', 'Active workspace access is required')
   }
+  // Removing a client is refused while records that must outlive an accident
+  // still name it (its client intake is kept on purpose). Said plainly, with
+  // the way out, instead of an unexplained server error.
+  if (message.includes('violates foreign key constraint') && message.includes('on table "clients"')) {
+    throw new HttpError(
+      409,
+      'CLIENT_HAS_RECORDS',
+      message.includes('workspace_onboarding_instances')
+        ? 'This client has a client intake on file, so it cannot be removed. Archive the client instead to take it out of your active list.'
+        : 'This client has records that depend on it, so it cannot be removed. Archive the client instead to take it out of your active list.',
+    )
+  }
   if (message.includes('not found')) {
     throw new HttpError(404, 'CLIENT_NOT_FOUND', 'Workspace client not found')
   }

@@ -16,6 +16,7 @@ import {
   updateWorkspaceClient,
   type WorkspaceClient,
 } from '@/services/clients'
+import { archiveOnboardingInstance, listWorkspaceOnboarding, purgeOnboardingInstance } from '@/services/workspaceOnboarding'
 
 // Radix menus open from the keyboard in jsdom, which has no pointer events.
 function openMenu(trigger: HTMLElement) {
@@ -45,6 +46,11 @@ vi.mock('@/services/clients', () => ({
   updateWorkspaceClient: vi.fn(),
 }))
 vi.mock('@/services/clientPodcastSystem', () => ({ getWorkspaceClientPodcastSystem: vi.fn() }))
+vi.mock('@/services/workspaceOnboarding', () => ({
+  listWorkspaceOnboarding: vi.fn(),
+  archiveOnboardingInstance: vi.fn(),
+  purgeOnboardingInstance: vi.fn(),
+}))
 // The brief editor has its own tests; here it stands in as the thing the panel hosts.
 vi.mock('@/components/workspace/client/ClientHostBriefCard', () => ({
   ClientHostBriefCard: (props: { clientId: string; canManage: boolean; onSaved: () => Promise<unknown>; onDirtyChange?: (dirty: boolean) => void }) => (
@@ -62,6 +68,9 @@ const mockedDelete = vi.mocked(deleteWorkspaceClient)
 const mockedList = vi.mocked(getWorkspaceClients)
 const mockedUpdate = vi.mocked(updateWorkspaceClient)
 const mockedDetail = vi.mocked(getWorkspaceClientDetail)
+const mockedIntakes = vi.mocked(listWorkspaceOnboarding)
+const mockedArchiveIntake = vi.mocked(archiveOnboardingInstance)
+const mockedPurgeIntake = vi.mocked(purgeOnboardingInstance)
 const mockedPipeline = vi.mocked(getWorkspaceClientPodcastSystem)
 
 const workspaceId = '11111111-1111-4111-8111-111111111111'
@@ -125,6 +134,9 @@ describe('WorkspaceClients tenant mode', () => {
     mockedCreate.mockResolvedValue({ ...client, id: '44444444-4444-4444-8444-444444444444' })
     mockedUpdate.mockResolvedValue(client)
     mockedDelete.mockResolvedValue(undefined)
+    mockedIntakes.mockResolvedValue({ instances: [] } as never)
+    mockedArchiveIntake.mockResolvedValue({} as never)
+    mockedPurgeIntake.mockResolvedValue({} as never)
     mockedDetail.mockResolvedValue({
       workspace: { id: workspaceId, name: 'Tenant Workspace' },
       viewer_role: 'owner',
@@ -497,10 +509,57 @@ describe('WorkspaceClients tenant mode', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove client' }))
     const dialog = screen.getByRole('dialog')
     expect(within(dialog).getByText(/permanently removes Tenant Client/i)).toBeInTheDocument()
+    // The dialog first looks for a client intake that would be deleted too.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove client' })).toBeEnabled())
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove client' }))
 
     await waitFor(() => {
       expect(mockedDelete).toHaveBeenCalledWith(workspaceId, client.id)
     })
+    expect(mockedPurgeIntake).not.toHaveBeenCalled()
+  })
+
+  // The database refuses to delete a client whose intake is on file, so the
+  // dialog says the intake goes too and purges it first, the server's way.
+  it('warns that a client intake is deleted too, then purges it before the client', async () => {
+    const order: string[] = []
+    mockedIntakes.mockResolvedValue({
+      instances: [
+        { id: 'intake-open', client_id: client.id, archived_at: null },
+        { id: 'intake-archived', client_id: client.id.toUpperCase(), archived_at: '2026-08-01T00:00:00.000Z' },
+        { id: 'intake-other', client_id: '99999999-9999-4999-8999-999999999999', archived_at: null },
+      ],
+    } as never)
+    mockedArchiveIntake.mockImplementation(async (_workspace, id) => { order.push(`archive ${id}`); return {} as never })
+    mockedPurgeIntake.mockImplementation(async (_workspace, id) => { order.push(`purge ${id}`); return {} as never })
+    mockedDelete.mockImplementation(async () => { order.push('delete client') })
+    renderPage()
+    await screen.findByText('Tenant Client')
+
+    openClientMenu('Tenant Client')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove client' }))
+    const dialog = screen.getByRole('dialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tenant Client has 2 client intakes on file.')
+    expect(mockedIntakes).toHaveBeenCalledWith(workspaceId, ['instances'])
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove client and intake' }))
+
+    await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith(workspaceId, client.id))
+    expect(order).toEqual(['archive intake-open', 'purge intake-open', 'purge intake-archived', 'delete client'])
+  })
+
+  it('keeps the client when its intake cannot be deleted, and says why', async () => {
+    mockedIntakes.mockResolvedValue({ instances: [{ id: 'intake-open', client_id: client.id, archived_at: null }] } as never)
+    mockedPurgeIntake.mockRejectedValue(new Error('Owner or administrator access is required'))
+    renderPage()
+    await screen.findByText('Tenant Client')
+
+    openClientMenu('Tenant Client')
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove client' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Remove client and intake' }))
+
+    await waitFor(() => expect(mockedPurgeIntake).toHaveBeenCalledWith(workspaceId, 'intake-open'))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove client and intake' })).toBeEnabled())
+    expect(mockedDelete).not.toHaveBeenCalled()
   })
 })
