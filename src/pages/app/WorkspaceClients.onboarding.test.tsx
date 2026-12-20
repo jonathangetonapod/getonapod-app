@@ -133,7 +133,7 @@ describe.each(['tenant', 'selected agency'] as const)('Client onboarding in %s m
 
     expect(await screen.findByText('Next: Set the email clients reply to')).toBeInTheDocument()
     expect(screen.queryByText('Next: Add your first client')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: `Open ${client.name}` })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `Open ${client.name}` })).toBeInTheDocument()
     expect(queryClient.getQueryData(['setup-checklist', workspaceId, 'clients'])).toEqual([client])
     expect(queryClient.getQueryData(otherChecklistKey)).toEqual(otherClients)
     expect(queryClient.getQueryState(otherChecklistKey)?.isInvalidated).toBe(false)
@@ -145,7 +145,7 @@ describe.each(['tenant', 'selected agency'] as const)('Client onboarding in %s m
     const queryClient = renderPage(mode, [client])
     expect(await screen.findByText('Next: Set the email clients reply to')).toBeInTheDocument()
     openClientMenu(client.name)
-    fireEvent.click(await screen.findByRole('menuitem', { name: `Remove ${client.name}` }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove client' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove client?' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove client' }))
 

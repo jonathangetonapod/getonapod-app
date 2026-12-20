@@ -355,9 +355,11 @@ interface SetupChecklistProps {
   review?: boolean
   /** Show every step even when only one is left (otherwise it folds to one line). */
   startExpanded?: boolean
+  /** Render nothing once every required step is done, instead of a "Setup complete" bar. */
+  hideWhenComplete?: boolean
 }
 
-export const SetupChecklist = ({ workspaceId, baseHref, canManage, onAddClient, review = false, startExpanded = false }: SetupChecklistProps) => {
+export const SetupChecklist = ({ workspaceId, baseHref, canManage, onAddClient, review = false, startExpanded = false, hideWhenComplete = false }: SetupChecklistProps) => {
   const queryClient = useQueryClient()
   const [dismissed, setDismissed] = useState(() => readDismissed(workspaceId))
   // Nearly done, the card is one line so the client list is the first thing
@@ -380,6 +382,7 @@ export const SetupChecklist = ({ workspaceId, baseHref, canManage, onAddClient, 
   const clientDone = progress.steps.some((step) => step.key === 'client' && step.done && !step.unknown)
 
   if (!canManage || (!review && dismissed && progress.complete)) return null
+  if (hideWhenComplete && !review && !progress.loading && progress.complete) return null
   if (progress.loading) return <div role="status" className="flex items-center gap-2 rounded-lg border p-5 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Checking workspace setup…</div>
 
   const dismiss = () => {

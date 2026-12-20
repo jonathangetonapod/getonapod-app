@@ -100,19 +100,24 @@ describe('AdminWorkspaceClients', () => {
   it('shows a native, manageable workspace for the platform owner', async () => {
     renderPage(`/app/workspaces/${workspaceId}/clients`)
 
-    expect(await screen.findByText('Clients in Acme Workspace')).toBeInTheDocument()
-    expect(screen.getByText('Acme Client')).toBeInTheDocument()
+    expect(await screen.findByText('Acme Client')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Clients' })).toBeInTheDocument()
+    // The tenant strip names the workspace being viewed.
+    expect(screen.getByTestId('platform-tenant-strip')).toHaveTextContent('Acme Workspace')
     expect(screen.queryByText(/admin preview/i)).not.toBeInTheDocument()
-    expect(screen.getByText('Your clients')).toBeInTheDocument()
     expect(screen.getByText('admin@example.com')).toBeInTheDocument()
     expect(screen.getByText('platform owner')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /add client/i })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Edit Acme Client' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'More actions for Acme Client' })).toBeEnabled()
-    expect(screen.getByRole('link', { name: 'Open Acme Client' })).toHaveAttribute(
+    // Edit, the full record and the lifecycle steps sit behind the row menu.
+    const menu = screen.getByRole('button', { name: 'More actions for Acme Client' })
+    menu.focus()
+    fireEvent.keyDown(menu, { key: 'Enter', code: 'Enter' })
+    expect(screen.getByRole('menuitem', { name: 'Edit client' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Open full record' })).toHaveAttribute(
       'href',
       `/app/workspaces/${workspaceId}/clients/${workspaceView().clients[0].id}`,
     )
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape', code: 'Escape' })
     expect(screen.queryByText('Research')).not.toBeInTheDocument()
     // Sign out lives in the menu on the person's avatar.
     expect(screen.getByRole('button', { name: /^Account menu: / })).toBeEnabled()

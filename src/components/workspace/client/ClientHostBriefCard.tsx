@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Accordion } from '@/components/ui/accordion'
@@ -29,6 +29,8 @@ interface ClientHostBriefCardProps {
   /** e.g. " · 2 credits", or empty on the workspace's own key. */
   generateCostSuffix: string
   onSaved: () => Promise<unknown>
+  /** Told whenever a section holds text that differs from what is saved. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 const REQUIRED_FIELDS = CLIENT_SDR_PROFILE_FIELD_DEFINITIONS.filter((field) => field.core)
@@ -49,6 +51,7 @@ export const ClientHostBriefCard = ({
   canManage,
   generateCostSuffix,
   onSaved,
+  onDirtyChange,
 }: ClientHostBriefCardProps) => {
   const saved = normalizeClientSdrProfile(profile)
   const status = clientBriefStatus(saved, approvedFields)
@@ -61,6 +64,12 @@ export const ClientHostBriefCard = ({
 
   const valueOf = (field: ClientSdrProfileField) => edits[field] ?? saved[field]
   const isDirty = (field: ClientSdrProfileField) => edits[field] !== undefined && edits[field]!.trim() !== saved[field]
+  const anyDirty = CLIENT_SDR_PROFILE_FIELD_DEFINITIONS.some((field) => isDirty(field.id))
+  // A host that can close around this card (the Clients details panel) asks
+  // before discarding unsaved text.
+  useEffect(() => {
+    onDirtyChange?.(anyDirty)
+  }, [anyDirty, onDirtyChange])
 
   const saveSection = async (field: ClientSdrProfileField, approve: boolean) => {
     if (!canManage || busyField || generating) return
