@@ -289,6 +289,8 @@ describe('WorkspaceClients tenant mode', () => {
   it('pauses, resumes and restores by saving only the status', async () => {
     mockedList.mockResolvedValue([client, pausedClient, archivedClient])
     mockedUpdate.mockResolvedValue({ ...client, status: 'paused' })
+    const records = [client, pausedClient, archivedClient]
+    mockedDetail.mockImplementation(async (_workspace, id) => ({ client: records.find((entry) => entry.id === id) }) as never)
     renderPage()
     await screen.findByText('Tenant Client')
 
@@ -312,6 +314,34 @@ describe('WorkspaceClients tenant mode', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
     await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(workspaceId, archivedClient.id, expect.objectContaining({ status: 'active' })))
+  })
+
+  it('saves a status change over the record as it stands now, not the copy in the list', async () => {
+    mockedList.mockResolvedValue([client])
+    mockedDetail.mockResolvedValue({ client: { ...client, email: 'newer@example.com', notes: 'Edited by a teammate.' } } as never)
+    mockedUpdate.mockResolvedValue({ ...client, status: 'paused' })
+    renderPage()
+    await screen.findByText('Tenant Client')
+
+    openClientMenu('Tenant Client')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pause client' }))
+    await waitFor(() => expect(mockedUpdate).toHaveBeenCalledWith(workspaceId, client.id, expect.objectContaining({
+      email: 'newer@example.com',
+      notes: 'Edited by a teammate.',
+      status: 'paused',
+    })))
+  })
+
+  it('leaves a client alone when its status moved since the list was drawn', async () => {
+    mockedList.mockResolvedValue([client])
+    mockedDetail.mockResolvedValue({ client: { ...client, status: 'churned' } } as never)
+    renderPage()
+    await screen.findByText('Tenant Client')
+
+    openClientMenu('Tenant Client')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pause client' }))
+    await waitFor(() => expect(mockedList.mock.calls.length).toBeGreaterThan(1))
+    expect(mockedUpdate).not.toHaveBeenCalled()
   })
 
   it('searches by every word typed and recovers from an empty result', async () => {

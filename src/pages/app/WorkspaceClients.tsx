@@ -22,6 +22,7 @@ import { normalizeWorkingClientId } from '@/lib/workingClient'
 import {
   createWorkspaceClient,
   deleteWorkspaceClient,
+  getWorkspaceClientDetail,
   getWorkspaceClients,
   updateWorkspaceClient,
   type ClientPortalEnableStatus,
@@ -272,20 +273,27 @@ const WorkspaceClients = ({ platformWorkspaceId }: WorkspaceClientsProps) => {
   })
 
   /*
-   * Pause, resume, archive and restore are the client's stored status, saved
-   * through the same update the edit dialog uses with every other field left
-   * as it is. Undo is that same update with the status the client had before.
+   * Pause, resume, archive and restore are the client's stored status. The
+   * only update the server offers writes the whole record, and a changed email
+   * resets the client's portal, so the record is read again first and sent
+   * back as it stands now with the new status. The list's copy may be older
+   * than a teammate's edit. A client whose status has moved since the row was
+   * drawn is left alone: the person asked to change what they were shown.
    */
   const statusMutation = useMutation({
     mutationFn: async ({ client, status }: StatusChange) => {
       if (!workspaceId) throw new Error('Workspace is unavailable.')
+      const { client: current } = await getWorkspaceClientDetail(workspaceId, client.id)
+      if (current.status !== client.status) {
+        throw new Error(`${current.name} was changed by someone else. The list has been refreshed.`)
+      }
       return updateWorkspaceClient(workspaceId, client.id, {
-        name: client.name,
-        email: client.email || '',
-        contact_person: client.contact_person || '',
-        linkedin_url: client.linkedin_url || '',
-        website: client.website || '',
-        notes: client.notes || '',
+        name: current.name,
+        email: current.email || '',
+        contact_person: current.contact_person || '',
+        linkedin_url: current.linkedin_url || '',
+        website: current.website || '',
+        notes: current.notes || '',
         status,
       })
     },
@@ -304,7 +312,10 @@ const WorkspaceClients = ({ platformWorkspaceId }: WorkspaceClientsProps) => {
         },
       })
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Unable to update the client.'),
+    onError: (error, { client }) => {
+      void invalidateClientCaches(client.id)
+      toast.error(error instanceof Error ? error.message : 'Unable to update the client.')
+    },
   })
   const setClientStatus = (client: WorkspaceClient, status: WorkspaceClient['status']) => {
     if (!managementEnabled || statusMutation.isPending || client.status === status) return
