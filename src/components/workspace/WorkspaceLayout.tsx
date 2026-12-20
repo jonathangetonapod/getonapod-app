@@ -755,25 +755,42 @@ export const WorkspaceLayout = ({
     setWorkingClientId(null)
   }, [headerDrivesAddress, requestedClientId, user?.id, workingClientId, workingClientWorkspaceId])
 
-  const handleWorkingClientChange = (value: string | null) => {
+  /*
+   * Choosing in the header always goes somewhere the choice can be seen. On a
+   * page that filters by the address the address changes; on any other page a
+   * client opens that client's Pipeline, because storing the choice alone
+   * changed nothing on screen and read as a broken control. All clients on a
+   * client's page goes back to the Clients list. A row's own "set as working
+   * client" (fromHeader false) only stores the choice: the row is then marked.
+   */
+  const changeWorkingClient = (value: string | null, fromHeader: boolean) => {
     const next = value === null || value === ALL_CLIENTS ? null : normalizeWorkingClientId(value)
     writeWorkingClient(workingClientWorkspaceId, user?.id, next)
     setWorkingClientId(next)
-    if (!headerDrivesAddress) return
-    if (clientInPath) {
-      // Another client's campaign, or back to the list; the open page's tabs
-      // and filters belong to the client it was showing.
-      navigate(next ? `${clientInPathHref}/${next}` : clientInPathHref)
+    if (!fromHeader) return
+    if (next === null) {
+      if (currentSegmentReadsClient) navigate(`${baseHref}/clients`)
       return
     }
-    const params = new URLSearchParams(location.search)
-    if (next) params.set('client', next)
-    else params.delete('client')
-    // A linked show belongs to the client it was opened under.
-    params.delete('podcast')
-    const search = params.toString()
-    navigate({ pathname: location.pathname, search: search ? `?${search}` : '' })
+    if (clientInPath) {
+      // Another client's campaign; the open page's tabs and filters belong to
+      // the client it was showing.
+      navigate(`${clientInPathHref}/${next}`)
+      return
+    }
+    if (headerDrivesAddress) {
+      const params = new URLSearchParams(location.search)
+      params.set('client', next)
+      // A linked show belongs to the client it was opened under.
+      params.delete('podcast')
+      navigate({ pathname: location.pathname, search: `?${params.toString()}` })
+      return
+    }
+    // The advanced finder reads ?client= once on arrival and keeps its own picker.
+    if (currentSegmentReadsClient) return
+    navigate(`${baseHref}/client-podcast-system?client=${next}`)
   }
+  const handleWorkingClientChange = (value: string | null) => changeWorkingClient(value, true)
 
   useLayoutEffect(() => {
     const navigation = navigationRef.current
@@ -881,7 +898,10 @@ export const WorkspaceLayout = ({
   }
 
   // Rebuilt each render on purpose: the handler reads the address it rewrites.
-  const workingClientSelection = { workingClientId, setWorkingClient: handleWorkingClientChange }
+  const workingClientSelection = {
+    workingClientId,
+    setWorkingClient: (clientId: string | null) => changeWorkingClient(clientId, false),
+  }
 
   /*
    * The directory shell's one toggle: it opens the drawer where the sidebar is

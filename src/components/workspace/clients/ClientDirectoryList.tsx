@@ -163,13 +163,15 @@ const ClientRecord = ({ client, actions, layout }: ClientRecordProps) => {
     if (window.getSelection()?.toString()) return
     actions.open(client, 'overview')
   }
+  const isWorking = actions.workingClientId === client.id.toLowerCase()
   const identity = (
-    <button type="button" className="cdir-identity" title={client.name} aria-label={`Open ${client.name}`} onClick={() => actions.open(client, 'overview')}>
+    <button type="button" className="cdir-identity" title={client.name} aria-label={isWorking ? `Open ${client.name}, working client` : `Open ${client.name}`} onClick={() => actions.open(client, 'overview')}>
       <ClientMark name={client.name} />
       <span className="cdir-crop">
         <strong>{client.name}</strong>
         <small>{displayClientWebsite(client.website) || 'No website'}</small>
       </span>
+      {isWorking && <span className="cdir-working" title="The client chosen in the header">Working</span>}
     </button>
   )
   const person = (
@@ -184,14 +186,14 @@ const ClientRecord = ({ client, actions, layout }: ClientRecordProps) => {
   const more = <ClientMoreMenu client={client} actions={actions} />
 
   return layout === 'grid' ? (
-    <article className="cdir-record cdir-tile" data-client-id={client.id} onClick={openFromRow}>
+    <article className="cdir-record cdir-tile" data-client-id={client.id} data-working={isWorking || undefined} onClick={openFromRow}>
       <div className="cdir-spread">{identity}{more}</div>
       {person}
       <div className="cdir-spread">{badge}{meter}</div>
       {next}
     </article>
   ) : (
-    <article className="cdir-record cdir-row" data-client-id={client.id} onClick={openFromRow}>
+    <article className="cdir-record cdir-row" data-client-id={client.id} data-working={isWorking || undefined} onClick={openFromRow}>
       {identity}{person}{badge}{meter}{next}{more}
     </article>
   )

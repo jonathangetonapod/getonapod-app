@@ -63,6 +63,8 @@ export const ClientSwitcher = ({
           <DropdownMenuItem
             className="cdir-switcher-option"
             data-current={workingClientId === null}
+            aria-label="All clients"
+            aria-current={workingClientId === null ? 'true' : undefined}
             onSelect={() => choose(null, '')}
           >
             <span className="cdir-crop">All clients</span>

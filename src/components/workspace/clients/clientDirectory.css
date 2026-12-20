@@ -277,6 +277,20 @@
 .cdir-record { min-height: 79px; font-size: 14px; cursor: pointer; transition: background 0.13s; }
 .cdir-row.cdir-record { border-top: 1px solid var(--cdir-line); }
 .cdir-record:hover, .cdir-record:focus-within { background: #fafaff; }
+/* The working client chosen in the header: a rule down the row's edge and a word beside the name. */
+.cdir-record[data-working] { background: #f8f6ff; box-shadow: inset 3px 0 0 var(--cdir-primary); }
+.cdir-record[data-working]:hover, .cdir-record[data-working]:focus-within { background: #f3f0ff; }
+.cdir-working {
+  flex: none;
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eeeaff;
+  color: var(--cdir-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
 .cdir-identity { display: flex; align-items: center; gap: 12px; min-width: 0; text-align: left; }
 button.cdir-identity { padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 button.cdir-identity:hover { color: var(--cdir-primary); }

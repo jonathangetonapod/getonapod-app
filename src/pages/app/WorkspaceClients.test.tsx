@@ -465,12 +465,17 @@ describe('WorkspaceClients tenant mode', () => {
 
     expect(await screen.findByRole('button', { name: 'Working client, Tenant Client' })).toBeInTheDocument()
     expect(window.localStorage.getItem(workingClientStorageKey(workspaceId, userId))).toBe(client.id)
+    // Chosen from the row, the page stays where it is and marks that row.
+    const marked = screen.getByRole('button', { name: 'Open Tenant Client, working client' })
+    expect(within(marked).getByText('Working')).toBeInTheDocument()
+    expect(marked.closest('article')).toHaveAttribute('data-working', 'true')
 
     openMenu(screen.getByRole('button', { name: 'Working client, Tenant Client' }))
     expect(screen.getByRole('menuitem', { name: 'Add client' })).toHaveAttribute('href', '/app/clients?new=1')
     fireEvent.click(screen.getByRole('menuitem', { name: 'All clients' }))
     expect(await screen.findByRole('button', { name: 'Working client, All clients' })).toBeInTheDocument()
     expect(window.localStorage.getItem(workingClientStorageKey(workspaceId, userId))).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open Tenant Client' }).closest('article')).not.toHaveAttribute('data-working')
   })
 
   it('lists incomplete host briefs under the bell and opens one', async () => {

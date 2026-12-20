@@ -319,7 +319,7 @@ describe('WorkspaceLayout', () => {
    * not are left alone, so no page carries a parameter it ignores.
    */
   it('opens every client-scoped module on the working client', async () => {
-    renderLayout()
+    renderWithLocation('/app/clients')
 
     const navigation = screen.getByRole('navigation', { name: 'Workspace navigation' })
     const combobox = await screen.findByRole('combobox', { name: 'Working client' })
@@ -328,6 +328,9 @@ describe('WorkspaceLayout', () => {
 
     chooseWorkingClient('Dallas Fontaine')
 
+    // Storing the choice alone changed nothing on the Clients page, so the
+    // header opens the client's Pipeline, where the choice can be seen.
+    expect(screen.getByTestId('location')).toHaveTextContent(`/app/client-podcast-system?client=${clientId}`)
     expect(combobox).toHaveTextContent('Dallas Fontaine')
     expect(readWorkingClient(workspaceId, ownerUserId)).toBe(clientId)
     expect(within(navigation).getByRole('link', { name: 'Podcast Finder' })).toHaveAttribute('href', `/app/podcast-finder?client=${clientId}`)
@@ -337,15 +340,33 @@ describe('WorkspaceLayout', () => {
     expect(within(navigation).getByRole('link', { name: 'Clients' })).toHaveAttribute('href', '/app/clients')
     expect(within(navigation).getByRole('link', { name: 'Relationships' })).toHaveAttribute('href', '/app/relationships')
     expect(within(navigation).getByRole('link', { name: 'Client intake' })).toHaveAttribute('href', `/app/onboarding?client=${clientId}`)
-    expect(within(navigation).getByRole('link', { name: 'Clients' })).toHaveAttribute('aria-current', 'page')
+    expect(within(navigation).getByRole('link', { name: 'Pipeline' })).toHaveAttribute('aria-current', 'page')
 
     chooseWorkingClient('All clients')
 
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
     expect(combobox).toHaveTextContent('All clients')
     expect(readWorkingClient(workspaceId, ownerUserId)).toBeNull()
     expect(within(navigation).getByRole('link', { name: 'Podcast Finder' })).toHaveAttribute('href', '/app/podcast-finder')
     expect(within(navigation).getByRole('link', { name: 'Client Campaigns' })).toHaveAttribute('href', '/app/client-campaigns')
   })
+
+  // From a page with no client filter of its own, the header leads to the
+  // chosen client's Pipeline; All clients there changes nothing to show.
+  it.each(['/app/mailboxes', '/app/relationships', '/app/university', '/app/replies', '/app/prospects'])(
+    'opens the chosen client\'s Pipeline from %s, and stays put on All clients',
+    async (path) => {
+      renderWithLocation(path)
+      await screen.findByRole('combobox', { name: 'Working client' })
+      await waitFor(() => expect(mockedClients).toHaveBeenCalled())
+
+      chooseWorkingClient('All clients')
+      expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${path}$`, 'u'))
+
+      chooseWorkingClient('Dallas Fontaine')
+      expect(screen.getByTestId('location')).toHaveTextContent(`/app/client-podcast-system?client=${clientId}`)
+    },
+  )
 
   it('offers only active clients and remembers the choice for the tab', async () => {
     writeWorkingClient(workspaceId, ownerUserId, otherClientId)
@@ -391,7 +412,7 @@ describe('WorkspaceLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/app/client-podcast-system?client=${clientId}`)
 
     chooseWorkingClient('All clients')
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/client-podcast-system$/u)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
     expect(readWorkingClient(workspaceId, ownerUserId)).toBeNull()
   })
 
@@ -406,7 +427,7 @@ describe('WorkspaceLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/app/podcast-database?q=founders&client=${clientId}`)
 
     chooseWorkingClient('All clients')
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/podcast-database\?q=founders$/u)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
   })
 
   // A paused client's record links to their Pipeline. The header has to name
@@ -442,7 +463,7 @@ describe('WorkspaceLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/app/client-campaigns?client=${clientId}`)
 
     chooseWorkingClient('All clients')
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/client-campaigns$/u)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
   })
 
   it('names the client whose campaign is open, and moves between campaigns', async () => {
@@ -456,7 +477,7 @@ describe('WorkspaceLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^/app/client-campaigns/${clientId}$`, 'u'))
 
     chooseWorkingClient('All clients')
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/client-campaigns$/u)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
   })
 
   it('leaves the address alone on a module that reads the client only on arrival', async () => {
@@ -497,7 +518,7 @@ describe('WorkspaceLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/app/podcast-finder?client=${clientId}`)
 
     chooseWorkingClient('All clients')
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/podcast-finder$/u)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/clients$/u)
   })
 
   it('drops a working client that is no longer active', async () => {
