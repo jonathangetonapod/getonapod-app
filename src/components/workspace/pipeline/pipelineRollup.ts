@@ -35,6 +35,14 @@ export interface PipelineAction {
   blocking: boolean
   /** Days past the date this step was due; set only when it is late. */
   overdueDays?: number
+  /** The day this step is for (YYYY-MM-DD): a recording or a release. Undated work has none. */
+  due?: string
+  /** The row's short context: the date, or what is waiting. */
+  reason: string
+  /** The shortlist row the action is about, for its artwork and its panel. */
+  item?: ClientPodcastSystemItem
+  /** Recording prep that is not marked sent, on a date that has not passed. */
+  prep?: boolean
   target: ActionTarget
 }
 
@@ -84,6 +92,26 @@ export function daysPast(value: string | null | undefined, today: string): numbe
 
 const daysLate = (days: number) => `${plural(days, 'day', 'days')} overdue`
 
+const dayOnly = (value: string | null | undefined): string | undefined => {
+  const day = (value || '').slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/u.test(day) ? day : undefined
+}
+
+/** A day as the queue says it: Today, Tomorrow, or "Dec 23" (with the year once it differs). */
+export function relativeDay(value: string | null | undefined, today: string): string {
+  const day = dayOnly(value)
+  if (!day) return 'No date'
+  const distance = Math.round((Date.parse(`${day}T00:00:00.000Z`) - Date.parse(`${today.slice(0, 10)}T00:00:00.000Z`)) / DAY_MS)
+  if (distance === 0) return 'Today'
+  if (distance === 1) return 'Tomorrow'
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00.000Z`))
+}
+
 /*
  * A date that has passed is not today's work as it was first described. A
  * recording three months gone is not "prep not sent", it is a booking nobody
@@ -109,6 +137,8 @@ export function clientActions(
       detail: `${plural(issues.length, 'podcast record needs', 'podcast records need')} review before more outreach.`,
       verb: `Review ${plural(issues.length, 'record', 'records')}`,
       blocking: true,
+      reason: `${plural(issues.length, 'record needs', 'records need')} review before more outreach`,
+      item: issues[0],
       target: { kind: 'item', itemId: issues[0].id },
     })
   }
@@ -130,6 +160,11 @@ export function clientActions(
       verb: publishDate ? 'Add episode link' : 'Confirm publish date',
       blocking: false,
       ...(late > 0 ? { overdueDays: late } : {}),
+      ...(dayOnly(publishDate) ? { due: dayOnly(publishDate) } : {}),
+      reason: !publishDate
+        ? 'Recorded · no release date'
+        : late > 0 ? `${daysLate(late)} · was due live ${relativeDay(publishDate, today)}` : `Goes live ${relativeDay(publishDate, today).replace(/^T/u, 't')}`,
+      item,
       target: { kind: 'item', itemId: item.id },
     })
   }
@@ -148,9 +183,15 @@ export function clientActions(
       detail: late > 0
         ? `${daysLate(late)}. Recording was set for ${formattedDate(recording)}. Mark it recorded, or reschedule.`
         : recording ? `Booked for ${formattedDate(recording)}. Prep is not marked sent.` : 'Booked. Prep is not marked sent.',
-      verb: late > 0 ? 'Update booking' : 'Prep the client',
+      verb: late > 0 ? 'Update booking' : 'Prep client',
       blocking: false,
       ...(late > 0 ? { overdueDays: late } : {}),
+      ...(dayOnly(recording) ? { due: dayOnly(recording) } : {}),
+      reason: late > 0
+        ? `${daysLate(late)} · was set for ${relativeDay(recording, today)}`
+        : recording ? `Records ${relativeDay(recording, today).replace(/^T/u, 't')}` : 'Booked · no recording date',
+      item,
+      ...(late === 0 ? { prep: true } : {}),
       target: { kind: 'item', itemId: item.id },
     })
   }
@@ -162,8 +203,9 @@ export function clientActions(
       client,
       title: `${plural(awaitingReview.length, 'podcast', 'podcasts')} waiting on ${possessive(client.name)} review`,
       detail: 'One batch on the client’s approval list.',
-      verb: 'Open review batch',
+      verb: 'Review shows',
       blocking: false,
+      reason: `${plural(awaitingReview.length, 'podcast', 'podcasts')} to review`,
       target: { kind: 'record', tab: 'shortlist', filter: 'not_reviewed' },
     })
   }
@@ -176,6 +218,7 @@ export function clientActions(
       detail: 'The client sent their intake for review.',
       verb: 'Review onboarding',
       blocking: false,
+      reason: 'Intake submitted for review',
       target: { kind: 'record', tab: 'intake' },
     })
   }
@@ -188,7 +231,9 @@ export function clientActions(
       detail: 'Start a focused shortlist for this client.',
       verb: 'Add podcasts',
       blocking: false,
-      target: { kind: 'record', tab: 'shortlist' },
+      reason: 'Start a shortlist',
+      // Podcast Finder with this client already chosen, so a show can only land on their list.
+      target: { kind: 'href', href: `${baseHref}/podcast-finder?client=${encodeURIComponent(client.id)}` },
     })
   }
   return actions
@@ -227,7 +272,7 @@ export function buildClientRollup(
   }
 }
 
-/** The portfolio stats double as filters on the client list. */
+/** The five portfolio stats. */
 export type PipelineKpi = 'active' | 'attention' | 'conversations' | 'recordings' | 'published'
 
 export const PIPELINE_KPI_LABELS: Record<PipelineKpi, string> = {
@@ -238,13 +283,32 @@ export const PIPELINE_KPI_LABELS: Record<PipelineKpi, string> = {
   published: 'Published episodes',
 }
 
-export function matchesKpi(rollup: ClientRollup, kpi: PipelineKpi): boolean {
-  const active = rollup.client.status === 'active'
-  if (kpi === 'active') return active
-  if (kpi === 'attention') return rollup.needsAttention
-  if (kpi === 'conversations') return active && rollup.conversations > 0
-  if (kpi === 'recordings') return active && rollup.upcomingRecordings > 0
-  return rollup.published > 0
+/*
+ * The records behind each portfolio stat, by the same rules that count them,
+ * so a number and the list it opens can never disagree.
+ */
+export function conversationItems(rollup: ClientRollup): ClientPodcastSystemItem[] {
+  return rollup.items.filter((item) => !item.terminal && item.stage === 'conversation')
+}
+
+export function upcomingRecordingItems(rollup: ClientRollup, today: string): ClientPodcastSystemItem[] {
+  return rollup.items.filter((item) => (
+    !item.terminal && Boolean(item.booking?.recording_date) && item.booking!.recording_date! >= today
+  ))
+}
+
+export function publishedItems(rollup: ClientRollup): ClientPodcastSystemItem[] {
+  return rollup.items.filter((item) => item.stage === 'published')
+}
+
+/** The shortlist rows behind one funnel count on a client. */
+export function stageItems(rollup: ClientRollup, key: FunnelStage['key']): ClientPodcastSystemItem[] {
+  const open = rollup.items.filter((item) => !item.terminal)
+  if (key === 'podcasts') return rollup.items
+  if (key === 'review') return open.filter((item) => item.stage === 'awaiting_review')
+  if (key === 'approved') return open.filter((item) => ['approved', 'contact_needed', 'research_needed', 'ready'].includes(item.stage))
+  if (key === 'outreach') return open.filter((item) => item.stage === 'outreach')
+  return rollup.items.filter((item) => item.booking && item.booking.status !== 'cancelled')
 }
 
 /** "Need attention" is the queue's own length, so the two can never disagree. */
@@ -259,25 +323,37 @@ export function kpiCounts(rollups: ClientRollup[], queue: PipelineAction[]): Rec
   }
 }
 
-/** Every action across clients: issues, recorded, booked, review batches, then client work. */
+/*
+ * Every action across clients, in the order it is due. A blocking issue leads,
+ * since nothing after it can move. Dated work follows by its own day, earliest
+ * first, so a recording tomorrow is ahead of one next week whoever the client
+ * is and a date already passed is ahead of both. Work with no date comes last,
+ * by kind and then by the client left longest. Every tie ends on the row's id,
+ * so the order never shuffles between renders.
+ */
 export function actionQueue(rollups: ClientRollup[]): PipelineAction[] {
   const lastActivity = new Map(rollups.map((rollup) => [rollup.client.id, rollup.lastActivityAt || '']))
+  const group = (action: PipelineAction) => (action.blocking ? 0 : action.due ? 1 : 2)
   return rollups
     .flatMap((rollup) => rollup.actions)
     .sort((left, right) => (
-      KIND_RANK[left.kind] - KIND_RANK[right.kind]
-      // Within a kind, the latest overdue row first, then the rest.
-      || (right.overdueDays ?? 0) - (left.overdueDays ?? 0)
-      // Then the client left longest goes first.
+      group(left) - group(right)
+      || (left.due || '').localeCompare(right.due || '')
+      || KIND_RANK[left.kind] - KIND_RANK[right.kind]
       || (lastActivity.get(left.client.id) || '').localeCompare(lastActivity.get(right.client.id) || '')
       || left.client.name.localeCompare(right.client.name)
       || left.title.localeCompare(right.title)
+      || left.id.localeCompare(right.id)
     ))
 }
 
-/** The rank of a client's most pressing action, for ordering the client list. */
-export function topActionRank(rollup: ClientRollup): number {
-  return rollup.actions.reduce((best, action) => Math.min(best, KIND_RANK[action.kind]), Number.POSITIVE_INFINITY)
+/** Each client's place in the queue: the index of its first row, or Infinity with nothing due. */
+export function queueRanks(queue: PipelineAction[]): Map<string, number> {
+  const ranks = new Map<string, number>()
+  queue.forEach((action, index) => {
+    if (!ranks.has(action.client.id)) ranks.set(action.client.id, index)
+  })
+  return ranks
 }
 
 export function actionHref(action: PipelineAction, baseHref: string): string | null {
