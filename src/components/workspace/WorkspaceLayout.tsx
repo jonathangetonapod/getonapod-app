@@ -144,6 +144,13 @@ const HEADER_DRIVES_ADDRESS_SEGMENTS = ['client-podcast-system', 'onboarding', '
 const HEADER_DRIVES_ADDRESS_EXACT_SEGMENTS = ['podcast-finder']
 
 /*
+ * Pages that filter by the working client without it appearing in the
+ * address: they read the choice from WorkingClientContext, so the header's
+ * choice already shows on the page and must not send the viewer elsewhere.
+ */
+const HEADER_FILTERS_IN_PLACE_SEGMENTS = ['mailboxes']
+
+/*
  * A client's campaign page names its client in the path rather than in
  * ?client=, so there the header reads the path and moves between campaigns.
  */
@@ -788,6 +795,8 @@ export const WorkspaceLayout = ({
     }
     // The advanced finder reads ?client= once on arrival and keeps its own picker.
     if (currentSegmentReadsClient) return
+    // Mailboxes narrows to the chosen client where it stands.
+    if (HEADER_FILTERS_IN_PLACE_SEGMENTS.some((segment) => matchesPath(`${baseHref}/${segment}`))) return
     navigate(`${baseHref}/client-podcast-system?client=${next}`)
   }
   const handleWorkingClientChange = (value: string | null) => changeWorkingClient(value, true)

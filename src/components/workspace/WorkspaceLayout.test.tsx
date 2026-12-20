@@ -353,7 +353,7 @@ describe('WorkspaceLayout', () => {
 
   // From a page with no client filter of its own, the header leads to the
   // chosen client's Pipeline; All clients there changes nothing to show.
-  it.each(['/app/mailboxes', '/app/relationships', '/app/university', '/app/replies', '/app/prospects'])(
+  it.each(['/app/relationships', '/app/university', '/app/replies', '/app/prospects'])(
     'opens the chosen client\'s Pipeline from %s, and stays put on All clients',
     async (path) => {
       renderWithLocation(path)
@@ -367,6 +367,21 @@ describe('WorkspaceLayout', () => {
       expect(screen.getByTestId('location')).toHaveTextContent(`/app/client-podcast-system?client=${clientId}`)
     },
   )
+
+  // Mailboxes filters by the working client on the page itself, so choosing
+  // one in the header keeps the viewer there.
+  it('stays on Mailboxes when a client is chosen in the header', async () => {
+    renderWithLocation('/app/mailboxes')
+    await screen.findByRole('combobox', { name: 'Working client' })
+    await waitFor(() => expect(mockedClients).toHaveBeenCalled())
+
+    chooseWorkingClient('Dallas Fontaine')
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/mailboxes$/u)
+    expect(readWorkingClient(workspaceId, ownerUserId)).toBe(clientId)
+
+    chooseWorkingClient('All clients')
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/app\/mailboxes$/u)
+  })
 
   it('offers only active clients and remembers the choice for the tab', async () => {
     writeWorkingClient(workspaceId, ownerUserId, otherClientId)
