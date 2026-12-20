@@ -688,6 +688,27 @@ describe('WorkspaceLayout', () => {
     expect(screen.queryByText('Working on')).toBeNull()
     expect(screen.queryByRole('link', { name: /credits remaining/i })).toBeNull()
     expect(mockedClients).not.toHaveBeenCalled()
+    // The header says which admin page this is.
+    expect(screen.getByRole('link', { name: 'Billing administration' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Manage workspaces' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('treats the workspace list as a platform page too', async () => {
+    mockedUseAuth.mockReturnValue({
+      user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email: 'jonathan@getonapod.com' },
+      workspace: { id: workspaceId, name: 'Get On A Pod', is_default: true },
+      membership: { full_name: 'Jonathan', role: 'owner' },
+      isPlatformAdmin: true,
+      signOut,
+    } as never)
+
+    renderLayout(undefined, '/app/manage-workspaces')
+
+    expect(screen.queryByRole('combobox', { name: 'Working client' })).toBeNull()
+    expect(screen.queryByText('Working on')).toBeNull()
+    expect(mockedClients).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Manage workspaces' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Billing administration' })).not.toHaveAttribute('aria-current')
   })
 
   it('keeps the working client and balance for a platform admin off the platform pages', async () => {

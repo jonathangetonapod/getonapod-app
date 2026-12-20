@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, type UseQueryResult } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronsUpDown, Eye, KeyRound, Loader2, PauseCircle, PlayCircle, RefreshCw, Search, Send, Settings2, XCircle } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowDown, ArrowUp, ChevronsUpDown, KeyRound, Loader2, PauseCircle, PlayCircle, RefreshCw, Search, Send, Settings2, Trash2, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,7 +26,7 @@ import {
   type ManagedWorkspaceUser,
   type ManualWorkspaceCredential,
 } from '@/services/workspaceUsers'
-import { TabIntro } from './InfoTip'
+import { InfoTip } from './InfoTip'
 import {
   isTemporaryPasswordAccount,
   STATUS_FILTER_LABEL,
@@ -43,7 +43,6 @@ interface WorkspacesTabProps {
   users: ManagedWorkspaceUser[]
   domains: WorkspaceDomain[]
   highlightId: string | null
-  onOpenDomains: () => void
   onCredential: (credential: ManualWorkspaceCredential, fallbackWorkspaceName?: string) => void
   /** Refetch everything on the page that a workspace change can move. */
   refresh: () => Promise<unknown>
@@ -126,7 +125,14 @@ function servingDomains(domains: WorkspaceDomain[]): Map<string, string> {
 
 const workspaceLabel = (user: ManagedWorkspaceUser) => user.workspace?.name || 'Private workspace'
 
-export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenDomains, onCredential, refresh }: WorkspacesTabProps) => {
+/** True when the event began on a control inside the row, which keeps its own behaviour. */
+const fromRowControl = (event: { target: EventTarget; currentTarget: EventTarget }) => (
+  event.target instanceof Element
+  && event.target !== event.currentTarget
+  && Boolean(event.target.closest('a, button, input, [role="menu"], [role="menuitem"], [role="dialog"]'))
+)
+
+export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onCredential, refresh }: WorkspacesTabProps) => {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<WorkspaceStatusKey | 'all'>('all')
   const [sort, setSort] = useState<{ key: SortKey; direction: 'asc' | 'desc' }>({ key: 'added', direction: 'desc' })
@@ -138,6 +144,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
   const [closeName, setCloseName] = useState('')
   const [closeReason, setCloseReason] = useState('')
   const highlightRef = useRef<HTMLTableRowElement | null>(null)
+  const navigate = useNavigate()
 
   useEffect(() => {
     highlightRef.current?.scrollIntoView?.({ block: 'center' })
@@ -159,7 +166,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
         action === 'suspend' ? 'Workspace suspended.'
           : action === 'reactivate' ? 'Workspace unsuspended.'
             : action === 'retry_invite' ? 'Invitation finalized.'
-              : 'Invitation cancelled.',
+              : 'Workspace deleted.',
       )
     },
     onError: (error) => {
@@ -222,9 +229,11 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
   const menuItems = (user: ManagedWorkspaceUser, gates: ReturnType<typeof rowGates>): RowMenuItem[] => {
     const settingsHref = user.workspace?.id ? workspaceModuleHref(selectedWorkspaceBaseHref(user.workspace.id), 'settings') : undefined
     const manual = isTemporaryPasswordAccount(user)
-    const cancelInvitation: RowMenuItem = {
-      label: 'Cancel invitation',
-      icon: <XCircle className="mr-2 h-4 w-4" />,
+    // The owner never signed in, so nothing is in the workspace yet: cancelling
+    // the invitation removes it outright, with no 30-day recovery window.
+    const deleteUnusedWorkspace: RowMenuItem = {
+      label: 'Delete workspace',
+      icon: <Trash2 className="mr-2 h-4 w-4" />,
       destructive: true,
       disabled: manual ? gates.inviteBlocked || gates.revocationCredentialBlocked : user.invite_reconciliation_pending,
       onSelect: () => setConfirmation({ user, action: manual ? 'revoke_manual' : 'revoke_pending' }),
@@ -260,7 +269,7 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
           ? { label: 'Retry setup', icon: <RefreshCw className="mr-2 h-4 w-4" />, disabled: gates.manualSetupRetryBlocked, onSelect: () => void issueOwnerCredential(user) }
           : { label: 'Retry invitation', icon: <Send className="mr-2 h-4 w-4" />, disabled: user.invite_reconciliation_pending, onSelect: () => setConfirmation({ user, action: 'retry_invite' }) },
         'divider',
-        cancelInvitation,
+        deleteUnusedWorkspace,
       ]
     }
     // Invited or invite expired. A replacement password only exists for an
@@ -270,9 +279,35 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
         ? [{ label: 'Issue temporary password', icon: <KeyRound className="mr-2 h-4 w-4" />, disabled: gates.rotationBlocked, onSelect: () => setCredentialConfirmation(user) }]
         : []),
       'divider',
-      cancelInvitation,
+      deleteUnusedWorkspace,
     ]
   }
+
+  /**
+   * The one step that gets a stalled invitation moving again, shown in the row
+   * so it does not have to be found in the menu. An emailed link that was
+   * delivered has no resend on the server, so those rows get none.
+   */
+  const inviteAction = (user: ManagedWorkspaceUser, gates: ReturnType<typeof rowGates>) => {
+    if (user.status !== 'provisioning' && user.status !== 'invited') return null
+    const manual = isTemporaryPasswordAccount(user)
+    if (user.status === 'provisioning') {
+      return manual
+        ? { label: 'Retry setup', disabled: gates.manualSetupRetryBlocked, onSelect: () => void issueOwnerCredential(user) }
+        : { label: 'Resend invite', disabled: user.invite_reconciliation_pending, onSelect: () => setConfirmation({ user, action: 'retry_invite' }) }
+    }
+    return manual
+      ? { label: 'New password', disabled: gates.rotationBlocked, onSelect: () => setCredentialConfirmation(user) }
+      : null
+  }
+
+  // Counted from every workspace, so a chip says how many it would show
+  // whatever search or filter is on.
+  const statusCounts = users.reduce<Record<WorkspaceStatusKey | 'all', number>>((counts, user) => {
+    counts[workspaceStatus(user).key] += 1
+    return counts
+  }, { all: users.length, active: 0, invited: 0, expired: 0, suspended: 0 })
+  const narrowed = Boolean(search.trim()) || filter !== 'all'
 
   const filtered = users
     .filter((user) => matchesSearch(user, search))
@@ -292,11 +327,11 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
       : { key, direction: key === 'added' ? 'desc' : 'asc' }
   ))
 
-  const sortHeader = (sortKey: SortKey, children: string) => {
+  const sortHeader = (sortKey: SortKey, children: string, className?: string) => {
     const active = sort.key === sortKey
     const Icon = !active ? ChevronsUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown
     return (
-      <TableHead key={sortKey} aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <TableHead key={sortKey} className={cn('h-10 px-3', className)} aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
         <button type="button" className="inline-flex items-center gap-1 font-medium hover:text-foreground" onClick={() => toggleSort(sortKey)}>
           {children}<Icon className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -309,10 +344,6 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
 
   return (
     <div className="space-y-4">
-      <TabIntro info="New passwords are shown once and must be replaced at the owner's next sign-in. Manage users opens the workspace settings, where the owner's whole team is listed.">
-        Every workspace on the platform and the owner who signs in to it.
-      </TabIntro>
-
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -320,12 +351,23 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
           {(['all', ...STATUS_ORDER] as const).map((key) => (
-            <Button key={key} type="button" size="sm" variant={filter === key ? 'secondary' : 'ghost'} aria-pressed={filter === key} className="h-8" onClick={() => setFilter(key)}>
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant={filter === key ? 'secondary' : 'ghost'}
+              aria-pressed={filter === key}
+              className={cn('h-8 gap-1.5', statusCounts[key] === 0 && filter !== key && 'opacity-50')}
+              onClick={() => setFilter(key)}
+            >
               {key === 'all' ? 'All' : STATUS_FILTER_LABEL[key]}
+              <span className="tabular-nums text-muted-foreground">{statusCounts[key]}</span>
             </Button>
           ))}
         </div>
-        <p className="ml-auto text-sm text-muted-foreground tabular-nums" aria-live="polite">{plural(sorted.length, 'workspace')}</p>
+        <p className="ml-auto text-sm text-muted-foreground tabular-nums" aria-live="polite">
+          {narrowed && usersQuery.isSuccess ? `Showing ${sorted.length} of ${users.length}` : ''}
+        </p>
       </div>
 
       {usersQuery.isLoading ? (
@@ -347,69 +389,100 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
           {search.trim() ? <>No workspaces match &ldquo;{search.trim()}&rdquo;.</> : 'No workspaces have this status.'}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table>
+        <div className="rounded-md border">
+          {/* Fixed layout: the Workspace column takes what the others leave and
+              truncates, so the table never needs to scroll sideways. */}
+          <Table className="table-fixed">
             <TableHeader>
               <TableRow>
                 {sortHeader('workspace', 'Workspace')}
-                {sortHeader('status', 'Access')}
-                <TableHead>Onboarding</TableHead>
-                <TableHead>Domain</TableHead>
-                {sortHeader('added', 'Added')}
-                <TableHead className="text-right">Actions</TableHead>
+                {sortHeader('status', 'Access', 'w-[14rem]')}
+                <TableHead className="h-10 w-[11rem] px-3">Onboarding</TableHead>
+                {sortHeader('added', 'Added', 'w-[6.5rem]')}
+                <TableHead className="h-10 w-12 pl-0 pr-2 text-right">
+                  <span className="sr-only">Actions</span>
+                  <InfoTip label="More about this table">
+                    Click a row to open its workspace. New passwords are shown once and must be replaced at the owner&apos;s next sign-in. Manage users opens the workspace settings, where the owner&apos;s whole team is listed.
+                  </InfoTip>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {sorted.map((user) => {
-                const gates = rowGates(user, credentialBusyId === user.id)
+                const busy = credentialBusyId === user.id
+                const gates = rowGates(user, busy)
                 const state = workspaceStatus(user)
                 const notice = reconciliationNotice(user, gates)
                 const hostname = domainFor.get(user.workspace_id)
                 const highlighted = Boolean(highlightId) && user.workspace_id === highlightId
+                const href = user.workspace?.id ? platformWorkspaceHref(user.workspace.id) : null
+                const open = () => { if (href) navigate(href, { state: { from: 'agencies' } }) }
+                const owner = user.full_name ? `${user.full_name} · ${user.email}` : user.email
+                const invite = inviteAction(user, gates)
                 return (
-                  <TableRow key={user.id} ref={highlighted ? highlightRef : undefined} data-highlighted={highlighted || undefined} className={cn(highlighted && 'bg-primary/5')}>
-                    <TableCell>
-                      {user.workspace?.id ? (
+                  <TableRow
+                    key={user.id}
+                    ref={highlighted ? highlightRef : undefined}
+                    data-highlighted={highlighted || undefined}
+                    tabIndex={href ? 0 : undefined}
+                    aria-label={href ? `Open ${workspaceLabel(user)}` : undefined}
+                    className={cn(
+                      href && 'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                      highlighted && 'bg-primary/5',
+                    )}
+                    onClick={(event) => { if (!fromRowControl(event)) open() }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && event.target === event.currentTarget) open()
+                    }}
+                  >
+                    <TableCell className="px-3 py-1.5">
+                      {href ? (
                         <Link
-                          to={platformWorkspaceHref(user.workspace.id)}
+                          to={href}
                           state={{ from: 'agencies' }}
-                          className="font-semibold hover:underline hover:underline-offset-4"
+                          tabIndex={-1}
+                          title={workspaceLabel(user)}
+                          className="block truncate font-semibold hover:underline hover:underline-offset-4"
                         >
                           {workspaceLabel(user)}
                         </Link>
-                      ) : <p className="font-semibold">{workspaceLabel(user)}</p>}
-                      <p className="text-xs text-muted-foreground">{user.full_name ? `${user.full_name} · ${user.email}` : user.email}</p>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={state.className}>{state.label}</Badge>
-                      {state.detail && <p className="mt-1 text-xs text-muted-foreground">{state.detail}</p>}
-                      {notice && <p className="mt-1 max-w-64 text-xs font-medium text-destructive">{notice}</p>}
-                    </TableCell>
-                    <TableCell>
-                      {user.status === 'active' && !user.password_change_required ? (
-                        <Button variant="link" size="sm" className="h-auto p-0" aria-label={`View setup for ${workspaceLabel(user)}`} onClick={() => setSetupReview(user)}>View setup progress</Button>
-                      ) : <span className="text-sm text-muted-foreground">{user.status === 'suspended' ? 'Access suspended' : 'Waiting for owner sign-in'}</span>}
-                    </TableCell>
-                    <TableCell>
-                      {hostname ? (
-                        <button type="button" onClick={onOpenDomains} aria-label={`${hostname}, open Domains`}>
-                          <Badge variant="secondary" className="font-mono text-[11px] font-normal">{hostname}</Badge>
-                        </button>
-                      ) : (
-                        <span className="text-sm text-muted-foreground">Default</span>
+                      ) : <p className="truncate font-semibold" title={workspaceLabel(user)}>{workspaceLabel(user)}</p>}
+                      {hostname && (
+                        <Badge variant="secondary" title={hostname} className="max-w-full font-mono text-[11px] font-normal text-muted-foreground">
+                          <span className="truncate">{hostname}</span>
+                        </Badge>
                       )}
+                      <p className="truncate text-xs text-muted-foreground" title={owner}>{owner}</p>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-sm tabular-nums">{formatDate(user.invited_at)}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
-                        {credentialBusyId === user.id && <Loader2 className="h-4 w-4 animate-spin" aria-label="Working" />}
-                        {user.workspace?.id && (
-                          <Button size="sm" variant="outline" asChild>
-                            <Link to={workspaceModuleHref(selectedWorkspaceBaseHref(user.workspace.id), 'clients')}><Eye className="mr-2 h-4 w-4" />Open workspace</Link>
+                    <TableCell className="px-3 py-1.5">
+                      <div className="flex items-center gap-1">
+                        <Badge variant="outline" className={cn('whitespace-nowrap', state.className)}>{state.label}</Badge>
+                        {invite && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-6 whitespace-nowrap px-1.5 text-xs"
+                            disabled={invite.disabled || busy}
+                            aria-label={`${invite.label} for ${workspaceLabel(user)}`}
+                            onClick={invite.onSelect}
+                          >
+                            {busy && <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden="true" />}
+                            {invite.label}
                           </Button>
                         )}
-                        <RowMenu items={menuItems(user, gates)} label={`More actions for ${workspaceLabel(user)}`} />
                       </div>
+                      {state.detail && <p className="mt-0.5 truncate text-xs text-muted-foreground">{state.detail}</p>}
+                      {notice && <p className="mt-0.5 text-xs font-medium text-destructive">{notice}</p>}
+                    </TableCell>
+                    <TableCell className="px-3 py-1.5">
+                      {user.status === 'active' && !user.password_change_required ? (
+                        <Button variant="link" size="sm" className="h-auto p-0" aria-label={`View setup for ${workspaceLabel(user)}`} onClick={() => setSetupReview(user)}>View setup progress</Button>
+                      ) : <span className="whitespace-nowrap text-xs text-muted-foreground">{user.status === 'suspended' ? 'Access suspended' : 'Waiting for owner sign-in'}</span>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap px-3 py-1.5 text-sm tabular-nums">{formatDate(user.invited_at)}</TableCell>
+                    <TableCell className="py-1.5 pl-0 pr-2 text-right">
+                      <RowMenu items={menuItems(user, gates)} label={`More actions for ${workspaceLabel(user)}`} />
                     </TableCell>
                   </TableRow>
                 )
@@ -458,23 +531,23 @@ export const WorkspacesTab = ({ usersQuery, users, domains, highlightId, onOpenD
                   {confirmation.action === 'suspend' ? `Suspend ${workspaceLabel(confirmation.user)}?`
                     : confirmation.action === 'reactivate' ? `Unsuspend ${workspaceLabel(confirmation.user)}?`
                       : confirmation.action === 'retry_invite' ? `Retry the invitation for ${workspaceLabel(confirmation.user)}?`
-                        : `Cancel the invitation for ${workspaceLabel(confirmation.user)}?`}
+                        : `Delete ${workspaceLabel(confirmation.user)}?`}
                 </DialogTitle>
                 <DialogDescription>
                   {confirmation.action === 'suspend' ? `${confirmation.user.email} and their team cannot sign in until you unsuspend it. Nothing is deleted.`
                     : confirmation.action === 'reactivate' ? `${confirmation.user.email} and their team can sign in again.`
                       : confirmation.action === 'retry_invite' ? `This finishes sending the invitation to ${confirmation.user.email}.`
-                        : `${confirmation.user.email} can no longer use their link or temporary password, and the unused workspace is removed. You can invite the same email again afterwards.`}
+                        : `The owner never signed in, so the workspace is empty. It is removed now, and ${confirmation.user.email} can no longer use their link or temporary password. You can invite the same email again afterwards.`}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>
-                <Button variant="outline" disabled={statusMutation.isPending} onClick={() => setConfirmation(null)}>{confirmingCancel ? 'Keep invitation' : 'Cancel'}</Button>
+                <Button variant="outline" disabled={statusMutation.isPending} onClick={() => setConfirmation(null)}>{confirmingCancel ? 'Keep workspace' : 'Cancel'}</Button>
                 <Button variant={confirmingCancel ? 'destructive' : 'default'} disabled={statusMutation.isPending} onClick={() => statusMutation.mutate(confirmation)}>
                   {statusMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   {confirmation.action === 'suspend' ? 'Suspend'
                     : confirmation.action === 'reactivate' ? 'Unsuspend'
                       : confirmation.action === 'retry_invite' ? 'Retry invitation'
-                        : 'Cancel invitation'}
+                        : 'Delete workspace'}
                 </Button>
               </DialogFooter>
             </>

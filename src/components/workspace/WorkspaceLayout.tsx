@@ -679,7 +679,10 @@ export const WorkspaceLayout = ({
   const workingClientWorkspaceId = (platformWorkspace?.workspaceId || workspace?.id || '').toLowerCase()
   // Platform administration acts on every workspace, so a working client and
   // the admin's own credit balance describe nothing on these pages.
-  const onPlatformPage = isPlatformAdmin && matchesPath('/app/platform')
+  const onWorkspacesAdminPage = isPlatformAdmin
+    && (matchesPath('/app/manage-workspaces') || matchesPath('/app/platform/workspaces'))
+  const onBillingAdminPage = isPlatformAdmin && matchesPath('/app/platform/billing')
+  const onPlatformPage = isPlatformAdmin && (matchesPath('/app/platform') || matchesPath('/app/manage-workspaces'))
   // Settings and billing are about the workspace, not any one client, so a
   // working-client picker there offered a choice that changed nothing.
   const onSettingsPage = matchesPath(`${baseHref}/settings`)
@@ -1252,9 +1255,9 @@ export const WorkspaceLayout = ({
               <div className="relative">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button variant="outline" size="sm" asChild>
-                      <Link to="/app/manage-workspaces" aria-label="Manage workspaces">
-                        <Building2 className="h-4 w-4 xl:mr-2" /><span className="hidden xl:inline">Manage workspaces</span>
+                    <Button variant={onWorkspacesAdminPage ? 'secondary' : 'outline'} size="sm" asChild>
+                      <Link to="/app/manage-workspaces" aria-label="Manage workspaces" aria-current={onWorkspacesAdminPage ? 'page' : undefined}>
+                        <Building2 className="h-4 w-4 xl:mr-2" /><span className="hidden xl:inline">Workspaces</span>
                       </Link>
                     </Button>
                   </TooltipTrigger>
@@ -1274,8 +1277,8 @@ export const WorkspaceLayout = ({
             {isPlatformAdmin && !adminControlsInDrawer && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to="/app/platform/billing" aria-label="Billing administration">
+                  <Button variant={onBillingAdminPage ? 'secondary' : 'outline'} size="sm" asChild>
+                    <Link to="/app/platform/billing" aria-label="Billing administration" aria-current={onBillingAdminPage ? 'page' : undefined}>
                       <ShieldCheck className="h-4 w-4 xl:mr-2" /><span className="hidden xl:inline">Billing admin</span>
                     </Link>
                   </Button>

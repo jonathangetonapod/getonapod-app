@@ -35,7 +35,7 @@ const TAB_LABEL: Record<AgencyTab, string> = {
 const isAgencyTab = (value: string | null): value is AgencyTab => TABS.includes(value as AgencyTab)
 
 /**
- * Agencies: every agency on the platform, from the landing-page request to
+ * Workspaces: every agency on the platform, from the landing-page request to
  * the closed workspace waiting out its 30 days. The active tab lives in the
  * URL (?tab=requests) so a link or a refresh lands on it.
  */
@@ -108,8 +108,8 @@ const WorkspaceUsers = () => {
       <div className="space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Agencies</h1>
-            <p className="text-muted-foreground">Every agency on the platform, from first request to close.</p>
+            <h1 className="text-3xl font-bold tracking-tight">Workspaces</h1>
+            <p className="text-muted-foreground">Every workspace on the platform, from first request to close.</p>
           </div>
           <Button onClick={() => setNewOpen(true)}><Plus className="mr-2 h-4 w-4" />New workspace</Button>
         </div>
@@ -138,7 +138,6 @@ const WorkspaceUsers = () => {
               users={users}
               domains={domains}
               highlightId={tab === 'workspaces' ? highlightId : null}
-              onOpenDomains={() => selectTab('domains')}
               onCredential={showCredential}
               refresh={refresh}
             />

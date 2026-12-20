@@ -131,7 +131,7 @@ const startTemporaryPasswordFlow = () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Generate a temporary password' }))
 }
 
-describe('Agencies page', () => {
+describe('Workspaces page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockedList.mockResolvedValue([])
@@ -156,13 +156,13 @@ describe('Agencies page', () => {
     })
   })
 
-  it('is titled Agencies and has exactly one header action', async () => {
+  it('is titled Workspaces and has exactly one header action', async () => {
     renderPage()
-    expect(screen.getByRole('heading', { level: 1, name: 'Agencies' })).toBeInTheDocument()
-    expect(screen.getByText('Every agency on the platform, from first request to close.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Workspaces' })).toBeInTheDocument()
+    expect(screen.getByText('Every workspace on the platform, from first request to close.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /temporary password|invite an owner/i })).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Workspaces' })).toBeNull()
+    expect(screen.getAllByRole('heading', { name: 'Workspaces' })).toHaveLength(1)
     await screen.findByText('No workspaces yet')
   })
 
@@ -273,7 +273,8 @@ describe('Agencies page', () => {
     expect(await screen.findByText(/credential reconciliation is pending until/i)).toBeInTheDocument()
     await openMenu('Acme Workspace')
     expect(await screen.findByRole('menuitem', { name: 'Issue temporary password' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('menuitem', { name: 'Cancel invitation' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('menuitem', { name: 'Delete workspace' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'New password for Acme Workspace', hidden: true })).toBeDisabled()
   })
 
   it('resets an active workspace owner password from the row menu', async () => {
@@ -307,10 +308,12 @@ describe('Agencies page', () => {
 
     renderPage()
 
-    expect(await screen.findByRole('link', { name: 'Open workspace' })).toHaveAttribute(
+    // The row is the way in; there is no separate button for it.
+    expect(await screen.findByRole('link', { name: 'Acme Workspace' })).toHaveAttribute(
       'href',
-      '/app/workspaces/22222222-2222-4222-8222-222222222222/clients',
+      '/app/platform/workspaces/22222222-2222-4222-8222-222222222222',
     )
+    expect(screen.queryByRole('link', { name: 'Open workspace' })).toBeNull()
     await openMenu('Acme Workspace')
     expect(await screen.findByRole('menuitem', { name: 'Manage users' })).toHaveAttribute(
       'href',
@@ -348,7 +351,7 @@ describe('Agencies page', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['platform'] })
   })
 
-  it('asks before cancelling an invitation, and says the replacement-password rule only in its own dialog', async () => {
+  it('asks before deleting a workspace whose owner never signed in, and says the replacement-password rule only in its own dialog', async () => {
     mockedList
       .mockResolvedValueOnce([manualUser])
       .mockResolvedValue([])
@@ -357,10 +360,11 @@ describe('Agencies page', () => {
     await screen.findByText('Acme Workspace')
     expect(screen.queryByText(/invalidates the previous temporary password/i)).toBeNull()
     await openMenu('Acme Workspace')
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Cancel invitation' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete workspace' }))
     const dialog = within(await screen.findByRole('dialog'))
-    expect(dialog.getByText('Cancel the invitation for Acme Workspace?')).toBeInTheDocument()
-    fireEvent.click(dialog.getByRole('button', { name: 'Cancel invitation' }))
+    expect(dialog.getByText('Delete Acme Workspace?')).toBeInTheDocument()
+    expect(mockedRevoke).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Delete workspace' }))
 
     await waitFor(() => expect(mockedRevoke).toHaveBeenCalledWith(
       manualUser.id,
@@ -394,7 +398,7 @@ describe('Agencies page', () => {
     expect(await screen.findByText(/setup cannot resume/i)).toBeInTheDocument()
     await openMenu('Acme Workspace')
     expect(await screen.findByRole('menuitem', { name: 'Retry setup' })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('menuitem', { name: 'Cancel invitation' })).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByRole('menuitem', { name: 'Delete workspace' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('hides settled and unsafe revoked history while retaining live accounts', async () => {
@@ -492,19 +496,26 @@ describe('Agencies page', () => {
 
     renderPage()
     expect(await screen.findByText('Northstar Advisory')).toBeInTheDocument()
-    expect(screen.getByText('3 workspaces')).toBeInTheDocument()
+    // Nothing is narrowed yet, so there is no count line to read.
+    expect(screen.queryByText(/^Showing/)).toBeNull()
+    // Chip counts come from the whole list and dim, but stay usable, at zero.
+    expect(screen.getByRole('button', { name: 'All 3' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Active 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expired 0' })).toHaveClass('opacity-50')
+    expect(screen.getByRole('button', { name: 'Expired 0' })).toBeEnabled()
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search workspaces' }), { target: { value: 'north' } })
-    expect(screen.getByText('2 workspaces')).toBeInTheDocument()
+    expect(screen.getByText('Showing 2 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Active 2' })).toBeInTheDocument()
     expect(screen.queryByText('Acme Workspace')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Invited' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Invited 1' }))
     expect(screen.getByText('North Pole Media')).toBeInTheDocument()
     expect(screen.queryByText('Northstar Advisory')).not.toBeInTheDocument()
-    expect(screen.getByText('1 workspace')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 3')).toBeInTheDocument()
 
     // Owner email counts too, not only the workspace name.
-    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'All 3' }))
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search workspaces' }), { target: { value: 'owner@example' } })
     expect(screen.getByText('Acme Workspace')).toBeInTheDocument()
 
@@ -512,7 +523,7 @@ describe('Agencies page', () => {
     expect(screen.getByText(/No workspaces match/)).toBeInTheDocument()
   })
 
-  it('shows a serving domain as a badge that opens the Domains tab', async () => {
+  it('shows a serving domain under the workspace name and has no Domain column', async () => {
     mockedList.mockResolvedValue([
       { ...manualUser, status: 'active', password_change_required: false },
       { ...manualUser, id: '41111111-1111-4111-8111-111111111111', status: 'active', password_change_required: false, workspace: { id: '52222222-2222-4222-8222-222222222222', name: 'Plain Agency' }, workspace_id: '52222222-2222-4222-8222-222222222222' },
@@ -526,10 +537,54 @@ describe('Agencies page', () => {
 
     renderPage()
 
-    const badge = await screen.findByRole('button', { name: 'podcasts.acme.com, open Domains' })
-    expect(screen.getByText('Default')).toBeInTheDocument()
-    fireEvent.click(badge)
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?tab=domains'))
+    const cell = (await screen.findByRole('link', { name: 'Acme Workspace' })).closest('td') as HTMLElement
+    expect(await within(cell).findByText('podcasts.acme.com')).toBeInTheDocument()
+    expect(screen.queryByText('Default')).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Domain' })).toBeNull()
+  })
+
+  it('opens a workspace from anywhere on its row, by click or Enter, but not from its menu', async () => {
+    mockedList.mockResolvedValue([{ ...manualUser, status: 'active', password_change_required: false }])
+    renderPage()
+
+    const row = await screen.findByRole('row', { name: 'Open Acme Workspace' })
+    expect(row).toHaveAttribute('tabindex', '0')
+    expect(within(row).getByText('Owner Name · owner@example.com')).toHaveAttribute('title', 'Owner Name · owner@example.com')
+
+    // The menu and the setup link are the row's own controls.
+    fireEvent.click(within(row).getByRole('button', { name: 'More actions for Acme Workspace' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'View setup for Acme Workspace' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/app/manage-workspaces')
+    fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape', code: 'Escape' })
+
+    fireEvent.keyDown(row, { key: 'Enter', code: 'Enter' })
+    expect(screen.getByTestId('location')).toHaveTextContent('/app/platform/workspaces/22222222-2222-4222-8222-222222222222')
+  })
+
+  it('puts the step that restarts a stalled invitation in the row', async () => {
+    mockedList.mockResolvedValue([
+      { ...manualUser, invite_expires_at: '2020-01-01T00:00:00Z' },
+      {
+        ...manualUser,
+        id: '41111111-1111-4111-8111-111111111111',
+        workspace_id: '52222222-2222-4222-8222-222222222222',
+        user_id: null,
+        status: 'provisioning',
+        provisioning_method: 'email_invite',
+        workspace: { id: '52222222-2222-4222-8222-222222222222', name: 'Stalled Agency' },
+      },
+    ])
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resend invite for Stalled Agency' }))
+    const retry = within(await screen.findByRole('dialog'))
+    expect(retry.getByText('Retry the invitation for Stalled Agency?')).toBeInTheDocument()
+    fireEvent.click(retry.getByRole('button', { name: 'Cancel' }))
+
+    // A temporary-password account has no link to resend; it gets a new password.
+    fireEvent.click(screen.getByRole('button', { name: 'New password for Acme Workspace' }))
+    expect(within(await screen.findByRole('dialog')).getByText('Issue a new temporary password?')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('/app/manage-workspaces')
   })
 
   it('closes a workspace only after its name is typed', async () => {
