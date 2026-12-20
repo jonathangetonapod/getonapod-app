@@ -47,7 +47,7 @@ export const GmailReconnectBanner = ({ workspaceId, settingsHref, enabled }: Gma
         </p>
         {data.can_manage && (
           <Button asChild size="sm" className="h-8">
-            <Link to={`${settingsHref}?section=integrations`}>Reconnect Gmail</Link>
+            <Link to={`${settingsHref}?section=email`}>Reconnect Gmail</Link>
           </Button>
         )}
       </AlertDescription>
@@ -75,7 +75,7 @@ export const GmailSenderHint = ({ workspaceId, integrationsHref }: GmailSenderHi
         ? `Emails to your clients are sent from ${data.google_email ?? 'the connected Gmail address'}. `
         : 'Emails to your clients are sent from the Get On A Pod mailbox under your agency name. '}
       <Link className="font-medium text-foreground underline underline-offset-2" to={integrationsHref}>
-        {data.connected ? 'Manage in Integrations' : data.can_manage ? 'Send them from your own address' : 'See Integrations'}
+        {data.connected ? 'Manage in Email & booking' : data.can_manage ? 'Send them from your own address' : 'See Email & booking'}
       </Link>
     </p>
   )

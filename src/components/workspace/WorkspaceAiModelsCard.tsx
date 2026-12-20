@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { ChevronDown, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -19,7 +19,7 @@ import { ModelOptions } from '@/components/workspace/ModelOptions'
 import { useAiStepTests } from '@/components/workspace/useAiStepTests'
 import { notifySaved } from '@/components/workspace/settings/savedToast'
 import { defaultAiProvider, groupModels, modelLabel, SHIPPED_DEFAULT_MODEL, workspaceAiKeysQueryKey } from '@/lib/aiModelGroups'
-import { RESEARCH_PROMPT_DEFAULTS_BY_ID, type ResearchPromptId } from '@/lib/researchPromptDefaults'
+import { AI_MODEL_STEP_GROUPS, AI_MODEL_STEPS, aiModelFieldId, type AiModelStep, type AiModelTarget } from '@/lib/aiModelSteps'
 import { cn } from '@/lib/utils'
 import {
   getWorkspaceAiModels,
@@ -30,31 +30,13 @@ import {
   type PromptModelOption,
   type ResearchPromptOverrides,
   type WorkspaceAiModels,
-  type WorkspaceAiModelStepId,
 } from '@/services/workspaceCampaigns'
 import { getWorkspaceAiKeys } from '@/services/workspaceStaff'
 
-// The research and pitch stages keep their per-stage choice (also editable on
-// the Pitch page). The inbox stages are retired, so they are not offered.
-const STAGES: ResearchPromptId[] = [
-  'podcast_research', 'host_info', 'guest_info', 'host_name_extractor', 'find_topics', 'write_email', 'clean_email',
-]
+const TOTAL_STEPS = AI_MODEL_STEPS.length
+const ALL_STEP_IDS = AI_MODEL_STEPS.map((step) => step.id)
 
-const STEPS: Array<{ id: WorkspaceAiModelStepId; label: string; description: string }> = [
-  { id: 'research_structure', label: 'Research summary', description: 'Turns finished research into the show summary, fit reasons and pitch angles.' },
-  { id: 'pitch_fact_check', label: 'Pitch fact-check', description: 'Checks each drafted pitch for claims the research does not support.' },
-  { id: 'host_discovery', label: 'Host LinkedIn lookup', description: 'Searches the web for the host’s LinkedIn profile during an email unlock.' },
-  { id: 'fit_scoring', label: 'Fit scoring', description: 'Scores how well shows fit a client in the finder and on the shortlist.' },
-  { id: 'search_queries', label: 'Search queries', description: 'Drafts podcast search queries for a client or prospect.' },
-  { id: 'prospect_dashboard', label: 'Prospect dashboards', description: 'Ranks shows and writes the fit explanations when a dashboard is built.' },
-  { id: 'autopilot', label: 'Autopilot', description: 'Drafts searches and scores new shows for autopilot clients each week.' },
-  { id: 'profile_drafts', label: 'Profile drafts', description: 'Drafts client pitch profiles from onboarding answers and research.' },
-]
-
-const TOTAL_STEPS = STAGES.length + STEPS.length
-const ALL_STEP_IDS: string[] = [...STAGES, ...STEPS.map((step) => step.id)]
-
-type Target = { kind: 'step'; id: 'default' | WorkspaceAiModelStepId } | { kind: 'stage'; id: ResearchPromptId }
+type Target = AiModelTarget
 
 interface ModelSelectProps {
   id: string
@@ -100,11 +82,24 @@ const ModelSelect = ({ id, value, emptyLabel, models, custom, disabled, onChange
   )
 }
 
-interface WorkspaceAiModelsCardProps { workspaceId: string }
+interface WorkspaceAiModelsCardProps {
+  workspaceId: string
+  /** A step to show on arrival: its group opens. Search and links pass it. */
+  openStepId?: string | null
+  /** Open every group from the start. They start closed otherwise. */
+  expanded?: boolean
+}
 
-export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProps) => {
+export const WorkspaceAiModelsCard = ({ workspaceId, openStepId = null, expanded = false }: WorkspaceAiModelsCardProps) => {
   const queryClient = useQueryClient()
   const [confirmReset, setConfirmReset] = useState(false)
+  const [confirmTestAll, setConfirmTestAll] = useState(false)
+  const [openGroups, setOpenGroups] = useState<string[]>(() => (expanded ? AI_MODEL_STEP_GROUPS.map((group) => group.id) : []))
+  const openGroup = (id: string) => setOpenGroups((current) => (current.includes(id) ? current : [...current, id]))
+  useEffect(() => {
+    const group = openStepId && AI_MODEL_STEP_GROUPS.find((candidate) => candidate.steps.some((step) => step.id === openStepId))
+    if (group) openGroup(group.id)
+  }, [openStepId])
   const stepTests = useAiStepTests(workspaceId)
   const settingsKey = ['workspace-ai-models', workspaceId]
   const stagesKey = ['workspace-research-prompts', workspaceId]
@@ -158,11 +153,10 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
   })
 
   const settings = settingsQuery.data
-  const stageModel = (id: ResearchPromptId) => stagesQuery.data?.[id]?.model ?? null
-  const customTargets: Target[] = [
-    ...STAGES.filter((id) => stageModel(id)).map((id) => ({ kind: 'stage', id }) as Target),
-    ...STEPS.filter((step) => settings?.[step.id]).map((step) => ({ kind: 'step', id: step.id }) as Target),
-  ]
+  const stepModel = (step: AiModelStep): string | null => (step.target.kind === 'stage'
+    ? stagesQuery.data?.[step.target.id]?.model ?? null
+    : settings?.[step.target.id] ?? null)
+  const customTargets: Target[] = AI_MODEL_STEPS.filter((step) => stepModel(step)).map((step) => step.target)
   const customCount = customTargets.length
 
   const resetMutation = useMutation({
@@ -186,11 +180,23 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
   const defaultName = settings?.default ? modelLabel(models, settings.default) : shippedName
   const useDefaultLabel = `Use default (${defaultName})`
 
-  const row = (key: string, label: string, description: string, value: string | null, target: Target) => (
+  // A failed test is the reason to look inside a group, so it opens.
+  const failedGroupIds = AI_MODEL_STEP_GROUPS
+    .filter((group) => group.steps.some((step) => {
+      const test = stepTests.tests[step.id]
+      return test?.status === 'error' || (test?.status === 'done' && !test.result?.ok)
+    }))
+    .map((group) => group.id)
+    .join(',')
+  useEffect(() => {
+    if (failedGroupIds) failedGroupIds.split(',').forEach(openGroup)
+  }, [failedGroupIds])
+
+  const row = ({ id: key, label, description, target }: AiModelStep, value: string | null) => (
     <div key={key} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
       <div className="min-w-0 flex-1 basis-64">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`ai-model-${key}`} className="text-sm font-medium">{label}</label>
+          <label htmlFor={aiModelFieldId(key)} className="text-sm font-medium">{label}</label>
           {value && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Custom</span>}
         </div>
         <p className="text-xs text-muted-foreground">{description}</p>
@@ -198,7 +204,7 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
       </div>
       <div className="flex w-full items-center gap-2 sm:w-auto">
       <ModelSelect
-        id={`ai-model-${key}`}
+        id={aiModelFieldId(key)}
         value={value}
         emptyLabel={useDefaultLabel}
         models={models}
@@ -224,7 +230,7 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
     <Card className="min-w-0 border-border/70 shadow-sm">
       <CardContent className="space-y-5 p-5 sm:p-6">
         <div>
-          <h3 className="font-semibold">AI models</h3>
+          <h3 className="font-semibold">Models</h3>
           <p className="mt-1 text-sm text-muted-foreground">Pick a default model, then change any step you want. Bigger models write better and cost more.</p>
         </div>
         {loading ? (
@@ -258,7 +264,7 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
                   : `${customCount} of ${TOTAL_STEPS} steps use a custom model`}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" className="min-h-11" disabled={busy || stepTests.running} onClick={() => void stepTests.runAll(ALL_STEP_IDS)}>
+                <Button type="button" variant="outline" className="min-h-11" disabled={busy || stepTests.running} onClick={() => setConfirmTestAll(true)}>
                   {stepTests.running ? 'Testing…' : `Test all ${TOTAL_STEPS} steps`}
                 </Button>
                 {customCount > 0 && (
@@ -269,22 +275,66 @@ export const WorkspaceAiModelsCard = ({ workspaceId }: WorkspaceAiModelsCardProp
               </div>
             </div>
 
-            <section aria-labelledby="ai-models-research">
-              <h4 id="ai-models-research" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Research and pitch</h4>
-              <div className="divide-y">
-                {STAGES.map((id) => row(id, RESEARCH_PROMPT_DEFAULTS_BY_ID[id].label, RESEARCH_PROMPT_DEFAULTS_BY_ID[id].description, stageModel(id), { kind: 'stage', id }))}
-              </div>
-            </section>
-            <section aria-labelledby="ai-models-other">
-              <h4 id="ai-models-other" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Everything else</h4>
-              <div className="divide-y">
-                {STEPS.map((step) => row(step.id, step.label, step.description, settings?.[step.id] ?? null, { kind: 'step', id: step.id }))}
-              </div>
-            </section>
+            <div className="space-y-3">
+              {AI_MODEL_STEP_GROUPS.map((group) => {
+                const open = openGroups.includes(group.id)
+                const custom = group.steps.filter((step) => stepModel(step)).length
+                const inherited = group.steps.length - custom
+                const tested = group.steps.map((step) => stepTests.tests[step.id]).filter(Boolean)
+                const failing = tested.filter((test) => test.status === 'error' || (test.status === 'done' && !test.result?.ok)).length
+                const passing = tested.filter((test) => test.status === 'done' && test.result?.ok).length
+                return (
+                  <section key={group.id} className="rounded-lg border border-border">
+                    <h4>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={`ai-models-${group.id}`}
+                        onClick={() => setOpenGroups((current) => (open ? current.filter((id) => id !== group.id) : [...current, group.id]))}
+                        className="flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-4 py-2.5 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', !open && '-rotate-90')} aria-hidden="true" />
+                        <span className="text-sm font-semibold">{group.label}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {inherited === group.steps.length
+                            ? `All ${group.steps.length} use the default`
+                            : `${inherited} of ${group.steps.length} use the default`}
+                        </span>
+                        <span className="ml-auto flex items-center gap-2 text-xs">
+                          {failing > 0 && <span className="rounded-full bg-destructive/10 px-2 py-0.5 font-medium text-destructive">{failing} not working</span>}
+                          {failing === 0 && passing > 0 && <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">{passing} of {group.steps.length} tested</span>}
+                          {custom > 0 && <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">{custom} custom</span>}
+                        </span>
+                      </button>
+                    </h4>
+                    {open && (
+                      <div id={`ai-models-${group.id}`} className="divide-y border-t border-border px-4">
+                        {group.steps.map((step) => row(step, stepModel(step)))}
+                      </div>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
           </>
         )}
         <p className="border-t pt-4 text-xs text-muted-foreground">Changes apply to new requests for everyone in this workspace. Test sends one small request per step to its model on your AI key, to check the step works there; the host lookup test also runs a web search. Tests use no credits.</p>
       </CardContent>
+
+      <AlertDialog open={confirmTestAll} onOpenChange={setConfirmTestAll}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Test all {TOTAL_STEPS} steps?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This sends one small request per step to its model, on your own AI key. The host lookup also runs one web search. Your provider bills you for them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void stepTests.runAll(ALL_STEP_IDS)}>Run the tests</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
         <AlertDialogContent>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contrastRatio, normalizeHexColor, readableColor } from '@/lib/brandColor'
+import { contrastRatio, darkenForWhiteText, MIN_TEXT_CONTRAST, normalizeHexColor, readableColor } from '@/lib/brandColor'
 
 describe('normalizeHexColor', () => {
   it('takes a colour with or without the #, in any case, and stores it one way', () => {
@@ -35,5 +35,23 @@ describe('readableColor', () => {
   it('puts dark text on light colours and white on dark ones', () => {
     expect(readableColor('#FFAA00')).toBe('#102033')
     expect(readableColor('#0D1B2A')).toBe('#FFFFFF')
+  })
+})
+
+describe('darkenForWhiteText', () => {
+  it('darkens a colour just enough for white text to pass, keeping its hue', () => {
+    expect(darkenForWhiteText('#C7794F')).toBe('#A86643')
+    expect(contrastRatio('#FFFFFF', '#A86643')).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST)
+  })
+
+  it('has nothing to offer for a colour that already passes, or is not one', () => {
+    expect(darkenForWhiteText('#0D1B2A')).toBeNull()
+    expect(darkenForWhiteText('#12')).toBeNull()
+  })
+
+  it('finds a passing shade even from white', () => {
+    const fixed = darkenForWhiteText('#FFFFFF')
+    expect(fixed).not.toBeNull()
+    expect(contrastRatio('#FFFFFF', fixed as string)).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST)
   })
 })

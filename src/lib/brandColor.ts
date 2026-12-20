@@ -35,3 +35,24 @@ export function contrastRatio(first: string, second: string): number {
 
 /** WCAG AA for body text. */
 export const MIN_TEXT_CONTRAST = 4.5
+
+/** White text on a colour, which is what client buttons and headers put on it. */
+export const whiteTextContrast = (color: string) => contrastRatio('#FFFFFF', color)
+
+/**
+ * The same hue, darkened only as far as white text needs to read on it. Null
+ * when the colour already passes or is not a colour. Compared unrounded, so
+ * a colour shown as "4.5:1" that is really 4.49 still gets a fix.
+ */
+export function darkenForWhiteText(input: string): string | null {
+  const color = normalizeHexColor(input)
+  if (!color || whiteTextContrast(color) >= MIN_TEXT_CONTRAST) return null
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16))
+  for (let step = 999; step >= 0; step -= 1) {
+    const candidate = `#${channels
+      .map((channel) => Math.round((channel * step) / 1000).toString(16).padStart(2, '0'))
+      .join('')}`.toUpperCase()
+    if (whiteTextContrast(candidate) >= MIN_TEXT_CONTRAST) return candidate
+  }
+  return '#000000'
+}

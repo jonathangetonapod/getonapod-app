@@ -26,6 +26,8 @@ interface OutreachConnectionCardProps {
    * full card, which sits beside the assign controls already.
    */
   variant?: 'default' | 'compact'
+  /** Assigns unlinked campaigns where the card sits (compact only). Wins over the link. */
+  onLinkCampaigns?: () => void
   /** Where unlinked campaigns get assigned to clients (compact only). */
   linkCampaignsHref?: string
 }
@@ -37,7 +39,7 @@ interface OutreachConnectionCardProps {
  * place. It reads the same overview query Client Campaigns does, so the two
  * share one request and one cache entry and cannot disagree.
  */
-export const OutreachConnectionCard = ({ workspaceId, variant = 'default', linkCampaignsHref }: OutreachConnectionCardProps) => {
+export const OutreachConnectionCard = ({ workspaceId, variant = 'default', linkCampaignsHref, onLinkCampaigns }: OutreachConnectionCardProps) => {
   const queryClient = useQueryClient()
   const [connectionOpen, setConnectionOpen] = useState(false)
   const overviewQuery = useQuery({
@@ -146,9 +148,18 @@ export const OutreachConnectionCard = ({ workspaceId, variant = 'default', linkC
   if (variant === 'compact') {
     const connected = Boolean(integration?.connected)
     const syncedLabel = Number.isFinite(lastSyncedAt) ? `Synced ${relativeAge(Math.max(0, Date.now() - lastSyncedAt))}` : null
+    const linkedCount = providerCampaigns.length - unassignedCount
+    // The connection at a glance. The unlinked figure is the one that asks
+    // for something, so it is the one drawn in amber.
+    const stats = [
+      { label: 'Sending accounts', value: integration?.active_account_count ?? 0, alert: false },
+      { label: 'Campaigns', value: providerCampaigns.length, alert: false },
+      { label: 'Linked to a client', value: linkedCount, alert: false },
+      { label: 'Not linked', value: unassignedCount, alert: unassignedCount > 0 },
+    ]
     return (
       <>
-        <Card data-testid="instantly-connection-card" className="min-w-0 border-border/70 shadow-sm">
+        <Card id="sending-platform" data-testid="instantly-connection-card" className="min-w-0 scroll-mt-24 border-border/70 shadow-sm">
           <CardContent className="space-y-4 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="flex min-w-0 items-start gap-3">
@@ -205,13 +216,28 @@ export const OutreachConnectionCard = ({ workspaceId, variant = 'default', linkC
               </div>
             </div>
 
+            {connected && (
+              <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4">
+                {stats.map((stat) => (
+                  <div key={stat.label} className="bg-card px-4 py-3">
+                    <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+                    <dd className={`mt-1 text-xl font-semibold tabular-nums ${stat.alert ? 'text-amber-700' : ''}`}>{stat.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
             {connected && unassignedCount > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                 <p className="flex min-w-0 items-center gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
                   {unassignedCount} {unassignedCount === 1 ? "campaign isn't" : "campaigns aren't"} linked to a client yet.
                 </p>
-                {linkCampaignsHref && (
+                {onLinkCampaigns ? (
+                  <Button type="button" size="sm" variant="outline" className="min-h-11 border-amber-300 bg-white text-amber-950 hover:bg-amber-100" onClick={onLinkCampaigns}>
+                    Link campaigns
+                  </Button>
+                ) : linkCampaignsHref && (
                   <Button asChild size="sm" variant="outline" className="min-h-11 border-amber-300 bg-white text-amber-950 hover:bg-amber-100">
                     <Link to={linkCampaignsHref}>Link campaigns</Link>
                   </Button>

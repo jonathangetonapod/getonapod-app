@@ -31,9 +31,9 @@ const noChoices: WorkspaceAiModels = {
   search_queries: null, prospect_dashboard: null, autopilot: null, profile_drafts: null,
 }
 
-const renderCard = () => {
+const renderCard = (props: { expanded?: boolean; openStepId?: string } = { expanded: true }) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(<QueryClientProvider client={client}><WorkspaceAiModelsCard workspaceId={workspaceId} /></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><WorkspaceAiModelsCard workspaceId={workspaceId} {...props} /></QueryClientProvider>)
 }
 
 beforeEach(() => {
@@ -207,6 +207,9 @@ describe('workspace AI model settings', () => {
   it('tests every step from one button', async () => {
     renderCard()
     fireEvent.click(await screen.findByRole('button', { name: 'Test all 15 steps' }))
+    // It spends on the workspace's own key, so it asks first.
+    expect(testWorkspaceAiStep).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Run the tests' }))
     await waitFor(() => expect(testWorkspaceAiStep).toHaveBeenCalledTimes(15))
     expect(vi.mocked(testWorkspaceAiStep).mock.calls.map(([, id]) => id)).toEqual(expect.arrayContaining(['podcast_research', 'write_email', 'host_discovery', 'profile_drafts']))
     expect(await screen.findAllByText(/Works on claude-sonnet-5-5/u)).toHaveLength(15)
@@ -218,5 +221,39 @@ describe('workspace AI model settings', () => {
     expect(await screen.findByText(/Works on claude-sonnet-5-5/u)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Fit scoring'), { target: { value: 'claude-haiku-5-5' } })
     await waitFor(() => expect(screen.queryByText(/Works on claude-sonnet-5-5/u)).not.toBeInTheDocument())
+  })
+
+  it('keeps the steps in three closed groups that say how many follow the default', async () => {
+    renderCard({})
+    const research = await screen.findByRole('button', { name: /Research & pitching/ })
+    expect(research).toHaveAttribute('aria-expanded', 'false')
+    expect(research).toHaveTextContent('6 of 7 use the default')
+    expect(research).toHaveTextContent('1 custom')
+    expect(screen.getByRole('button', { name: /Review & discovery/ })).toHaveTextContent('4 of 5 use the default')
+    expect(screen.getByRole('button', { name: /Dashboards & automation/ })).toHaveTextContent('All 3 use the default')
+    expect(screen.queryByLabelText('Autopilot')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dashboards & automation/ }))
+    expect(screen.getByLabelText('Autopilot')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Fit scoring')).not.toBeInTheDocument()
+  })
+
+  it('opens the group holding the step a link or a search result named', async () => {
+    renderCard({ openStepId: 'fit_scoring' })
+    expect(await screen.findByLabelText('Fit scoring')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Review & discovery/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /Research & pitching/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens a closed group when one of its steps fails a test', async () => {
+    vi.mocked(testWorkspaceAiStep).mockImplementation(async (_id, step) => (step === 'autopilot'
+      ? { ok: false, model: 'claude-opus-5-5', ms: 900, code: 'FORMAT', detail: 'No answer.' }
+      : { ok: true, model: 'claude-sonnet-5-5', ms: 1200, detail: 'ok' }))
+    renderCard({})
+    fireEvent.click(await screen.findByRole('button', { name: 'Test all 15 steps' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run the tests' }))
+    expect(await screen.findByText(/Doesn't work on claude-opus-5-5/u)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Dashboards & automation/ })).toHaveTextContent('1 not working')
+    expect(screen.getByRole('button', { name: /Research & pitching/ })).toHaveTextContent('7 of 7 tested')
   })
 })

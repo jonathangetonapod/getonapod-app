@@ -292,10 +292,10 @@ describe('SetupChecklist', () => {
 
     const address = screen.getByText('Put client pages on your own web address').closest('li')
     expect(address).toHaveAttribute('data-done', 'false')
-    expect(within(address as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=branding#own-domain')
+    expect(within(address as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=domain#own-domain')
     const gmail = screen.getByText('Send client emails from your own Gmail').closest('li')
     expect(gmail).toHaveAttribute('data-done', 'false')
-    expect(within(gmail as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=integrations')
+    expect(within(gmail as HTMLElement).getByRole('link')).toHaveAttribute('href', '/app/settings?section=email')
   })
 
   it('keeps the web address step open while the address waits on its DNS record', async () => {

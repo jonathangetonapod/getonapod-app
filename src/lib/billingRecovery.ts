@@ -28,7 +28,7 @@ export function billingRecovery(error: unknown, links: BillingRecoveryLinks = {}
     label: 'Provider accounts', href: links.canManageProviders === false ? null : links.providerHref ?? '/app/settings/billing#providers',
   }
   if (code === 'AI_MODEL_UNAVAILABLE') return {
-    description: 'The selected AI model can no longer be used. Ask your workspace owner to choose a different model in Integrations → AI models.',
+    description: 'The selected AI model can no longer be used. Ask your workspace owner to choose a different model in Settings → AI models.',
     label: '', href: null,
   }
   if (code === 'PROVIDER_BILLING_REQUIRED') return {

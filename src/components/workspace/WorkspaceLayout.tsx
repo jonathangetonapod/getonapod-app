@@ -155,6 +155,8 @@ const ALL_CLIENTS = 'all-clients'
 const WORKSPACE_NAV_ORDER_STORAGE_PREFIX = 'workspace-nav-order-v2'
 const WORKSPACE_NAV_SCROLL_STORAGE_PREFIX = 'workspace-nav-scroll-v1'
 export const WORKSPACE_NAV_ORGANIZE_EVENT = 'goap:workspace-navigation-organize'
+/** Where the last page that was not Settings is remembered, for Settings' way back. */
+export const WORKSPACE_LAST_PAGE_STORAGE_KEY = 'goap:workspace-last-page'
 
 const MAX_NEW_MODULES_BETWEEN_VISITS = 3
 
@@ -360,6 +362,14 @@ interface WorkspaceLayoutProps {
   variant?: 'default' | 'directory'
   /** Page-owned controls on the right of the header, before the admin controls. */
   headerActions?: React.ReactNode
+  /**
+   * A menu that takes the place of the app's page list while it is given.
+   * Settings has nine sections of its own, and two full menus side by side
+   * compete; this keeps one sidebar on screen. The brand, the account menu and
+   * Reorder stay where they are. It is called with the function that closes
+   * the drawer, for its links to call on a small screen.
+   */
+  sectionNavigation?: (closeDrawer: () => void) => React.ReactNode
 }
 
 interface WorkspaceBrandLogoProps {
@@ -489,6 +499,7 @@ export const WorkspaceLayout = ({
   hidePageName = false,
   variant = 'default',
   headerActions,
+  sectionNavigation,
 }: WorkspaceLayoutProps) => {
   const { canWriteClients, isPlatformAdmin, membership, signOut, user, workspace } = useAuth()
   const directoryShell = variant === 'directory'
@@ -499,6 +510,17 @@ export const WorkspaceLayout = ({
   const location = useLocation()
   const matchesPath = (href: string) => location.pathname === href || location.pathname.startsWith(`${href}/`)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  // Settings offers a way back to wherever the person was, so every other
+  // page leaves its address behind. Session only: it describes this visit.
+  const currentAddress = `${location.pathname}${location.search}`
+  useEffect(() => {
+    if (sectionNavigation) return
+    try {
+      window.sessionStorage.setItem(WORKSPACE_LAST_PAGE_STORAGE_KEY, currentAddress)
+    } catch {
+      // Settings falls back to the clients page when storage is unavailable.
+    }
+  }, [currentAddress, sectionNavigation])
   const sidebarTriggerRef = useRef<HTMLButtonElement>(null)
   const sidebarCloseRef = useRef<HTMLButtonElement>(null)
   const sidebarWasOpenRef = useRef(false)
@@ -963,6 +985,13 @@ export const WorkspaceLayout = ({
             </div>
           )}
 
+          {/* Reordering edits the app's page list, so that list comes back
+              for as long as it is being reordered. */}
+          {sectionNavigation && !isOrganizing ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3 py-4 [scrollbar-gutter:stable]">
+              {sectionNavigation(() => setSidebarOpen(false))}
+            </div>
+          ) : (
           <nav
             ref={navigationRef}
             aria-label="Workspace navigation"
@@ -1021,6 +1050,7 @@ export const WorkspaceLayout = ({
               </SortableContext>
             </DndContext>
           </nav>
+          )}
 
           <div data-shell-part="account" className="flex items-center gap-1 border-t border-border p-3">
             <DropdownMenu>
@@ -1124,7 +1154,7 @@ export const WorkspaceLayout = ({
               onClick={() => setSidebarOpen(true)}
               aria-controls="workspace-sidebar"
               aria-expanded={sidebarOpen}
-              aria-label="Open workspace navigation"
+              aria-label={sectionNavigation ? 'Open settings menu' : 'Open workspace navigation'}
               className="lg:hidden"
             >
               <Menu className="h-5 w-5" />

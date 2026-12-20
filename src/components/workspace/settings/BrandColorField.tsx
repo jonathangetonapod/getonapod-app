@@ -1,48 +1,46 @@
 import { useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { contrastRatio, MIN_TEXT_CONTRAST, normalizeHexColor } from '@/lib/brandColor'
+import { normalizeHexColor } from '@/lib/brandColor'
 import { notACredentialField } from '@/lib/formAutofill'
 
 interface BrandColorFieldProps {
   id: string
   label: string
-  /** What the person typed, which may not be a colour yet. */
+  /** What this color does on a client page. */
+  caption: string
+  /** What the person typed, which may not be a color yet. */
   value: string
   disabled: boolean
   onChange: (value: string) => void
 }
 
 /**
- * A colour typed or picked. Accepts what people paste (with or without the
- * #, three digits or six) and shows it back in the stored form once the
- * field loses focus. White text is what the portal and the buttons put on
- * these colours, so a colour too light for it says so here, not after a
- * client squints at it.
+ * A color, picked from the swatch or typed. Accepts what people paste (with
+ * or without the #, three digits or six) and shows it back in the stored
+ * form once the field loses focus. Half a color is normal while typing one;
+ * it is wrong only once the person moves on.
  */
-export const BrandColorField = ({ id, label, value, disabled, onChange }: BrandColorFieldProps) => {
-  // Half a colour is normal while typing one; it is wrong only once the
-  // person moves on.
+export const BrandColorField = ({ id, label, caption, value, disabled, onChange }: BrandColorFieldProps) => {
   const [editing, setEditing] = useState(false)
   const normalized = normalizeHexColor(value)
   const invalid = !normalized && !editing
-  const ratio = normalized ? contrastRatio('#FFFFFF', normalized) : null
-  const lowContrast = ratio !== null && ratio < MIN_TEXT_CONTRAST
   const errorId = `${id}-error`
-  const warningId = `${id}-contrast`
+  const captionId = `${id}-caption`
 
   return (
-    <div className="min-w-0 space-y-2">
+    <div className="min-w-0 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <div className="flex min-w-0 gap-2">
-        <Input
-          aria-label={`${label} picker`}
+      <div className="flex min-w-0 items-center gap-2">
+        {/* The swatch is the picker: a native color input, so it opens the
+            system's own and works from the keyboard. */}
+        <input
           type="color"
+          aria-label={`${label} picker`}
           value={normalized ?? '#0D1B2A'}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value.toUpperCase())}
-          className="h-10 w-12 shrink-0 cursor-pointer p-1"
+          className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-input bg-background p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&::-moz-color-swatch]:rounded-md [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-0"
         />
         <Input
           id={id}
@@ -58,18 +56,13 @@ export const BrandColorField = ({ id, label, value, disabled, onChange }: BrandC
             if (normalized && normalized !== value) onChange(normalized)
           }}
           aria-invalid={invalid ? true : undefined}
-          aria-describedby={invalid ? errorId : lowContrast ? warningId : undefined}
+          aria-describedby={invalid ? errorId : captionId}
           className="min-w-0 flex-1 font-mono uppercase"
         />
       </div>
-      {invalid ? (
-        <p id={errorId} role="alert" className="text-xs text-destructive">Enter a hex color, like #2B4C7E.</p>
-      ) : lowContrast ? (
-        <p id={warningId} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Text on this color may be hard to read. White text scores {ratio.toFixed(1)}:1; aim for {MIN_TEXT_CONTRAST}:1.</span>
-        </p>
-      ) : null}
+      {invalid
+        ? <p id={errorId} role="alert" className="text-xs text-destructive">Enter a hex color, like #2B4C7E.</p>
+        : <p id={captionId} className="text-xs leading-5 text-muted-foreground">{caption}</p>}
     </div>
   )
 }

@@ -10,7 +10,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { takeGmailOAuthCallback } from '@/lib/gmailOAuthCallback'
 import { completeWorkspaceGmailConnection, startWorkspaceGmailConnection, workspaceGmailQueryKey } from '@/services/workspaceGmail'
 
-const SETTINGS_HREF = '/app/settings?section=integrations'
+const SETTINGS_HREF = '/app/settings?section=email'
 
 /**
  * Where Google returns the owner after the consent screen. It hands the

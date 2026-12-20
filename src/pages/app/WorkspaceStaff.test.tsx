@@ -40,7 +40,7 @@ const { toastError, toastSuccess } = vi.hoisted(() => ({
 
 // The Gmail notices read their own data and have their own tests.
 vi.mock('@/components/workspace/WorkspaceGmailNotices', () => ({ GmailReconnectBanner: () => null, GmailSenderHint: () => null }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
+vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess, warning: vi.fn() } }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }))
 vi.mock('@/components/admin/WorkspaceSwitcher', () => ({
   WorkspaceSwitcher: () => <div>Workspace switcher</div>,
@@ -60,8 +60,14 @@ vi.mock('@/components/workspace/WorkspaceAiModelsCard', () => ({ WorkspaceAiMode
 vi.mock('@/components/workspace/WorkspaceGmailCard', () => ({ WorkspaceGmailCard: () => null }))
 vi.mock('@/components/workspace/WorkspaceOwnDomainCard', () => ({ WorkspaceOwnDomainCard: () => null }))
 // The setup badge reads both; left unmocked they would reach for the network.
-vi.mock('@/services/workspaceGmail', () => ({ getWorkspaceGmailConnection: vi.fn() }))
-vi.mock('@/services/workspaceOwnDomain', () => ({ getWorkspaceOwnDomain: vi.fn() }))
+vi.mock('@/services/workspaceGmail', () => ({
+  getWorkspaceGmailConnection: vi.fn(),
+  workspaceGmailQueryKey: (id: string) => ['workspace-gmail-connection', id],
+}))
+vi.mock('@/services/workspaceOwnDomain', () => ({
+  getWorkspaceOwnDomain: vi.fn(),
+  workspaceOwnDomainQueryKey: (id: string) => ['workspace-own-domain', id],
+}))
 vi.mock('@/services/workspaceStaff', () => ({
   createWorkspaceStaffTemporaryPassword: vi.fn(),
   getWorkspaceAiKeys: vi.fn(),
@@ -228,6 +234,14 @@ async function openSection(name: RegExp) {
 
 const pageLoaded = () => screen.findByTestId('workspace-settings-page')
 
+/** Opens the review from the save bar and confirms it, the way a person would. */
+async function reviewAndSave() {
+  fireEvent.click(within(await screen.findByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Review changes' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Review changes' })
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+  return dialog
+}
+
 describe('WorkspaceStaff', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -351,25 +365,40 @@ describe('WorkspaceStaff', () => {
     Element.prototype.scrollIntoView = scrollIntoView
     renderPage(undefined, '#client-contact-email')
 
-    const field = await screen.findByLabelText('Email clients reply to')
+    const field = await screen.findByLabelText('Reply-to email')
     await waitFor(() => expect(field).toHaveFocus())
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
     // The menu marks the section the link landed in.
     const settingsNavigation = screen.getByRole('navigation', { name: 'Settings sections' })
-    expect(within(settingsNavigation).getByRole('link', { name: /Client branding/ })).toHaveAttribute('aria-current', 'page')
+    expect(within(settingsNavigation).getByRole('link', { name: /Email & booking/ })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('warns while the reply-to email is empty and offers the owner address', async () => {
-    renderPage(undefined, '?section=branding')
+  // Sections have been split since some links were written.
+  it.each([
+    ['?section=branding#own-domain', /Custom domain/],
+    ['#ai-keys', /AI models/],
+    ['#workspace-access', /Team & access/],
+    ['#client-branding', /Client branding/],
+  ] as const)('still lands an older link (%s) in the section that holds it now', async (suffix, section) => {
+    Element.prototype.scrollIntoView = vi.fn()
+    renderPage(undefined, suffix)
+    await pageLoaded()
+    const settingsNavigation = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(settingsNavigation).getByRole('link', { name: section })).toHaveAttribute('aria-current', 'page')
+  })
 
-    const field = await screen.findByLabelText('Email clients reply to')
-    expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByText('Client replies go to owner@example.com until you add an address.')).toBeInTheDocument()
+  it('says where replies go while the reply-to email is empty and offers the owner address', async () => {
+    renderPage(undefined, '?section=email')
+
+    const field = await screen.findByLabelText('Reply-to email')
+    expect(screen.getByText('Not set, so replies go to the workspace owner, owner@example.com.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Use owner@example.com' }))
     expect(field).toHaveValue('owner@example.com')
-    expect(field).not.toHaveAttribute('aria-invalid')
-    expect(screen.queryByText(/until you add an address/)).not.toBeInTheDocument()
+    expect(screen.getByText('Client replies go here.')).toBeInTheDocument()
+    // A draft, not a save.
+    expect(mockedUpdateClientBrand).not.toHaveBeenCalled()
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 unsaved change')
   })
 
   // 1Password offered a login for "Agency name shown to clients".
@@ -384,14 +413,16 @@ describe('WorkspaceStaff', () => {
     }
     check('Workspace name')
     await openSection(/Client branding/)
-    for (const label of ['Agency name shown to clients', 'Email clients reply to', 'Booking link or embed code']) check(label)
-    await openSection(/Integrations/)
+    check('Agency name')
+    await openSection(/Email & booking/)
+    check('Booking link or embed code')
+    await openSection(/AI models/)
     await screen.findByLabelText('Claude API key')
     check('Claude API key')
   })
 
   it('hides an API key as it is typed', async () => {
-    renderPage(undefined, '?section=integrations')
+    renderPage(undefined, '?section=ai')
 
     const field = await screen.findByLabelText('Claude API key')
     expect(field).toHaveAttribute('type', 'password')
@@ -405,7 +436,7 @@ describe('WorkspaceStaff', () => {
 
     it('shows a saved key masked, with Test, Replace and Remove key instead of an empty box', async () => {
       savedAnthropic()
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
 
       expect(await screen.findByLabelText('Saved Claude key')).toHaveTextContent('sk-ant-…4f2a')
       expect(screen.queryByLabelText('Claude API key')).not.toBeInTheDocument()
@@ -429,7 +460,7 @@ describe('WorkspaceStaff', () => {
     ] as const)('says what a test of the saved key found: %s', async (result, copy) => {
       savedAnthropic()
       vi.mocked(testWorkspaceAiKey).mockResolvedValue(result)
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
 
       fireEvent.click(await screen.findByRole('button', { name: 'Test' }))
       expect(await screen.findByText(new RegExp(`^${copy.replace(/[.]/gu, '\\.')}`))).toBeInTheDocument()
@@ -439,20 +470,20 @@ describe('WorkspaceStaff', () => {
     it('says plainly when the server cannot test keys yet', async () => {
       savedAnthropic()
       vi.mocked(testWorkspaceAiKey).mockRejectedValue(Object.assign(new Error('Unknown workspace user action'), { code: 'INVALID_ACTION' }))
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
 
       fireEvent.click(await screen.findByRole('button', { name: 'Test' }))
       expect(await screen.findByText('Testing a saved key is not available yet.')).toBeInTheDocument()
     })
 
     it('says what the provider powers, without legacy credit estimates', async () => {
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
       expect(await screen.findByText('Powers research, pitches and inbox replies. Usage bills to your provider account.')).toBeInTheDocument()
       expect(screen.queryByText(/platform credits on/)).not.toBeInTheDocument()
     })
 
     it('offers Claude and OpenAI and nothing else', async () => {
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
       await screen.findByLabelText('Claude API key')
       expect(screen.getByRole('button', { name: 'Claude' })).toHaveAttribute('aria-pressed', 'true')
       expect(screen.getByRole('button', { name: 'OpenAI' })).toHaveAttribute('aria-pressed', 'false')
@@ -463,7 +494,7 @@ describe('WorkspaceStaff', () => {
 
     it('does not show an empty key form when the provider cannot be loaded', async () => {
       vi.mocked(getWorkspaceAiKeys).mockRejectedValue(new Error('offline'))
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
       expect(await screen.findByText(/couldn't load your AI provider/)).toBeInTheDocument()
       expect(screen.queryByLabelText('Claude API key')).not.toBeInTheDocument()
       savedAnthropic()
@@ -473,7 +504,7 @@ describe('WorkspaceStaff', () => {
 
     it('saves a new key with an explicit save, then shows it masked', async () => {
       vi.mocked(setWorkspaceAiKey).mockResolvedValue(undefined)
-      renderPage(undefined, '?section=integrations')
+      renderPage(undefined, '?section=ai')
 
       fireEvent.change(await screen.findByLabelText('Claude API key'), { target: { value: ' sk-ant-api03-new-key-0000 ' } })
       savedAnthropic()
@@ -483,25 +514,30 @@ describe('WorkspaceStaff', () => {
     })
   })
 
-  it('saves a pasted scheduler link when the field loses focus and says it will load inline', async () => {
-    renderPage(undefined, '?section=branding')
+  it('holds a pasted scheduler link as a draft, then saves it from the review', async () => {
+    renderPage(undefined, '?section=email')
 
     const field = await screen.findByLabelText('Booking link or embed code')
     fireEvent.change(field, { target: { value: 'https://calendly.com/agency/intro' } })
-    expect(screen.getByText('Calendly link detected. It loads inline on prospect dashboards.')).toBeInTheDocument()
-    // No button of its own any more.
-    expect(screen.queryByRole('button', { name: 'Save link' })).not.toBeInTheDocument()
-
     fireEvent.blur(field)
+    expect(screen.getByText('Calendly link detected. It loads inline on prospect dashboards.')).toBeInTheDocument()
+    // Nothing is written while typing or on leaving the field.
+    expect(updateWorkspaceBookingLink).not.toHaveBeenCalled()
+
+    const dialog = await reviewAndSave()
+    expect(within(dialog).getByText('Booking link')).toBeInTheDocument()
     await waitFor(() => expect(vi.mocked(updateWorkspaceBookingLink)).toHaveBeenCalledWith(
       workspaceId,
       'https://calendly.com/agency/intro',
     ))
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 change saved.', expect.anything()))
+    // The booking link is not on the brand record, and not drawn by the shell.
+    expect(mockedUpdateClientBrand).not.toHaveBeenCalled()
+    expect(refreshAccount).not.toHaveBeenCalled()
   })
 
   it('takes the link out of the embed block a scheduler puts on the clipboard', async () => {
-    renderPage(undefined, '?section=branding')
+    renderPage(undefined, '?section=email')
 
     const field = await screen.findByLabelText('Booking link or embed code')
     fireEvent.change(field, {
@@ -510,18 +546,35 @@ describe('WorkspaceStaff', () => {
           + ' Cal.ns["30min"]("inline", { calLink: "agency/30min" });</script>',
       },
     })
-    fireEvent.blur(field)
-
+    const dialog = await reviewAndSave()
+    // The review shows the link that will be saved, not the script.
+    expect(within(dialog).getByText('https://cal.com/agency/30min')).toBeInTheDocument()
     await waitFor(() => expect(vi.mocked(updateWorkspaceBookingLink)).toHaveBeenCalledWith(
       workspaceId,
       'https://cal.com/agency/30min',
     ))
-    // The field then shows the link it saved, not the script.
-    await waitFor(() => expect(field).toHaveValue('https://cal.com/agency/30min'))
+  })
+
+  it('refuses a paste with no link in it, under the field and in the review, without saving', async () => {
+    renderPage(undefined, '?section=email')
+
+    const field = await screen.findByLabelText('Booking link or embed code')
+    fireEvent.change(field, { target: { value: 'not a link at all' } })
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No booking link found in that.')
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Review changes' })
+    expect(within(dialog).getByText('Fix this before saving')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    // The review leads back to the field that stops it.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Go to field' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review changes' })).not.toBeInTheDocument())
+    expect(updateWorkspaceBookingLink).not.toHaveBeenCalled()
   })
 
   it('says a link it cannot frame will open in a new tab instead of refusing it', async () => {
-    renderPage(undefined, '?section=branding')
+    renderPage(undefined, '?section=email')
 
     const field = await screen.findByLabelText('Booking link or embed code')
     fireEvent.change(field, { target: { value: 'https://book.example.com/agency' } })
@@ -529,40 +582,43 @@ describe('WorkspaceStaff', () => {
     expect(screen.getByText('Link detected. It opens in a new tab from prospect dashboards.')).toBeInTheDocument()
   })
 
-  it('refuses a paste with no link in it, under the field, without saving', async () => {
-    renderPage(undefined, '?section=branding')
-
-    const field = await screen.findByLabelText('Booking link or embed code')
-    fireEvent.change(field, { target: { value: 'not a link at all' } })
-    fireEvent.blur(field)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('No booking link found in that.')
-    expect(field).toHaveAttribute('aria-invalid', 'true')
-    expect(updateWorkspaceBookingLink).not.toHaveBeenCalled()
-  })
-
-  it('lists the sections in two groups and shows one at a time', async () => {
+  it('puts the settings menu in the sidebar, in four groups, and shows one section at a time', async () => {
     renderPage()
     await pageLoaded()
 
     expect(screen.getByTestId('workspace-settings-page')).toHaveClass('min-w-0', 'max-w-full')
-    expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText('Changes save automatically')).toBeInTheDocument()
-    expect(screen.queryByText('Manage your workspace identity, client experience, and team access.')).not.toBeInTheDocument()
+    // The app's page list gives way to the settings menu while Settings is open.
+    expect(screen.queryByRole('navigation', { name: 'Workspace navigation' })).not.toBeInTheDocument()
     const settingsNavigation = screen.getByRole('navigation', { name: 'Settings sections' })
-    expect(within(settingsNavigation).getByText('You')).toBeInTheDocument()
-    expect(within(settingsNavigation).getByText('Workspace')).toBeInTheDocument()
+    for (const group of ['Workspace', 'Client experience', 'Connections', 'Personal']) {
+      expect(within(settingsNavigation).getByText(group)).toBeInTheDocument()
+    }
     expect(within(settingsNavigation).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      'Profile', 'General', 'Client branding', 'Integrations', 'Team & access', 'Billing',
+      'General', 'Team & access', 'Billing', 'Client branding', 'Email & booking', 'Custom domain', 'Integrations', 'AI models', 'My profile',
     ])
     expect(within(settingsNavigation).getByRole('link', { name: /Integrations/ })).toHaveAttribute('href', '/app/settings?section=integrations')
-    // Sidebar order is a row in Profile now, not a section of its own.
-    expect(within(settingsNavigation).queryByRole('link', { name: /Sidebar order/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Back to workspace/ })).toHaveAttribute('href', '/app/clients')
     // The first section opens on its own; the rest are not in the page.
-    expect(within(settingsNavigation).getByRole('link', { name: /Profile/ })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { name: 'Profile', level: 2 })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'General', level: 2 })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Workspace name')).not.toBeInTheDocument()
+    expect(within(settingsNavigation).getByRole('link', { name: /General/ })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { name: 'General', level: 1 })).toBeInTheDocument()
+    expect(screen.getByLabelText('Workspace name')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reorder sidebar' })).not.toBeInTheDocument()
+    // Nothing is unsaved, so there is no save bar.
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+  })
+
+  it('finds a setting from the search and opens the section that holds it', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    renderPage()
+    await pageLoaded()
+
+    fireEvent.keyDown(window, { key: '/' })
+    const search = await screen.findByRole('dialog', { name: 'Search settings' })
+    fireEvent.change(within(search).getByRole('combobox'), { target: { value: 'reply' } })
+    fireEvent.click(await within(search).findByRole('option', { name: /Reply-to email/ }))
+
+    expect(await screen.findByRole('heading', { name: 'Email & booking', level: 1 })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Reply-to email')).toHaveFocus())
   })
 
   it('renders the owner roster and only server-authorized controls for the signed-in workspace', async () => {
@@ -618,12 +674,22 @@ describe('WorkspaceStaff', () => {
 
     const card = await screen.findByTestId('instantly-connection-card')
     await waitFor(() => expect(card).toHaveTextContent('3 sending accounts · 3 campaigns'))
+    // The connection in numbers: accounts, campaigns, linked and not.
+    expect(within(card).getByText('Sending accounts').nextElementSibling).toHaveTextContent('3')
+    expect(within(card).getByText('Linked to a client').nextElementSibling).toHaveTextContent('1')
+    expect(within(card).getByText('Not linked').nextElementSibling).toHaveTextContent('2')
+    // And the menu carries the count that needs somebody.
+    const integrationsLink = within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: /Integrations/ })
+    expect(within(integrationsLink).getByTitle('2 campaigns not linked to a client')).toBeInTheDocument()
     expect(card).toHaveTextContent('Instantly')
     expect(card).toHaveTextContent('Connected')
     expect(card).toHaveTextContent('Synced 5 minutes ago')
     expect(within(card).getByRole('button', { name: 'Sync now' })).toBeInTheDocument()
     expect(within(card).getByText("2 campaigns aren't linked to a client yet.")).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: 'Link campaigns' })).toHaveAttribute('href', '/app/client-campaigns?assign=1')
+    // Linking opens here, without leaving Settings.
+    fireEvent.click(within(card).getByRole('button', { name: 'Link campaigns' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
     expect(within(card).getByRole('button', { name: 'Manage connection' })).toBeInTheDocument()
     // Instantly connected and credits in hand, but no client, no linked
     // mailbox and no reply-to address: two of five. It opens what is left,
@@ -647,7 +713,9 @@ describe('WorkspaceStaff', () => {
     const card = await screen.findByTestId('instantly-connection-card')
     await waitFor(() => expect(card).toHaveTextContent('1 campaign'))
     expect(within(card).queryByText(/linked to a client yet/)).not.toBeInTheDocument()
-    expect(within(card).queryByRole('link', { name: 'Link campaigns' })).not.toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: 'Link campaigns' })).not.toBeInTheDocument()
+    const integrationsLink = within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: /Integrations/ })
+    expect(within(integrationsLink).queryByTitle(/not linked to a client/)).not.toBeInTheDocument()
   })
 
   it('switches sections from the menu, puts the section in the address, and goes back with the browser', async () => {
@@ -659,7 +727,7 @@ describe('WorkspaceStaff', () => {
     const branding = within(settingsNavigation).getByRole('link', { name: /Client branding/ })
     fireEvent.click(branding)
 
-    expect(await screen.findByRole('heading', { name: 'Client branding', level: 2 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Client branding', level: 1 })).toBeInTheDocument()
     expect(branding).toHaveAttribute('aria-current', 'page')
     expect(screen.getByTestId('location-search')).toHaveTextContent('?section=branding')
     expect(screen.queryByLabelText('Workspace name')).not.toBeInTheDocument()
@@ -774,128 +842,167 @@ describe('WorkspaceStaff', () => {
     expect(within(navigation).getAllByRole('button', { name: /^Drag /u })).toHaveLength(13)
   })
 
-  it('saves the workspace name on blur, with the timestamp it was read at', async () => {
+  it('saves the workspace name from the review, with the timestamp it was read at', async () => {
     renderPage(undefined, '?section=general')
     await pageLoaded()
 
     const name = screen.getByLabelText('Workspace name')
     fireEvent.change(name, { target: { value: '  Northstar Workspace ' } })
     fireEvent.blur(name)
+    // Typing and leaving the field save nothing.
+    expect(mockedUpdateWorkspaceName).not.toHaveBeenCalled()
+
+    const dialog = await reviewAndSave()
+    // Before and after, side by side.
+    expect(within(dialog).getByText('Acme Workspace')).toBeInTheDocument()
+    expect(within(dialog).getByText('Northstar Workspace')).toBeInTheDocument()
     await waitFor(() => expect(mockedUpdateWorkspaceName).toHaveBeenCalledWith(workspaceId, {
       name: 'Northstar Workspace',
       expected_updated_at: '2026-07-22T00:25:00.000Z',
     }))
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Save workspace name' })).not.toBeInTheDocument()
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 change saved.', expect.anything()))
   })
 
   it('refuses an empty workspace name under the field, without saving', async () => {
     renderPage(undefined, '?section=general')
     await pageLoaded()
 
-    const name = screen.getByLabelText('Workspace name')
-    fireEvent.change(name, { target: { value: '   ' } })
-    fireEvent.blur(name)
+    fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: '   ' } })
 
     expect(await screen.findByText('Enter a workspace name.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    expect(within(await screen.findByRole('dialog', { name: 'Review changes' })).getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(mockedUpdateWorkspaceName).not.toHaveBeenCalled()
   })
 
-  it('saves the workspace name once typing pauses, without a blur', async () => {
+  it('never saves on its own, however long a draft sits', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       renderPage(undefined, '?section=general')
       await pageLoaded()
 
       fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Northstar Workspace' } })
+      await vi.advanceTimersByTimeAsync(5000)
       expect(mockedUpdateWorkspaceName).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(1300)
-      await waitFor(() => expect(mockedUpdateWorkspaceName).toHaveBeenCalledTimes(1))
+      expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('1 unsaved change')
     } finally {
       vi.useRealTimers()
     }
   })
 
+  it('discards a draft back to the saved values, after asking', async () => {
+    renderPage(undefined, '?section=general')
+    await pageLoaded()
+
+    fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Northstar Workspace' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const confirm = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Discard changes' }))
+
+    await waitFor(() => expect(screen.getByLabelText('Workspace name')).toHaveValue('Acme Workspace'))
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+    expect(mockedUpdateWorkspaceName).not.toHaveBeenCalled()
+  })
+
   /*
    * Agency name, reply-to and both colours are one record with one
-   * timestamp. Saved one field at a time, the second save has to carry the
-   * timestamp and values the first returned, or it is refused as stale or
-   * puts back what the first just changed.
+   * timestamp, so a review that changes several of them is one request, and
+   * the next save has to carry the timestamp that one returned.
    */
-  it('saves brand fields one at a time, each on top of the last', async () => {
-    let release: () => void = () => undefined
-    mockedUpdateClientBrand
-      .mockImplementationOnce(() => new Promise((resolve) => {
-        release = () => resolve({
-          id: workspaceId,
-          client_brand_name: 'Northstar Advisory',
-          client_brand_primary_color: '#0D1B2A',
-          client_brand_accent_color: '#C7794F',
-          client_brand_updated_at: '2026-07-22T01:05:00.000Z',
-          client_contact_email: null,
-        })
-      }))
-      .mockResolvedValueOnce({
-        id: workspaceId,
-        client_brand_name: 'Northstar Advisory',
-        client_brand_primary_color: '#0D1B2A',
-        client_brand_accent_color: '#C7794F',
-        client_brand_updated_at: '2026-07-22T01:06:00.000Z',
-        client_contact_email: 'owner@example.com',
-      })
+  it('saves the brand record in one request, and the next save on top of it', async () => {
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
-    const agency = screen.getByLabelText('Agency name shown to clients')
-    fireEvent.change(agency, { target: { value: 'Northstar Advisory' } })
-    fireEvent.blur(agency)
-    fireEvent.click(screen.getByRole('button', { name: 'Use owner@example.com' }))
+    fireEvent.change(screen.getByLabelText('Agency name'), { target: { value: 'Northstar Advisory' } })
+    fireEvent.change(screen.getByLabelText('Primary color'), { target: { value: '#16324F' } })
+    await openSection(/Email & booking/)
+    // The draft came along to the next section.
+    fireEvent.click(await screen.findByRole('button', { name: 'Use owner@example.com' }))
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('3 unsaved changes')
+    // The menu marks the sections holding the draft.
+    const settingsNavigation = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(within(settingsNavigation).getByRole('link', { name: /Client branding/ })).getByTitle('Unsaved changes')).toBeInTheDocument()
 
+    await reviewAndSave()
     await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(1))
     expect(mockedUpdateClientBrand).toHaveBeenLastCalledWith(workspaceId, {
       client_brand_name: 'Northstar Advisory',
-      client_brand_primary_color: '#0D1B2A',
-      client_brand_accent_color: '#C7794F',
-      client_contact_email: undefined,
-      expected_brand_updated_at: '2026-07-22T00:30:00.000Z',
-    })
-    release()
-    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(2))
-    expect(mockedUpdateClientBrand).toHaveBeenLastCalledWith(workspaceId, {
-      client_brand_name: 'Northstar Advisory',
-      client_brand_primary_color: '#0D1B2A',
+      client_brand_primary_color: '#16324F',
       client_brand_accent_color: '#C7794F',
       client_contact_email: 'owner@example.com',
+      expected_brand_updated_at: '2026-07-22T00:30:00.000Z',
+    })
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('3 changes saved.', expect.anything()))
+    // The brand is not drawn by the shell, so the account is left alone.
+    expect(refreshAccount).not.toHaveBeenCalled()
+
+    await openSection(/Client branding/)
+    fireEvent.change(await screen.findByLabelText('Accent color'), { target: { value: '#E07A5F' } })
+    await reviewAndSave()
+    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(2))
+    expect(mockedUpdateClientBrand.mock.calls[1][1]).toMatchObject({
+      client_brand_accent_color: '#E07A5F',
       expected_brand_updated_at: '2026-07-22T01:05:00.000Z',
     })
   })
 
-  it('saves colours on their own once a valid pair is typed', async () => {
+  it('keeps the draft and offers the latest version when somebody else saved first', async () => {
+    mockedUpdateClientBrand.mockRejectedValueOnce(Object.assign(new Error('Branding changed'), { status: 409, code: 'BRANDING_STATE_CHANGED' }))
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Primary color'), { target: { value: '#16324F' } })
-    fireEvent.change(screen.getByLabelText('Accent color'), { target: { value: '#E07A5F' } })
-    expect(mockedUpdateClientBrand).not.toHaveBeenCalled()
-    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledWith(workspaceId, {
-      client_brand_name: 'Acme Agency',
-      client_brand_primary_color: '#16324F',
-      client_brand_accent_color: '#E07A5F',
-      client_contact_email: undefined,
-      expected_brand_updated_at: '2026-07-22T00:30:00.000Z',
-    }), { timeout: 3000 })
-    expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(1)
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Saved', expect.anything()))
+    fireEvent.change(screen.getByLabelText('Agency name'), { target: { value: 'Northstar Advisory' } })
+    const dialog = await reviewAndSave()
+
+    expect(await within(dialog).findByText(/changed somewhere else while you were editing/)).toBeInTheDocument()
+    // Nothing is lost: the draft is still there to check against the reload.
+    expect(screen.getByLabelText('Agency name')).toHaveValue('Northstar Advisory')
+    const calls = mockedList.mock.calls.length
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reload the latest version' }))
+    await waitFor(() => expect(mockedList.mock.calls.length).toBeGreaterThan(calls))
+    expect(toastSuccess).not.toHaveBeenCalled()
   })
 
-  it('asks before leaving with a colour that cannot be saved yet', async () => {
+  it('lists what was saved in this visit and undoes the last save', async () => {
+    renderPage(undefined, '?section=branding')
+    await pageLoaded()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recent changes' }))
+    expect(await screen.findByText(/Nothing saved yet in this visit/)).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Recent changes' }), { key: 'Escape' })
+
+    fireEvent.change(screen.getByLabelText('Agency name'), { target: { value: 'Northstar Advisory' } })
+    await reviewAndSave()
+    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review changes' })).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recent changes' }))
+    const history = await screen.findByRole('dialog', { name: 'Recent changes' })
+    expect(within(history).getByText(/Saved at/)).toBeInTheDocument()
+    fireEvent.click(within(history).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalledTimes(2))
+    // The undo is a save like any other: the old value, on the new timestamp.
+    expect(mockedUpdateClientBrand.mock.calls[1][1]).toMatchObject({
+      client_brand_name: 'Acme Agency',
+      expected_brand_updated_at: '2026-07-22T01:05:00.000Z',
+    })
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Last save undone.'))
+  })
+
+  it('carries a draft between sections, and asks before leaving Settings with one', async () => {
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
     fireEvent.change(screen.getByLabelText('Primary color'), { target: { value: '#12' } })
-    // Another section unmounts the field, so it asks first.
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: /General/ }))
+    // Another section is still Settings: no question, and the draft is kept.
+    await openSection(/General/)
+    expect(await screen.findByLabelText('Workspace name')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await openSection(/Client branding/)
+    expect(await screen.findByLabelText('Primary color')).toHaveValue('#12')
+
+    // Leaving Settings is where it would be lost.
+    fireEvent.click(screen.getByRole('link', { name: /Back to workspace/ }))
     expect(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Stay on this page' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
@@ -959,7 +1066,7 @@ describe('WorkspaceStaff', () => {
       workspace: { ...ownerView.workspace, booking_embed_url: 'https://calendly.com/northstar/intro' },
     })
     vi.mocked(updateWorkspaceBookingLink).mockResolvedValue(undefined)
-    renderPage(undefined, '?section=branding')
+    renderPage(undefined, '?section=email')
     await pageLoaded()
 
     const box = screen.getByLabelText('Booking link or embed code') as HTMLInputElement
@@ -967,34 +1074,9 @@ describe('WorkspaceStaff', () => {
     expect(screen.getByText('Calendly link detected. It loads inline on prospect dashboards.')).toBeInTheDocument()
 
     fireEvent.change(box, { target: { value: '' } })
-    fireEvent.blur(box)
+    const dialog = await reviewAndSave()
+    expect(within(dialog).getByText('No booking link')).toBeInTheDocument()
     await waitFor(() => expect(updateWorkspaceBookingLink).toHaveBeenCalledWith(workspaceId, null))
-  })
-
-  it('does not tear the page down to save a booking link', async () => {
-    renderPage(undefined, '?section=branding')
-    await pageLoaded()
-
-    const box = screen.getByLabelText('Booking link or embed code')
-    fireEvent.change(box, { target: { value: 'https://calendly.com/northstar/intro' } })
-    fireEvent.blur(box)
-
-    await waitFor(() => expect(updateWorkspaceBookingLink).toHaveBeenCalled())
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
-    expect(refreshAccount).not.toHaveBeenCalled()
-  })
-
-  it('does not tear the page down to save the client-facing brand', async () => {
-    renderPage(undefined, '?section=branding')
-    await pageLoaded()
-
-    const agency = screen.getByLabelText('Agency name shown to clients')
-    fireEvent.change(agency, { target: { value: 'Northstar Advisory' } })
-    fireEvent.blur(agency)
-
-    await waitFor(() => expect(mockedUpdateClientBrand).toHaveBeenCalled())
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
-    expect(refreshAccount).not.toHaveBeenCalled()
   })
 
   // The sidebar draws the workspace name from the account context, so this one
@@ -1004,9 +1086,8 @@ describe('WorkspaceStaff', () => {
     renderPage(undefined, '?section=general')
     await pageLoaded()
 
-    const name = screen.getByLabelText('Workspace name')
-    fireEvent.change(name, { target: { value: 'Northstar Workspace' } })
-    fireEvent.blur(name)
+    fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Northstar Workspace' } })
+    await reviewAndSave()
 
     await waitFor(() => expect(refreshAccount).toHaveBeenCalledTimes(1))
     expect(refreshAccount).toHaveBeenCalledWith({ quiet: true })
@@ -1014,20 +1095,22 @@ describe('WorkspaceStaff', () => {
 
   // Two fields on this page are called a name, and which one a client sees was
   // described only from the other one's helper text.
-  it('says plainly which name a client sees and which one they never do', async () => {
+  it('says plainly where each of the two names is seen', async () => {
     renderPage(undefined, '?section=general')
     await pageLoaded()
 
-    expect(screen.getByText('Only your team sees this.')).toBeInTheDocument()
+    // Client emails are sent under the workspace name, so it is not team-only.
+    expect(screen.getByText('Names the workspace for your team, and signs your client emails.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'More about the workspace name' })).toBeInTheDocument()
+    // The name clients see on their pages is shown here and edited where it lives.
+    expect(screen.getByText('Name shown to clients').nextElementSibling).toHaveTextContent('Acme Agency')
+    expect(screen.getByRole('link', { name: 'Edit in Client branding' })).toHaveAttribute('href', '/app/settings?section=branding#client-brand-name')
     await openSection(/Client branding/)
-    expect(await screen.findByText('Shown on client dashboards. Defaults to your workspace name.')).toBeInTheDocument()
-    // The fixture has no reply-to yet, so its field shows the warning in place of its line.
-    expect(screen.getByText('Client replies go to owner@example.com until you add an address.')).toBeInTheDocument()
+    expect(await screen.findByText('Shown on client dashboards, the portal and the intake form.')).toBeInTheDocument()
   })
 
   it('names the scheduler a link belongs to and offers to open it', async () => {
-    renderPage(undefined, '?section=branding')
+    renderPage(undefined, '?section=email')
 
     const field = await screen.findByLabelText('Booking link or embed code')
     fireEvent.change(field, { target: { value: 'https://savvycal.com/northstar/intro' } })
@@ -1056,27 +1139,62 @@ describe('WorkspaceStaff', () => {
     expect(screen.getByText('Enter a hex color, like #2B4C7E.')).toBeInTheDocument()
   })
 
-  it('warns when white text on a brand color would be hard to read', async () => {
+  it('warns when white text on a brand color would be hard to read, and fixes it in one press', async () => {
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
     // The default accent, #C7794F, is already too light for white text.
-    expect(screen.getAllByText(/Text on this color may be hard to read/)).toHaveLength(1)
+    expect(screen.getAllByText(/White text on the .* scores/)).toHaveLength(1)
     fireEvent.change(screen.getByLabelText('Primary color'), { target: { value: '#FFAA00' } })
-    expect(screen.getAllByText(/Text on this color may be hard to read/)).toHaveLength(2)
+    expect(screen.getAllByText(/White text on the .* scores/)).toHaveLength(2)
     fireEvent.change(screen.getByLabelText('Primary color'), { target: { value: '#16324F' } })
-    expect(screen.getAllByText(/Text on this color may be hard to read/)).toHaveLength(1)
+    expect(screen.getAllByText(/White text on the .* scores/)).toHaveLength(1)
+
+    // The fix is offered, never applied on its own, and only changes the draft.
+    expect(screen.getByLabelText('Accent color')).toHaveValue('#C7794F')
+    fireEvent.click(screen.getByRole('button', { name: /Fix contrast · #A86643/ }))
+    expect(screen.getByLabelText('Accent color')).toHaveValue('#A86643')
+    expect(screen.queryByText(/White text on the .* scores/)).not.toBeInTheDocument()
+    expect(mockedUpdateClientBrand).not.toHaveBeenCalled()
   })
 
-  it('previews the brand on the client dashboard and on onboarding', async () => {
+  it('starts from a preset without saving it', async () => {
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
-    expect(screen.getByLabelText('Client dashboard brand preview')).toBeInTheDocument()
-    // Radix tabs switch on mouse down, which is what a click starts with.
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Onboarding' }))
-    expect(await screen.findByLabelText('Onboarding brand preview')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Client dashboard brand preview')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Original/ })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: /Evergreen/ }))
+    expect(screen.getByLabelText('Primary color')).toHaveValue('#0B3735')
+    expect(screen.getByLabelText('Accent color')).toHaveValue('#137B63')
+    expect(screen.getByRole('button', { name: /Evergreen/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('2 unsaved changes')
+    expect(mockedUpdateClientBrand).not.toHaveBeenCalled()
+  })
+
+  it('previews the draft as a client would see it, on each surface and device', async () => {
+    renderPage(undefined, '?section=branding')
+    await pageLoaded()
+
+    const preview = screen.getByRole('region', { name: 'Live preview' })
+    expect(within(preview).getByRole('button', { name: 'Dashboard' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(preview).getByText('Sample client dashboard for Acme Agency, drawn in your brand colors.')).toBeInTheDocument()
+    // The draft shows at once, before anything is saved.
+    fireEvent.change(screen.getByLabelText('Agency name'), { target: { value: 'Northstar Advisory' } })
+    expect(within(preview).getByText(/Sample client dashboard for Northstar Advisory/)).toBeInTheDocument()
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Onboarding' }))
+    expect(within(preview).getByText(/Sample client intake for Northstar Advisory/)).toBeInTheDocument()
+    fireEvent.click(within(preview).getByRole('button', { name: 'Email' }))
+    // The envelope is real: emails are signed with the workspace name, from the platform mailbox, to the owner.
+    expect(preview).toHaveTextContent('Acme Workspace via the Get On A Pod mailbox')
+    expect(preview).toHaveTextContent('owner@example.com')
+    expect(preview).toHaveTextContent('https://getonapod.com/client/')
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Mobile preview' }))
+    expect(within(preview).getByTestId('client-preview-frame')).toHaveAttribute('data-device', 'mobile')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview as a client' }))
+    expect(await screen.findByRole('dialog', { name: 'Preview as a client' })).toBeInTheDocument()
   })
 
   // The copy rules for this page: no em dashes anywhere a person reads.
@@ -1084,7 +1202,7 @@ describe('WorkspaceStaff', () => {
     renderPage()
     await pageLoaded()
 
-    for (const section of [/Profile/, /General/, /Client branding/, /Integrations/, /Team & access/, /Billing/]) {
+    for (const section of [/My profile/, /General/, /Client branding/, /Email & booking/, /Custom domain/, /Integrations/, /AI models/, /Team & access/, /Billing/]) {
       await openSection(section)
       await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: section })).toHaveAttribute('aria-current', 'page'))
       expect(screen.getByTestId('workspace-settings-page').textContent).not.toMatch(/—/u)
@@ -1098,19 +1216,22 @@ describe('WorkspaceStaff', () => {
     renderPage(undefined, '?section=branding')
     await pageLoaded()
 
-    expect(screen.getByText('Primary fills headers and buttons on client pages. Accent marks the active item, like the current tab.')).toBeInTheDocument()
+    expect(screen.getByText('Headers and buttons on client pages.')).toBeInTheDocument()
+    expect(screen.getByText('Highlights, the current tab and the intake form.')).toBeInTheDocument()
   })
 
   // The instruction never changes and the status changes with every keystroke,
   // so reading the status used to mean re-reading the instruction.
   it('keeps the booking-link instruction apart from its live status', async () => {
-    renderPage(undefined, '?section=branding')
+    renderPage(undefined, '?section=email')
     await pageLoaded()
 
-    // One line: what the link is for. Nothing typed yet, so no provider.
-    expect(screen.getByText('Prospects without their own call-to-action will see this booking link.')).toBeInTheDocument()
+    // Nothing typed yet, so no provider and nothing to test.
+    expect(screen.getByText('Paste a scheduler address, or the embed code it gives you.')).toBeInTheDocument()
     expect(screen.queryByText(/link detected/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Test link/ })).not.toBeInTheDocument()
+    // Host outreach is a different thing, and the page says where it lives.
+    expect(screen.getByRole('link', { name: 'Open Integrations' })).toHaveAttribute('href', '/app/settings?section=integrations')
   })
 
   it('invites through the authenticated workspace and its allowed default role', async () => {
@@ -1149,7 +1270,9 @@ describe('WorkspaceStaff', () => {
     expect(field.className).not.toMatch(/\bh-10\b/)
   })
 
-  it('uploads a workspace logo as soon as it is chosen and refreshes the signed-in workspace shell', async () => {
+  it('holds a chosen logo as a draft, then uploads it from the review and refreshes the shell', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:logo-draft')
+    URL.revokeObjectURL = vi.fn()
     renderPage(undefined, '?section=branding')
     await pageLoaded()
     const file = new File(
@@ -1161,13 +1284,28 @@ describe('WorkspaceStaff', () => {
     fireEvent.change(screen.getByLabelText('Workspace logo file'), {
       target: { files: [file] },
     })
+    // Shown in the editor and the preview, and not sent anywhere yet.
+    expect(await screen.findByRole('img', { name: 'Acme Agency logo' })).toHaveAttribute('src', 'blob:logo-draft')
+    expect(mockedUpdateLogo).not.toHaveBeenCalled()
 
+    await reviewAndSave()
     await waitFor(() => expect(mockedUpdateLogo).toHaveBeenCalledWith(workspaceId, file, null))
     await waitFor(() => expect(refreshAccount).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Saved', expect.anything()))
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 change saved.', expect.anything()))
   })
 
-  it('confirms and removes the current workspace logo', async () => {
+  it('refuses a logo that is the wrong kind of file, before any upload', async () => {
+    renderPage(undefined, '?section=branding')
+    await pageLoaded()
+
+    fireEvent.change(screen.getByLabelText('Workspace logo file'), {
+      target: { files: [new File(['<svg/>'], 'agency.svg', { type: 'image/svg+xml' })] },
+    })
+    expect(await screen.findByText('Choose a PNG, JPEG or WebP image.')).toBeInTheDocument()
+    expect(mockedUpdateLogo).not.toHaveBeenCalled()
+  })
+
+  it('removes the current workspace logo from the review', async () => {
     const logoPath = `${workspaceId}/66666666-6666-4666-8666-666666666666.png`
     mockedList.mockResolvedValue({
       ...ownerView,
@@ -1184,19 +1322,20 @@ describe('WorkspaceStaff', () => {
     expect(screen.getByTestId('workspace-logo-on-primary')).toHaveStyle({ backgroundColor: '#0D1B2A' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove logo' }))
-    const dialog = screen.getByRole('alertdialog', { name: 'Remove workspace logo?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove logo' }))
+    // The review is the confirmation.
+    expect(mockedRemoveLogo).not.toHaveBeenCalled()
+    const dialog = await reviewAndSave()
+    expect(within(dialog).getByText('Agency logo')).toBeInTheDocument()
 
     await waitFor(() => expect(mockedRemoveLogo).toHaveBeenCalledWith(workspaceId, logoPath))
     await waitFor(() => expect(refreshAccount).toHaveBeenCalledTimes(1))
-    expect(toastSuccess).toHaveBeenCalledWith('Workspace logo removed.')
   })
 
   it('lets a member upload their own picture and refreshes the shell that draws it', async () => {
     renderPage(undefined, '?section=profile')
     await pageLoaded()
 
-    const profile = screen.getByRole('region', { name: 'Profile' })
+    const profile = screen.getByRole('region', { name: 'My profile' })
     expect(within(profile).getByRole('button', { name: /upload picture/i })).toBeEnabled()
     // Nothing to remove until there is one.
     expect(within(profile).queryByRole('button', { name: /^Remove$/ })).not.toBeInTheDocument()
@@ -1235,7 +1374,7 @@ describe('WorkspaceStaff', () => {
     renderPage(undefined, '?section=profile')
     await pageLoaded()
 
-    const profile = screen.getByRole('region', { name: 'Profile' })
+    const profile = screen.getByRole('region', { name: 'My profile' })
     expect(within(profile).getByRole('button', { name: /replace picture/i })).toBeEnabled()
     fireEvent.click(within(profile).getByRole('button', { name: /^Remove$/ }))
     fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Remove your profile picture?' })).getByRole('button', { name: 'Remove picture' }))
@@ -1294,7 +1433,7 @@ describe('WorkspaceStaff', () => {
     renderPage(workspaceId, '?section=profile')
     await pageLoaded()
 
-    const profile = screen.getByRole('region', { name: 'Profile' })
+    const profile = screen.getByRole('region', { name: 'My profile' })
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'me.png', { type: 'image/png' })
     fireEvent.change(within(profile).getByLabelText('Profile picture file'), { target: { files: [file] } })
 
@@ -1337,7 +1476,7 @@ describe('WorkspaceStaff', () => {
     renderPage(workspaceId, '?section=profile')
     await pageLoaded()
 
-    const profile = screen.getByRole('region', { name: 'Profile' })
+    const profile = screen.getByRole('region', { name: 'My profile' })
     fireEvent.click(within(profile).getByRole('button', { name: /^Remove$/ }))
     fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Remove your profile picture?' })).getByRole('button', { name: 'Remove picture' }))
 
@@ -1451,7 +1590,7 @@ describe('WorkspaceStaff', () => {
     renderPage(undefined, '?section=profile')
     await pageLoaded()
 
-    expect(screen.getByRole('region', { name: 'Profile' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'My profile' })).toBeInTheDocument()
   })
 
   // No membership anywhere means no picture to set, and the workspace id the
@@ -1623,7 +1762,9 @@ describe('WorkspaceStaff', () => {
     // Billing for another workspace is platform work, at /app/platform/billing.
     expect(within(settingsNavigation).queryByRole('link', { name: /Billing/ })).not.toBeInTheDocument()
     expect(screen.queryByText(/admin preview/i)).not.toBeInTheDocument()
-    expect(within(settingsNavigation).getByRole('link', { name: /Profile/ })).toHaveAttribute('href', `/app/workspaces/${workspaceId}/settings?section=profile`)
+    expect(within(settingsNavigation).getByRole('link', { name: /My profile/ })).toHaveAttribute('href', `/app/workspaces/${workspaceId}/settings?section=profile`)
+    expect(screen.getByRole('link', { name: /Back to workspace/ })).toHaveAttribute('href', `/app/workspaces/${workspaceId}/clients`)
+    await openSection(/My profile/)
     /*
      * The sidebar order is the viewer's own in every view, so Profile offers
      * it here too: the shell offers the reorder control on this very screen.
@@ -1635,10 +1776,6 @@ describe('WorkspaceStaff', () => {
     expect(screen.getByRole('button', { name: /^Account menu: / })).toBeEnabled()
     expect(screen.getByText('platform@example.com')).toBeInTheDocument()
     expect(screen.getByText('platform owner')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
-      'href',
-      `/app/workspaces/${workspaceId}/settings`,
-    )
 
     await openSection(/Team & access/)
     expect(await screen.findByText('Agency Admin')).toBeInTheDocument()
@@ -1854,7 +1991,7 @@ describe('WorkspaceStaff', () => {
       // The workspace runs real clients, so the identity its prospects see is
       // its own to set rather than a platform default.
       expect(await screen.findByRole('heading', { name: 'Client branding' })).toBeInTheDocument()
-      expect(screen.getByLabelText('Agency name shown to clients')).toBeEnabled()
+      expect(screen.getByLabelText('Agency name')).toBeEnabled()
     })
 
     it('sends the platform roster to the platform team tab instead of offering an invite', async () => {

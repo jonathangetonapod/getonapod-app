@@ -2522,7 +2522,7 @@ export function ClientCampaignPrep({
                                   {/* Empty means "follow the workspace default" (Integrations), and
                                       past that the shipped default — not pinning either id, so a
                                       workspace that never chose moves with them. */}
-                                  <option value="">Workspace default (set in Integrations)</option>
+                                  <option value="">Workspace default (set in Settings, AI models)</option>
                                   {/* A saved model the current key does not list (another provider's
                                       id after a switch, or a retired model) is shown as unavailable,
                                       not blanked, matching the AI models card in Integrations. */}
@@ -2539,7 +2539,7 @@ export function ClientCampaignPrep({
                                     ? 'The model list could not be read from your selected AI provider, so this cannot be changed right now. Everything else on this stage still saves.'
                                     : promptModelsQuery.isLoading
                                       ? 'Reading the models this workspace can use…'
-                                      : 'Available models come from your selected AI provider. The workspace default model and every other AI step are set in Integrations. Model changes save immediately for every client in this workspace.'}
+                                      : 'Available models come from your selected AI provider. The workspace default model and every other AI step are set in Settings under AI models. Model changes save immediately for every client in this workspace.'}
                                 </p>
                               </div>
                               <div className="mt-3 rounded-lg border bg-muted/20 p-3">

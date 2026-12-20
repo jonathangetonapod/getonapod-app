@@ -6,8 +6,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import {
   WORKSPACE_NAV_ORGANIZE_EVENT,
   WorkspaceLayout,
-  type PlatformWorkspaceConfig,
-} from '@/components/workspace/WorkspaceLayout'
+  type PlatformWorkspaceConfig, WORKSPACE_LAST_PAGE_STORAGE_KEY } from '@/components/workspace/WorkspaceLayout'
 import { getWorkspaceBillingOverview } from '@/services/workspaceStaff'
 import { getWorkspaceClients } from '@/services/clients'
 import { countWaitingJoinRequests } from '@/services/accessRequests'
@@ -132,6 +131,32 @@ describe('WorkspaceLayout', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(sidebar).toHaveClass('invisible')
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('gives the sidebar to a page with a menu of its own, and remembers the page before it', () => {
+    window.sessionStorage.clear()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const shell = (path: string, menu: boolean) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <WorkspaceLayout sectionNavigation={menu ? () => <nav aria-label="Settings sections" /> : undefined}>
+            <div>Module content</div>
+          </WorkspaceLayout>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const first = render(shell('/app/pitches?client=abc', false))
+    expect(screen.getByRole('navigation', { name: 'Workspace navigation' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem(WORKSPACE_LAST_PAGE_STORAGE_KEY)).toBe('/app/pitches?client=abc')
+    first.unmount()
+
+    render(shell('/app/settings?section=branding', true))
+    // One menu at a time: the app's page list steps aside.
+    expect(screen.queryByRole('navigation', { name: 'Workspace navigation' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open settings menu' })).toBeInTheDocument()
+    // Settings is not somewhere to go back to from Settings.
+    expect(window.sessionStorage.getItem(WORKSPACE_LAST_PAGE_STORAGE_KEY)).toBe('/app/pitches?client=abc')
   })
 
   it('does not make the repeated workspace name a page heading', () => {

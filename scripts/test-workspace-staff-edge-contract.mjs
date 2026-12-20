@@ -513,13 +513,15 @@ assert.match(schedulerEmbed, /export function bookingLinkFromPaste\(/u)
 assert.match(schedulerEmbed, /calLink\\s\*:/u)
 assert.match(schedulerEmbed, /const EMBED_ASSET =/u)
 const staffPage = readFileSync('src/pages/app/WorkspaceStaff.tsx', 'utf8')
-// The field lives in the branding section and saves itself; what it saves is
-// the link taken out of the paste, never the pasted script.
-const brandingSection = readFileSync('src/components/workspace/settings/ClientBrandingSection.tsx', 'utf8')
-assert.match(staffPage, /<ClientBrandingSection/u)
-assert.match(brandingSection, /Booking link or embed code/u)
-assert.match(brandingSection, /normalize: \(value\) => bookingLinkFromPaste\(value\) \?\? value\.trim\(\)/u)
-assert.match(brandingSection, /await updateWorkspaceBookingLink\(workspaceId, value \|\| null\)/u)
+// The field lives in the Email & booking section and waits for the review;
+// what is saved is the link taken out of the paste, never the pasted script.
+const bookingSection = readFileSync('src/components/workspace/settings/EmailBookingSection.tsx', 'utf8')
+const draftFields = readFileSync('src/components/workspace/settings/settingsDraftFields.ts', 'utf8')
+const settingsDraft = readFileSync('src/components/workspace/settings/useSettingsDraft.ts', 'utf8')
+assert.match(staffPage, /<EmailBookingSection/u)
+assert.match(bookingSection, /Booking link or embed code/u)
+assert.match(draftFields, /bookingLink: \(value\) => bookingLinkFromPaste\(value\) \?\? value\.trim\(\)/u)
+assert.match(settingsDraft, /updateWorkspaceBookingLink\(workspaceId, /u)
 assert.match(schedulerEmbed, /url\.protocol === 'https:'/u)
 // The scheduler frames itself when there is one to frame — and not onto a
 // dashboard whose operator asked for no call to action at all.

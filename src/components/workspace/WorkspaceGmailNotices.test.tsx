@@ -44,7 +44,7 @@ describe('GmailReconnectBanner', () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(connection({ status: 'reconnect_needed', google_email: 'owner@agency.com' }))
     renderWith(banner())
     expect(await screen.findByText('Client emails are not coming from owner@agency.com')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Reconnect Gmail' })).toHaveAttribute('href', '/app/settings?section=integrations')
+    expect(screen.getByRole('link', { name: 'Reconnect Gmail' })).toHaveAttribute('href', '/app/settings?section=email')
   })
 
   it('tells an admin who can reconnect, without a button that would not work', async () => {
@@ -69,20 +69,20 @@ describe('GmailReconnectBanner', () => {
 })
 
 describe('GmailSenderHint', () => {
-  const hint = <GmailSenderHint workspaceId={workspaceId} integrationsHref="/app/settings?section=integrations" />
+  const hint = <GmailSenderHint workspaceId={workspaceId} integrationsHref="/app/settings?section=email" />
 
   it('points an owner with no connection at their own address', async () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(connection())
     renderWith(hint)
     expect(await screen.findByText(/sent from the Get On A Pod mailbox under your agency name/u)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Send them from your own address' })).toHaveAttribute('href', '/app/settings?section=integrations')
+    expect(screen.getByRole('link', { name: 'Send them from your own address' })).toHaveAttribute('href', '/app/settings?section=email')
   })
 
   it('names the connected address', async () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(connection({ connected: true, status: 'connected', google_email: 'owner@agency.com' }))
     renderWith(hint)
     expect(await screen.findByText(/sent from owner@agency\.com/u)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Manage in Integrations' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Manage in Email & booking' })).toBeInTheDocument()
   })
 
   it('does not advertise a connection nobody can make yet', async () => {

@@ -11,6 +11,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  History,
   KeyRound,
   Loader2,
   MoreHorizontal,
@@ -24,27 +25,35 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
+  WORKSPACE_LAST_PAGE_STORAGE_KEY,
   WORKSPACE_NAV_ORGANIZE_EVENT,
   WorkspaceLayout,
 } from '@/components/workspace/WorkspaceLayout'
 import { WorkspaceDeletionCard } from '@/components/workspace/WorkspaceDeletionCard'
-import { WorkspaceAiKeysCard } from '@/components/workspace/WorkspaceAiKeysCard'
-import { WorkspaceAiModelsCard } from '@/components/workspace/WorkspaceAiModelsCard'
-import { OutreachConnectionCard } from '@/components/workspace/OutreachConnectionCard'
-import { WorkspaceGmailCard } from '@/components/workspace/WorkspaceGmailCard'
-import { GmailSenderHint } from '@/components/workspace/WorkspaceGmailNotices'
-import { WorkspaceOwnDomainCard } from '@/components/workspace/WorkspaceOwnDomainCard'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { useSetupProgress } from '@/components/workspace/SetupChecklist'
-import { ClientBrandingSection } from '@/components/workspace/settings/ClientBrandingSection'
-import { FieldSaveError, FieldSaveStatus } from '@/components/workspace/settings/FieldSaveStatus'
 import { SettingsBillingSection } from '@/components/workspace/settings/SettingsBillingSection'
 import { UnsavedChangesPrompt } from '@/components/workspace/settings/UnsavedChangesPrompt'
-import { useAutoSaveField } from '@/components/workspace/settings/useAutoSaveField'
-import { SettingsSectionNav, type SettingsSectionGroup } from '@/components/workspace/settings/SettingsSectionNav'
+import { AiModelsSection } from '@/components/workspace/settings/AiModelsSection'
+import { BrandingSection } from '@/components/workspace/settings/BrandingSection'
+import { DomainSection } from '@/components/workspace/settings/DomainSection'
+import { EmailBookingSection } from '@/components/workspace/settings/EmailBookingSection'
+import { IntegrationsSection } from '@/components/workspace/settings/IntegrationsSection'
+import { useUnlinkedCampaignCount } from '@/components/workspace/settings/useUnlinkedCampaignCount'
+import { SETTINGS_FIELD_INFO, type SettingsChangeKey } from '@/components/workspace/settings/settingsDraftFields'
+import { SettingsHistoryDialog } from '@/components/workspace/settings/SettingsHistoryDialog'
+import { SettingsReviewDialog } from '@/components/workspace/settings/SettingsReviewDialog'
+import { SettingsSaveBar } from '@/components/workspace/settings/SettingsSaveBar'
+import { SettingsSearchDialog } from '@/components/workspace/settings/SettingsSearchDialog'
+import { SettingsSectionHeader } from '@/components/workspace/settings/SettingsSectionHeader'
+import { settingsGroups, type SettingsSectionId } from '@/components/workspace/settings/settingsSections'
+import { SettingsSidebarNav } from '@/components/workspace/settings/SettingsSidebarNav'
+import { useClientDelivery } from '@/components/workspace/settings/useClientDelivery'
+import { useSettingsDraft } from '@/components/workspace/settings/useSettingsDraft'
+import { Skeleton } from '@/components/ui/skeleton'
 import { SettingsSetupBadge } from '@/components/workspace/settings/SettingsSetupBadge'
 import { useSettingsSection } from '@/components/workspace/settings/useSettingsSection'
 import {
@@ -66,6 +75,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { normalizeHexColor } from '@/lib/brandColor'
 import { cn } from '@/lib/utils'
 import { notACredentialField } from '@/lib/formAutofill'
 import { plural } from '@/lib/plural'
@@ -287,14 +297,6 @@ function confirmationCopy(
   }
 }
 
-/** The open section's title. One per page, so the id is shared. */
-const SectionHeading = ({ title, description }: { title: string; description?: string }) => (
-  <div className="min-w-0">
-    <h2 id="settings-section-title" className="text-xl font-semibold tracking-tight">{title}</h2>
-    {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
-  </div>
-)
-
 const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
   const { isPlatformAdmin, membership, refreshAccount, refreshSession, signOut, user, workspace } = useAuth()
   const queryClient = useQueryClient()
@@ -312,7 +314,10 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
   // rather than every row's password button at once.
   const [passwordBusyMemberId, setPasswordBusyMemberId] = useState<string | null>(null)
   const [avatarRemoveOpen, setAvatarRemoveOpen] = useState(false)
-  const [brandingUnsaved, setBrandingUnsaved] = useState(false)
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [reloading, setReloading] = useState(false)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const avatarInputRef = useRef<HTMLInputElement>(null)
   const isPlatformWorkspace = platformWorkspaceId !== undefined
@@ -514,27 +519,26 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
   })
 
   /*
-   * Saved with the timestamp it was read at, so a stale tab cannot overwrite
-   * a newer name. Kept here rather than read from the query, because a second
-   * save can start before the refetch after the first one lands.
+   * The settings that wait for a review. Held here, above the sections, so a
+   * draft survives moving from one section to another.
    */
-  const nameUpdatedAtRef = useRef('')
-  if (data?.workspace.updated_at && Date.parse(data.workspace.updated_at) > Date.parse(nameUpdatedAtRef.current || '0')) {
-    nameUpdatedAtRef.current = data.workspace.updated_at
-  }
-  const workspaceName = useAutoSaveField({
-    serverValue: data?.workspace.name ?? '',
-    normalize: (value) => value.trim(),
-    validate: (value) => (value ? null : 'Enter a workspace name.'),
-    save: async (value) => {
-      if (!canManageWorkspaceName || !nameUpdatedAtRef.current) {
-        throw new Error('Workspace name controls are not available yet.')
-      }
-      const saved = await updateWorkspaceName(workspaceId, { name: value, expected_updated_at: nameUpdatedAtRef.current })
-      nameUpdatedAtRef.current = saved.updated_at
-      await refreshShellIdentity()
-    },
+  const draft = useSettingsDraft({
+    workspaceId,
+    workspace: data?.workspace,
+    logoUrl,
+    canManageName: canManageWorkspaceName,
+    canManageClientBrand: canManageClientBranding,
+    canManageLogo: canManageBranding,
+    refresh: refreshSettings,
+    refreshShell: refreshShellIdentity,
   })
+  const delivery = useClientDelivery({
+    workspaceId: validWorkspaceId ? workspaceId : '',
+    senderName: draft.values.workspaceName.trim() || data?.workspace.name || 'Your workspace',
+    replyTo: draft.values.replyTo,
+    ownerEmail,
+  })
+  const unlinkedCampaigns = useUnlinkedCampaignCount(workspaceId, validWorkspaceId)
 
   const inviteMutation = useMutation({
     mutationFn: () => {
@@ -673,32 +677,91 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
 
 
   /*
-   * The menu: the viewer's own settings first, then the workspace's. One
-   * section shows at a time, named in ?section= (see useSettingsSection).
+   * The menu. One section shows at a time, named in ?section= (see
+   * useSettingsSection). Billing is left out while viewing another workspace:
+   * its billing is platform work and lives at /app/platform/billing. AI
+   * models are for whoever can manage the workspace's AI key.
    */
   const showProfile = viewerBelongsToWorkspaceOnScreen || canOrganizeSidebar
-  const settingsGroups: SettingsSectionGroup[] = [
-    {
-      label: 'You',
-      sections: showProfile ? [{ id: 'profile', label: 'Profile', icon: UserCircle }] : [],
-    },
-    {
-      label: 'Workspace',
-      sections: [
-        { id: 'general', label: 'General', icon: Building2 },
-        { id: 'branding', label: 'Client branding', icon: Palette },
-        { id: 'integrations', label: 'Integrations', icon: KeyRound },
-        { id: 'team', label: 'Team & access', icon: Users },
-        // Not while viewing another workspace: its billing is platform work
-        // and lives at /app/platform/billing, against any workspace.
-        ...(!isPlatformWorkspace ? [{ id: 'billing' as const, label: 'Billing', icon: CreditCard }] : []),
-      ],
-    },
-  ].filter((group) => group.sections.length > 0) as SettingsSectionGroup[]
-  const { active: activeSection, hrefFor } = useSettingsSection(
-    settingsGroups.flatMap((group) => group.sections.map((section) => section.id)),
-    settingsLoaded,
-  )
+  const availableSections: SettingsSectionId[] = [
+    'general', 'team',
+    ...(!isPlatformWorkspace ? ['billing' as const] : []),
+    'branding', 'email', 'domain', 'integrations',
+    ...(canManageAiKeys ? ['ai' as const] : []),
+    ...(showProfile ? ['profile' as const] : []),
+  ]
+  const { active: activeSection, hrefFor, select: selectSection } = useSettingsSection(availableSections, settingsLoaded)
+  const location = useLocation()
+  const targetId = location.hash ? decodeURIComponent(location.hash.slice(1)) : null
+
+  // Search from anywhere on the page: "/" outside a field, or Cmd/Ctrl+K.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement
+        && (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))
+      const slash = event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey
+      const palette = event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)
+      if (!slash && !palette) return
+      event.preventDefault()
+      setSearchOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Where "back" goes: the page the person came from, when it is one of this
+  // workspace's, and the clients list otherwise.
+  const backHref = useMemo(() => {
+    try {
+      const last = window.sessionStorage.getItem(WORKSPACE_LAST_PAGE_STORAGE_KEY)
+      if (last && (last === baseHref || last.startsWith(`${baseHref}/`)) && !last.startsWith(`${baseHref}/settings`)) return last
+    } catch {
+      // Storage can be unavailable; the default is fine.
+    }
+    return `${baseHref}/clients`
+  }, [baseHref])
+
+  const brand = {
+    name: draft.values.agencyName.trim() || data?.workspace.name || 'Your agency',
+    primary: normalizeHexColor(draft.values.primary) ?? normalizeHexColor(draft.saved.primary) ?? '#0D1B2A',
+    accent: normalizeHexColor(draft.values.accent) ?? normalizeHexColor(draft.saved.accent) ?? '#C7794F',
+    logoUrl: draft.shownLogoUrl,
+    initials: workspaceInitials,
+  }
+  // A banner sits above the page while a platform admin views a tenant.
+  const stickyClassName = isPlatformWorkspace ? 'md:top-36' : 'md:top-24'
+
+  const goToField = (key: SettingsChangeKey) => {
+    setReviewOpen(false)
+    selectSection(SETTINGS_FIELD_INFO[key].section, SETTINGS_FIELD_INFO[key].fieldId)
+  }
+
+  const saveDraft = async () => {
+    const count = draft.changes.length
+    const { done, failed } = await draft.save()
+    if (failed.length === 0) {
+      setReviewOpen(false)
+      toast.success(`${plural(count, 'change')} saved.`, { action: { label: 'View', onClick: () => setHistoryOpen(true) } })
+    } else if (done.length > 0) {
+      toast.warning(`${plural(done.length, 'change')} saved. ${plural(count - done.length, 'change')} could not be saved and ${count - done.length === 1 ? 'is' : 'are'} still in your draft.`)
+    }
+  }
+
+  const undoLastSave = async () => {
+    const { done, failed } = await draft.undoLast()
+    if (failed.length > 0) toast.error(failed[0].message)
+    else if (done.length > 0) toast.success('Last save undone.')
+  }
+
+  const reloadLatest = async () => {
+    setReloading(true)
+    try {
+      draft.clearFailures()
+      await refreshSettings()
+    } finally {
+      setReloading(false)
+    }
+  }
 
   /*
    * One person's status and actions, shared by the table and by the stacked
@@ -838,7 +901,12 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
   const body = !validWorkspaceId
     ? <Card><CardHeader><CardTitle>Workspace unavailable</CardTitle><CardDescription>The workspace address is invalid.</CardDescription></CardHeader></Card>
     : staffQuery.isLoading
-      ? <div className="flex min-h-64 items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" aria-label="Loading workspace settings" /></div>
+      ? (
+          <div role="status" aria-label="Loading workspace settings" className="mx-auto w-full max-w-6xl space-y-6">
+            <div className="space-y-2"><Skeleton className="h-8 w-56" /><Skeleton className="h-4 w-96 max-w-full" /></div>
+            <div className="grid gap-6 md:grid-cols-2"><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></div>
+          </div>
+        )
       : staffQuery.error || !data
         ? (
             <Card>
@@ -847,22 +915,19 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
             </Card>
           )
         : (
-            <div data-testid="workspace-settings-page" className="mx-auto w-full min-w-0 max-w-full space-y-6 pb-12 xl:max-w-6xl">
-              <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0">
-                  <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-                  <p className="mt-1 text-sm text-muted-foreground">Changes save automatically</p>
+            <div data-testid="workspace-settings-page" className={cn('mx-auto w-full min-w-0 max-w-full xl:max-w-6xl', draft.changes.length > 0 ? 'pb-28' : 'pb-12')}>
+              <div className="min-w-0 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <SettingsSetupBadge progress={setupProgress} checklistHref={`${baseHref}/clients`} />
+                  <Button type="button" variant="ghost" size="sm" className="ml-auto text-muted-foreground" onClick={() => setHistoryOpen(true)}>
+                    <History className="mr-2 h-4 w-4" aria-hidden="true" />Recent changes
+                  </Button>
                 </div>
-                <SettingsSetupBadge progress={setupProgress} checklistHref={`${baseHref}/clients`} />
-              </header>
 
-              <div className="min-w-0 space-y-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:space-y-0">
-                <SettingsSectionNav groups={settingsGroups} activeId={activeSection} hrefFor={hrefFor} />
-
-                <div className="min-w-0 space-y-4">
+                <div className="min-w-0 space-y-6">
                   {activeSection === 'profile' && (
-                    <section id="your-profile" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <SectionHeading title="Profile" description="How you appear to your team, and how your sidebar is laid out." />
+                    <section id="your-profile" aria-label="My profile" className="min-w-0 max-w-3xl space-y-6">
+                      <SettingsSectionHeader title="My profile" description="Yours alone: how you appear to your team, and how your sidebar is laid out. Nothing here changes the workspace for anyone else." />
                       <Card className="min-w-0 max-w-full overflow-hidden border-border/70 shadow-sm">
                         <CardContent className="divide-y p-0">
                           {/*
@@ -961,37 +1026,45 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                   )}
 
                   {activeSection === 'general' && (
-                    <section id="workspace-general" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <SectionHeading title="General" />
+                    <section id="workspace-general" aria-label="General" className="min-w-0 max-w-3xl space-y-6">
+                      <SettingsSectionHeader title="General" description="The name your team works under. It waits for your review before it is saved." />
                       <Card className="min-w-0 max-w-full overflow-hidden border-border/70 shadow-sm">
-                        <CardContent className="p-5 sm:p-6">
-                          <div className="min-w-0 max-w-xl space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <Label htmlFor="workspace-name">Workspace name</Label>
-                              <FieldSaveStatus status={workspaceName.status} />
-                            </div>
+                        <CardContent className="divide-y p-0">
+                          <div className="min-w-0 space-y-2 p-5 sm:p-6">
+                            <Label htmlFor="workspace-name">Workspace name</Label>
                             <Input
                               id="workspace-name"
                               {...notACredentialField}
                               maxLength={120}
-                              className="h-11"
-                              value={workspaceName.value}
-                              disabled={!canManageWorkspaceName}
-                              onChange={(event) => workspaceName.setValue(event.target.value)}
-                              onBlur={workspaceName.onBlur}
-                              aria-invalid={workspaceName.error ? true : undefined}
-                              aria-describedby={workspaceName.error ? 'workspace-name-error' : 'workspace-name-help'}
+                              className="h-11 max-w-xl"
+                              value={draft.values.workspaceName}
+                              disabled={!canManageWorkspaceName || draft.saving}
+                              onChange={(event) => draft.setField('workspaceName', event.target.value)}
+                              aria-invalid={draft.errors.workspaceName ? true : undefined}
+                              aria-describedby={draft.errors.workspaceName ? 'workspace-name-error' : 'workspace-name-help'}
                             />
-                            <FieldSaveError id="workspace-name-error" error={workspaceName.error} />
-                            <p id="workspace-name-help" className="flex items-center gap-1 text-xs text-muted-foreground">
-                              Only your team sees this.
-                              <InfoTip topic="the workspace name">
-                                It names the workspace in the sidebar and the workspace switcher. Clients see the agency name under Client branding instead.
-                              </InfoTip>
-                            </p>
+                            {draft.errors.workspaceName ? (
+                              <p id="workspace-name-error" role="alert" className="text-xs text-destructive">{draft.errors.workspaceName}</p>
+                            ) : (
+                              <p id="workspace-name-help" className="flex items-center gap-1 text-xs text-muted-foreground">
+                                Names the workspace for your team, and signs your client emails.
+                                <InfoTip topic="the workspace name">
+                                  It appears in the sidebar and the workspace switcher, and intake, shortlist and booking emails are sent under it. Client pages show the agency name under Client branding instead.
+                                </InfoTip>
+                              </p>
+                            )}
                             {!canManageWorkspaceName ? (
                               <p className="text-sm text-muted-foreground">Workspace name controls are not available for your role.</p>
                             ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-3 p-5 sm:p-6">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium">Name shown to clients</p>
+                              <p className="mt-0.5 truncate text-sm text-muted-foreground">{brand.name}</p>
+                            </div>
+                            <Button asChild variant="outline" size="sm">
+                              <Link to={hrefFor('branding', 'client-brand-name')}>Edit in Client branding</Link>
+                            </Button>
                           </div>
                         </CardContent>
                       </Card>
@@ -1012,56 +1085,56 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                   )}
 
                   {activeSection === 'branding' && (
-                    <section id="client-branding" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <SectionHeading title="Client branding" description="What your clients see on their dashboards, onboarding and emails." />
-                      <ClientBrandingSection
-                        workspaceId={workspaceId}
-                        view={data}
-                        canManageBranding={canManageBranding}
-                        canManageClientBranding={canManageClientBranding}
-                        ownerEmail={ownerEmail}
-                        logoUrl={logoUrl}
-                        workspaceInitials={workspaceInitials}
-                        onSaved={refreshSettings}
-                        onLogoChanged={refreshShellIdentity}
-                        onUnsavedChange={setBrandingUnsaved}
+                    <section id="client-branding" aria-label="Client branding" className="min-w-0">
+                      <BrandingSection
+                        draft={draft}
+                        brand={brand}
+                        delivery={delivery}
+                        canManageLogo={canManageBranding}
+                        canManageClientBrand={canManageClientBranding}
+                        domainHref={hrefFor('domain')}
+                        emailHref={hrefFor('email')}
+                        stickyClassName={stickyClassName}
                       />
-                      {/* The reply address above is where an owner comes to
-                          change what a client sees on an email, so the
-                          address those emails come from is named here too. */}
-                      <GmailSenderHint workspaceId={workspaceId} integrationsHref={hrefFor('integrations')} />
-                      {/* The other half of what a client sees: the address
-                          their portal, dashboards and email links are on. */}
-                      <WorkspaceOwnDomainCard workspaceId={workspaceId} />
                     </section>
                   )}
+
+                  {activeSection === 'email' && (
+                    <EmailBookingSection
+                      workspaceId={workspaceId}
+                      draft={draft}
+                      brand={brand}
+                      delivery={delivery}
+                      canManageClientBrand={canManageClientBranding}
+                      ownerEmail={ownerEmail}
+                      domainHref={hrefFor('domain')}
+                      emailHref={hrefFor('email')}
+                      integrationsHref={hrefFor('integrations')}
+                      stickyClassName={stickyClassName}
+                    />
+                  )}
+
+                  {activeSection === 'domain' && <DomainSection workspaceId={workspaceId} />}
 
                   {activeSection === 'integrations' && (
-                    <section id="ai-keys" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <SectionHeading title="Integrations" />
-                      {/* The same connection Client Campaigns shows, in its
-                          compact form. */}
-                      <OutreachConnectionCard
-                        workspaceId={workspaceId}
-                        variant="compact"
-                        linkCampaignsHref={`${baseHref}/client-campaigns?assign=1`}
-                      />
-                      {/* Which address the workspace's clients hear from. The
-                          owner connects it; anyone on this page can see it. */}
-                      <WorkspaceGmailCard workspaceId={workspaceId} />
-                      {canManageAiKeys && <WorkspaceAiKeysCard workspaceId={workspaceId} />}
-                      {canManageAiKeys && <WorkspaceAiModelsCard workspaceId={workspaceId} />}
-                    </section>
+                    <IntegrationsSection
+                      workspaceId={workspaceId}
+                      isPlatformWorkspace={isPlatformWorkspace}
+                      campaignsHref={`${baseHref}/client-campaigns`}
+                      emailHref={hrefFor('email')}
+                      domainHref={hrefFor('domain')}
+                      aiHref={canManageAiKeys ? hrefFor('ai') : null}
+                    />
                   )}
 
+                  {activeSection === 'ai' && <AiModelsSection workspaceId={workspaceId} targetId={targetId} />}
+
                   {activeSection === 'team' && (
-                    <section id="workspace-access" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <div className="flex flex-wrap items-end justify-between gap-3">
-                        <SectionHeading
-                          title="Team & access"
-                          description={`${plural(activeCount, 'person', 'people')} can sign in to this workspace${pendingCount > 0 ? ` · ${plural(pendingCount, 'invite')} pending` : ''}`}
-                        />
-                        {!platformRoster && (
+                    <section id="workspace-access" aria-label="Team & access" className="min-w-0 max-w-4xl space-y-6">
+                      <SettingsSectionHeader
+                        title="Team & access"
+                        description={`${plural(activeCount, 'person', 'people')} can sign in to this workspace${pendingCount > 0 ? ` · ${plural(pendingCount, 'invite')} pending` : ''}`}
+                        actions={!platformRoster && (
                           <Button
                             className="min-h-11"
                             disabled={!canInvite}
@@ -1074,7 +1147,7 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                             <UserPlus className="mr-2 h-4 w-4" />Invite teammate
                           </Button>
                         )}
-                      </div>
+                      />
 
                       <Card className="min-w-0 max-w-full overflow-hidden border-border/70 shadow-sm">
                         <CardContent className="min-w-0 p-0">
@@ -1128,8 +1201,8 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
                   )}
 
                   {activeSection === 'billing' && (
-                    <section id="billing" className="min-w-0 space-y-4" aria-labelledby="settings-section-title">
-                      <SectionHeading title="Billing" />
+                    <section id="billing" aria-label="Billing" className="min-w-0 max-w-3xl space-y-6">
+                      <SettingsSectionHeader title="Billing" description="Your plan and how it is paid. Changes to billing are made on the billing page and take effect there, apart from anything else in Settings." />
                       <SettingsBillingSection workspaceId={workspaceId} billingHref={`${baseHref}/settings/billing`} />
                     </section>
                   )}
@@ -1139,8 +1212,38 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
           )
 
   return (
-    <WorkspaceLayout platformWorkspace={platformWorkspace}>
+    <WorkspaceLayout
+      platformWorkspace={platformWorkspace}
+      sectionNavigation={(closeDrawer) => (
+        <SettingsSidebarNav
+          groups={settingsGroups(availableSections)}
+          activeId={activeSection}
+          hrefFor={hrefFor}
+          backHref={backHref}
+          backLabel="Back to workspace"
+          badges={unlinkedCampaigns > 0
+            ? { integrations: { count: unlinkedCampaigns, label: `${plural(unlinkedCampaigns, 'campaign')} not linked to a client` } }
+            : undefined}
+          unsaved={draft.unsavedSections}
+          onSearch={() => { closeDrawer(); setSearchOpen(true) }}
+          onNavigate={closeDrawer}
+        />
+      )}
+    >
       {body}
+
+      <SettingsSaveBar changes={draft.changes} onDiscard={draft.discard} onReview={() => setReviewOpen(true)} />
+      <SettingsReviewDialog
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        draft={draft}
+        onSave={() => void saveDraft()}
+        onGoToField={goToField}
+        onReload={() => void reloadLatest()}
+        reloading={reloading}
+      />
+      <SettingsHistoryDialog open={historyOpen} onOpenChange={setHistoryOpen} draft={draft} onUndo={() => void undoLastSave()} />
+      <SettingsSearchDialog open={searchOpen} onOpenChange={setSearchOpen} available={availableSections} onSelect={selectSection} />
 
       <Dialog open={inviteOpen} onOpenChange={(open) => !inviteBusy && setInviteOpen(open)}>
         <DialogContent
@@ -1318,7 +1421,7 @@ const WorkspaceStaff = ({ platformWorkspaceId }: WorkspaceStaffProps) => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <UnsavedChangesPrompt when={brandingUnsaved || workspaceName.unsaved} />
+      <UnsavedChangesPrompt when={draft.changes.length > 0} />
 
       <AlertDialog open={Boolean(confirmation)} onOpenChange={(open) => !open && !actionMutation.isPending && setConfirmation(null)}>
         <AlertDialogContent>

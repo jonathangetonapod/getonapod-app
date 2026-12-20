@@ -23,8 +23,9 @@ interface HistoryNavigator {
  * another page in the app is caught where the router changes the address:
  * the app uses BrowserRouter, which has no blocker of its own (useBlocker
  * needs a data router), so the navigator's push and replace are wrapped
- * while there is something to lose. Moving within this page (the section
- * menu, a link to one of its fields) changes only the hash and passes.
+ * while there is something to lose. Moving within Settings (another section,
+ * a link to one of its fields) changes only the query and the hash, and the
+ * draft is held above the sections, so that passes.
  *
  * The browser's back button is not caught: popstate cannot be cancelled, and
  * undoing it afterwards fights the browser.
@@ -37,11 +38,6 @@ export const UnsavedChangesPrompt = ({ when }: { when: boolean }) => {
   const location = useLocation()
   const pathnameRef = useRef(location.pathname)
   pathnameRef.current = location.pathname
-  // Settings shows one section at a time (?section=), so moving to another
-  // section unmounts the field with the draft in it: that counts as leaving.
-  const searchRef = useRef(location.search)
-  searchRef.current = location.search
-
   useEffect(() => {
     if (!when) return
     const warn = (event: BeforeUnloadEvent) => {
@@ -59,7 +55,7 @@ export const UnsavedChangesPrompt = ({ when }: { when: boolean }) => {
     const guard = (go: HistoryNavigator['push']): HistoryNavigator['push'] => (to, state, options) => {
       // The router resolves relative links before they reach the navigator.
       const target = new URL(typeof to === 'string' ? to : createPath(to), `http://app${pathnameRef.current}`)
-      if (target.pathname === pathnameRef.current && target.search === searchRef.current) {
+      if (target.pathname === pathnameRef.current) {
         go.call(history, to, state, options)
         return
       }

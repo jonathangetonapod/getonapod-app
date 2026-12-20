@@ -53,7 +53,7 @@ describe('GmailConnectionCallback', () => {
     renderPage()
     expect(await screen.findByText(/Google sign-in was cancelled, so nothing was connected\./u)).toBeInTheDocument()
     expect(completeWorkspaceGmailConnection).not.toHaveBeenCalled()
-    expect(screen.getByRole('link', { name: 'Back to settings' })).toHaveAttribute('href', '/app/settings?section=integrations')
+    expect(screen.getByRole('link', { name: 'Back to settings' })).toHaveAttribute('href', '/app/settings?section=email')
   })
 
   it('shows the server\'s reason when the connection is refused', async () => {

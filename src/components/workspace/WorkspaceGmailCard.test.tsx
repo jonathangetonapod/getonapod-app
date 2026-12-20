@@ -96,7 +96,7 @@ describe('WorkspaceGmailCard', () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(connection({ connect_origin: 'https://getonapod.com' }))
     renderCard()
     const link = await screen.findByRole('link', { name: 'Connect Gmail on getonapod.com' })
-    expect(link).toHaveAttribute('href', 'https://getonapod.com/app/settings?section=integrations')
+    expect(link).toHaveAttribute('href', 'https://getonapod.com/app/settings?section=email')
     expect(screen.queryByRole('button', { name: 'Connect Gmail' })).not.toBeInTheDocument()
   })
 
@@ -116,7 +116,7 @@ describe('WorkspaceGmailCard', () => {
   it('says where replies really go when Client branding sets a reply address', async () => {
     vi.mocked(getWorkspaceGmailConnection).mockResolvedValue(connected({ reply_to: 'hello@agency.com' }))
     renderCard()
-    expect(await screen.findByText(/Replies go to hello@agency\.com, the reply address set in Client branding\./u)).toBeInTheDocument()
+    expect(await screen.findByText(/Replies go to hello@agency\.com, the reply address set in Email & booking\./u)).toBeInTheDocument()
     expect(screen.queryByText(/Replies come to/u)).not.toBeInTheDocument()
   })
 

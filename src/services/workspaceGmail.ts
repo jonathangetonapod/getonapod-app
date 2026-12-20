@@ -19,7 +19,7 @@ export interface WorkspaceGmailConnection {
   last_error_at: string | null
   /** When an email was last confirmed sent from this mailbox. Null until one has been. */
   last_sent_at: string | null
-  /** The reply address set in Client branding, when there is one. */
+  /** The reply address set in Email & booking, when there is one. */
   reply_to: string | null
   /** False while Google still shows its "unverified app" notice on the way through. */
   google_verified: boolean

@@ -35,10 +35,10 @@ function testOutcome(test: WorkspaceGmailTest, address: string): { ok: boolean; 
   return { ok: false, text: 'The test email could not be sent. Try again in a minute.' }
 }
 
-/** Where a client's reply lands. The reply address in Client branding wins over the mailbox. */
+/** Where a client's reply lands. The reply address in Email & booking wins over the mailbox. */
 function repliesLine(connection: WorkspaceGmailConnection, address: string): string {
   return connection.reply_to && connection.reply_to.toLowerCase() !== address.toLowerCase()
-    ? `Replies go to ${connection.reply_to}, the reply address set in Client branding.`
+    ? `Replies go to ${connection.reply_to}, the reply address set in Email & booking.`
     : `Replies come to ${address}.`
 }
 
@@ -132,7 +132,7 @@ export const WorkspaceGmailCard = ({ workspaceId }: WorkspaceGmailCardProps) => 
 
   const connectControl = (label: string, variant: 'default' | 'outline' = 'default') => elsewhere ? (
     <Button asChild variant={variant} className="min-h-11">
-      <a href={`${connection?.connect_origin}/app/settings?section=integrations`}>{label} on getonapod.com</a>
+      <a href={`${connection?.connect_origin}/app/settings?section=email`}>{label} on getonapod.com</a>
     </Button>
   ) : (
     <Button type="button" variant={variant} className="min-h-11" disabled={leaving} onClick={() => connectMutation.mutate()}>

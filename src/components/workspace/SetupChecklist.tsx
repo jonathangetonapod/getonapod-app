@@ -246,7 +246,7 @@ export function useSetupProgress({
         : (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'awaiting_dns' || domain.status === 'provisioning')
           ? 'Finish setting up your own web address'
           : 'Put client pages on your own web address',
-      href: `${baseHref}/settings?section=branding#own-domain`,
+      href: `${baseHref}/settings?section=domain#own-domain`,
       required: false,
       done: (domainQuery.data?.domains ?? []).some((domain) => domain.status === 'active' && domain.is_primary),
       unknown: domainQuery.data === null,
@@ -258,7 +258,7 @@ export function useSetupProgress({
       label: gmailQuery.data?.status === 'reconnect_needed'
         ? 'Reconnect Gmail for client emails'
         : 'Send client emails from your own Gmail',
-      href: `${baseHref}/settings?section=integrations`,
+      href: `${baseHref}/settings?section=email`,
       required: false,
       done: gmailQuery.data?.connected === true,
       unknown: gmailQuery.data === null,
