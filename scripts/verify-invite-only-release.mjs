@@ -29,8 +29,10 @@ const EXPECTED_COUNTS = Object.freeze({
   // Gmail for client-facing email (2026-12-19).
   // 128 and 126 with workspace-own-domain: an owner attaching their own
   // web address during setup (2026-12-19).
-  changedFunctions: 128,
-  deployedFunctions: 126,
+  // 129 and 127 with workspace-smtp-connection: a workspace owner's own
+  // mailbox, when it is not Gmail, for client-facing email (2026-12-21).
+  changedFunctions: 129,
+  deployedFunctions: 127,
   excludedFunctions: 2,
   // 45 after the legacy Email Bison inbox, matching experiments, and other
   // admin-era functions with no caller in the app, the other functions, the
@@ -135,7 +137,10 @@ const EXPECTED_COUNTS = Object.freeze({
   // with its Deno test: client-facing email from the owner's Gmail (2026-12-19).
   // 264 with workspace-own-domain/index.ts (2026-12-19).
   // 266 with _shared/domainDns.ts and its test (2026-12-19).
-  edgeTypeScriptFiles: 266,
+  // 272 with workspace-smtp-connection/index.ts, _shared/smtpClient.ts and
+  // _shared/smtpConnection.ts with their Deno tests, and
+  // _shared/senderOwnership.ts, shared with the Gmail connection (2026-12-21).
+  edgeTypeScriptFiles: 272,
 })
 
 const EXPECTED_PHASE_KEYS = Object.freeze([

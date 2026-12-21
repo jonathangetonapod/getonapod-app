@@ -14,6 +14,7 @@ import {
   type WorkspaceInstantlyIntegration,
 } from '@/services/workspaceCampaigns'
 import { getWorkspaceGmailConnection } from '@/services/workspaceGmail'
+import { getWorkspaceMailboxConnection } from '@/services/workspaceMailbox'
 import { listWorkspaceOnboarding } from '@/services/workspaceOnboarding'
 import { getWorkspaceOwnDomain } from '@/services/workspaceOwnDomain'
 import {
@@ -81,7 +82,7 @@ const stepHelp: Record<string, string> = {
   instantly: 'Connect your agency’s sending platform — Instantly, Email Bison or ReachInbox — when you are ready to prepare outreach.',
   mailbox: 'Assign a sending mailbox to your client so their outreach uses the right email address.',
   'own-domain': 'Until your own address is live, the links in your client emails and your portal address are on getonapod.com. Add a subdomain such as podcasts.youragency.com, create one DNS record, and they switch over.',
-  'client-email': 'Client emails come from the Get On A Pod mailbox under your name until you connect your own Gmail. It takes a minute, and Get On A Pod cannot read your inbox.',
+  'client-email': 'Client emails come from the Get On A Pod mailbox under your name until you connect your own mailbox: Gmail, or the one from your web host or mail provider. It takes a minute.',
 }
 
 function readDismissedSteps(workspaceId: string): string[] {
@@ -187,6 +188,18 @@ export function useSetupProgress({
     ...common,
   })
 
+  // The same step, done another way: a mailbox that is not Gmail.
+  const ownMailboxQuery = useQuery({
+    queryKey: ['setup-checklist', workspaceId, 'client-mailbox'],
+    queryFn: quietly(() => getWorkspaceMailboxConnection(workspaceId)),
+    ...common,
+  })
+  const mailbox = ownMailboxQuery.data ?? null
+  // Gmail not switched on is no reason to hide the step from an owner who can
+  // connect another kind of mailbox.
+  const emailStepOffered = !(gmailQuery.data?.available === false && !gmailQuery.data.status)
+    || Boolean(mailbox?.status || mailbox?.can_manage)
+
   const staff = staffView === undefined ? staffQuery.data ?? null : staffView
   const integration = campaignsQuery.data?.integration ?? null
   const members = (staff?.members ?? []).filter((member) => member.status !== 'revoked')
@@ -253,15 +266,17 @@ export function useSetupProgress({
     },
     // Not offered until connecting is switched on, so the list never points
     // at something that cannot be done.
-    ...(gmailQuery.data?.available === false && !gmailQuery.data.status ? [] : [{
+    ...(!emailStepOffered ? [] : [{
       key: 'client-email',
       label: gmailQuery.data?.status === 'reconnect_needed'
         ? 'Reconnect Gmail for client emails'
-        : 'Send client emails from your own Gmail',
+        : mailbox?.status === 'reconnect_needed'
+          ? 'Update your mailbox password for client emails'
+          : 'Send client emails from your own address',
       href: `${baseHref}/settings?section=email`,
       required: false,
-      done: gmailQuery.data?.connected === true,
-      unknown: gmailQuery.data === null,
+      done: gmailQuery.data?.connected === true || mailbox?.connected === true,
+      unknown: gmailQuery.data === null && !mailbox?.connected,
     }]),
     {
       key: 'onboarding',
@@ -310,6 +325,7 @@ export function useSetupProgress({
     billingQuery,
     domainQuery,
     gmailQuery,
+    ownMailboxQuery,
     ...(staffView === undefined ? [staffQuery] : []),
   ].some((query) => query.isPending)
 

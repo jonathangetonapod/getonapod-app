@@ -203,6 +203,13 @@ AI, email, Google, Instantly, and webhook secrets are server-only.
   `INSTANTLY_CREDENTIAL_ENCRYPTION_KEY`. Unset, the card says connecting is not switched on and every
   email sends from the platform mailbox. The OAuth client's redirect URI is
   `<APP_URL>/app/settings/gmail/callback`
+- A workspace owner whose address is not Gmail connects that mailbox instead (`workspace-smtp-connection`,
+  `_shared/smtpConnection.ts`, `_shared/smtpClient.ts`): outgoing mail server, username and password,
+  checked by a real sign-in before saving. No new env var: the password is encrypted with
+  `INSTANTLY_CREDENTIAL_ENCRYPTION_KEY` and never leaves Supabase. The edge function asks the n8n
+  workflow for the finished email (`x-email-render-only: true` → `{status:'rendered', subject, html}`)
+  and sends it itself over SMTP with TLS on port 465 only (the hosted runtime blocks 25 and 587). A
+  workspace has Gmail or a mailbox, never both; every definite failure falls back to the platform mailbox
 - `GOOGLE_OAUTH_APP_VERIFIED` (optional) — set to `true` once Google has approved the OAuth app. Until
   then the Connect Gmail card walks owners past Google's "unverified app" notice
 - `STRIPE_SECRET_KEY`, `STRIPE_SUBSCRIPTION_WEBHOOK_SECRET`, `STRIPE_CREDIT_WEBHOOK_SECRET` — workspace subscriptions and credit packs

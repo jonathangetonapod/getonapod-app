@@ -83,6 +83,13 @@ const sections: LegalSection[] = [
     ],
   },
   {
+    heading: 'Connecting another mailbox',
+    paragraphs: [
+      'A workspace owner whose address is not a Gmail account can connect that mailbox instead, by giving the outgoing mail server, username and password their mail provider issued. Connecting is optional. We use those details only to hand that server the emails the workspace itself triggers for its clients: onboarding invitations, client portal invites and password resets, and shortlist, booking and episode updates. We do not sign in to read, search, change or delete any message in the mailbox.',
+      'The password is stored encrypted and is not shown again to anyone, the owner included. Disconnecting in workspace settings deletes it from our systems, and it is deleted without being asked once the person who connected the mailbox no longer owns the workspace.',
+    ],
+  },
+  {
     heading: 'How long we keep it',
     paragraphs: [
       'We keep account and client data for as long as the account is active and for a reasonable period afterwards so that work can be resumed and records kept. You can ask us to delete your data at any time. When a workspace is deleted, its data is purged after a recovery window during which the deletion can be reversed. Enquiry data is kept only as long as needed to follow up. We may keep limited records longer where the law requires it or where they are needed to resolve a dispute.',

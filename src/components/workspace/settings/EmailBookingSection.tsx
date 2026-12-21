@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { InfoTip } from '@/components/workspace/InfoTip'
 import { WorkspaceGmailCard } from '@/components/workspace/WorkspaceGmailCard'
+import { WorkspaceMailboxCard } from '@/components/workspace/WorkspaceMailboxCard'
 import { ClientPreviewPanel } from '@/components/workspace/settings/preview/ClientPreviewPanel'
 import type { PreviewBrand, PreviewDelivery } from '@/components/workspace/settings/preview/previewTypes'
 import { SettingsSectionHeader } from '@/components/workspace/settings/SettingsSectionHeader'
@@ -17,6 +18,7 @@ import { notACredentialField } from '@/lib/formAutofill'
 import { bookingLinkFromPaste, schedulerName } from '@/lib/schedulerEmbed'
 import { cn } from '@/lib/utils'
 import { getWorkspaceGmailConnection, workspaceGmailQueryKey } from '@/services/workspaceGmail'
+import { getWorkspaceMailboxConnection, workspaceMailboxQueryKey } from '@/services/workspaceMailbox'
 
 interface EmailBookingSectionProps {
   workspaceId: string
@@ -58,6 +60,19 @@ export const EmailBookingSection = ({
   })
   // The Gmail card stays off the page until connecting can be done at all.
   const gmailShown = Boolean(gmailQuery.data && (gmailQuery.data.available || gmailQuery.data.status))
+  // A mailbox that is not Gmail: the owner's web host or mail provider. A
+  // workspace sends from one mailbox, so whichever kind is connected has the
+  // section to itself, and with neither connected the owner is offered both.
+  const mailboxQuery = useQuery({
+    queryKey: workspaceMailboxQueryKey(workspaceId),
+    queryFn: () => getWorkspaceMailboxConnection(workspaceId),
+    enabled: Boolean(workspaceId),
+    retry: false,
+    staleTime: 15_000,
+  })
+  const mailboxInUse = Boolean(mailboxQuery.data?.status)
+  const gmailInUse = Boolean(gmailQuery.data?.status)
+  const mailboxShown = mailboxInUse || Boolean(mailboxQuery.data?.can_manage && !gmailInUse && !mailboxQuery.data.gmail_connected)
 
   const replyTo = values.replyTo.trim()
   const bookingUrl = errors.bookingLink ? null : bookingLinkFromPaste(values.bookingLink)
@@ -78,7 +93,13 @@ export const EmailBookingSection = ({
       <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div className="min-w-0 space-y-6">
           <section id="client-email-sender" aria-label="Client email sender" className="min-w-0 scroll-mt-24">
-            {gmailShown ? <WorkspaceGmailCard workspaceId={workspaceId} /> : (
+            {gmailShown && !mailboxInUse && <WorkspaceGmailCard workspaceId={workspaceId} />}
+            {mailboxShown && (
+              <div className={gmailShown && !mailboxInUse ? 'mt-4' : undefined}>
+                <WorkspaceMailboxCard workspaceId={workspaceId} besideGmail={gmailShown && !mailboxInUse} />
+              </div>
+            )}
+            {!gmailShown && !mailboxShown && (
               <Card>
                 <CardContent className="flex items-start gap-3 p-5">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
@@ -87,7 +108,7 @@ export const EmailBookingSection = ({
                   <div className="min-w-0">
                     <h2 className="text-sm font-semibold">Client email sender</h2>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                      {gmailQuery.isLoading
+                      {gmailQuery.isLoading || mailboxQuery.isLoading
                         ? 'Checking which mailbox sends your client emails…'
                         : `Client emails are sent from the Get On A Pod mailbox, signed ${delivery.senderName}.`}
                     </p>

@@ -117,7 +117,7 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
   { label: 'Accent color', section: 'branding', fieldId: 'client_brand_accent_color', keywords: 'colour hex buttons highlights theme' },
   { label: 'Color presets and contrast', section: 'branding', keywords: 'palette colour accessibility readable' },
   { label: 'Client preview', section: 'branding', keywords: 'dashboard onboarding email mobile desktop portal' },
-  { label: 'Client email sender', section: 'email', fieldId: 'client-email-sender', keywords: 'gmail google from address mailbox connect send test' },
+  { label: 'Client email sender', section: 'email', fieldId: 'client-email-sender', keywords: 'gmail google from address mailbox connect send test smtp outgoing mail server password siteground zoho cpanel' },
   { label: 'Reply-to email', section: 'email', fieldId: 'client-contact-email', keywords: 'replies contact address inbox' },
   { label: 'Booking link', section: 'email', fieldId: 'workspace-booking-link', keywords: 'calendar cal.com calendly scheduling embed appointment' },
   { label: 'Custom domain', section: 'domain', fieldId: 'own-domain', keywords: 'dns cname subdomain web address white label record verify' },

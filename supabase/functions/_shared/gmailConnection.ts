@@ -21,6 +21,8 @@ import {
 } from './appEmail.ts'
 import { HttpError } from './httpError.ts'
 import { decryptInstantlyApiKey, encryptInstantlyApiKey } from './instantly.ts'
+import { connectorStillOwnsWorkspace } from './senderOwnership.ts'
+import { resolveWorkspaceSmtpSender, sendWorkspaceSmtpEmail } from './smtpConnection.ts'
 import { platformOrigin } from './workspaceOrigin.ts'
 
 // deno-lint-ignore no-explicit-any
@@ -335,37 +337,6 @@ export async function releaseGmailGrant(
   }
 }
 
-function embeddedRow(value: unknown): Record<string, unknown> | null {
-  const row = Array.isArray(value) ? value[0] : value
-  return row !== null && typeof row === 'object' ? row as Record<string, unknown> : null
-}
-
-/**
- * Whether the person who connected the mailbox still owns the workspace.
- * null when that could not be read, which is not the same as no.
- *
- * On the platform's own default workspace an administrator holds the owner's
- * settings, so an active owner or admin there counts.
- */
-async function connectorStillOwnsWorkspace(
-  admin: AdminClient,
-  workspaceId: string,
-  connectedBy: unknown,
-): Promise<boolean | null> {
-  // The account was deleted: nobody stands behind this connection any more.
-  if (typeof connectedBy !== 'string' || !connectedBy) return false
-  const { data, error } = await admin
-    .from('workspace_memberships')
-    .select('role,status,workspaces!inner(is_default)')
-    .eq('workspace_id', workspaceId)
-    .eq('user_id', connectedBy)
-    .eq('status', 'active')
-    .limit(2)
-  if (error || !Array.isArray(data)) return null
-  return data.some((row: { role?: unknown; workspaces?: unknown }) =>
-    row.role === 'owner' || (row.role === 'admin' && embeddedRow(row.workspaces)?.is_default === true))
-}
-
 /**
  * A connection is one person's permission to send from their own mailbox. It
  * does not pass to whoever owns the workspace next: once the person who
@@ -578,8 +549,8 @@ async function recordGmailOutcome(
 
 /**
  * sendAppEmail for an email a workspace sends: from the workspace's connected
- * Gmail when it has one and the event is client-facing, from the platform
- * mailbox in every other case. Same result, same failure modes, and no new
+ * mailbox (Gmail, or another kind) when it has one and the event is
+ * client-facing, from the platform mailbox in every other case. Same result, same failure modes, and no new
  * way to fail.
  */
 export async function sendWorkspaceEmail(
@@ -591,7 +562,23 @@ export async function sendWorkspaceEmail(
     return await sendAppEmail(input)
   }
   const sender = await resolveWorkspaceGmailSender(admin, workspaceId)
-  if (!sender) return await sendAppEmail(input)
+  if (!sender) {
+    // No Gmail: a mailbox of another kind, when the workspace connected one
+    // (see smtpConnection.ts), and the platform mailbox when it has not.
+    const mailbox = await resolveWorkspaceSmtpSender(admin, workspaceId)
+    if (!mailbox) return await sendAppEmail(input)
+    try {
+      return await sendWorkspaceSmtpEmail(admin, workspaceId, mailbox, input)
+    } catch {
+      // Unreachable by design, and never worth an email: whether anything
+      // left is not known, so nothing is sent again.
+      console.error('[Mailbox Connection] A send ended without an outcome')
+      return {
+        status: 'unknown', providerMessageId: null, retryable: false, code: 'DELIVERY_UNCONFIRMED',
+        error: 'Email delivery is unknown. Check delivery before sending another message.',
+      }
+    }
+  }
 
   const result = await sendAppEmail({
     ...input,
@@ -640,5 +627,5 @@ export async function sendGmailTestEmail(admin: AdminClient, workspaceId: string
   } catch {
     console.error('[Gmail Connection] Send outcome could not be recorded')
   }
-  return { status: result.status, sentVia: result.status === 'sent' ? result.sentVia ?? 'platform' : null }
+  return { status: result.status, sentVia: result.status === 'sent' ? (result.sentVia === 'workspace_gmail' ? 'workspace_gmail' : 'platform') : null }
 }

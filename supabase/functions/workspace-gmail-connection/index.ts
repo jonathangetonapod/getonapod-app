@@ -152,6 +152,18 @@ serve(async (req) => {
       requireManager(access)
       const settings = requireSettings()
 
+      // A workspace sends from one mailbox. Said before the trip to Google
+      // rather than after it.
+      const { data: mailbox, error: mailboxError } = await admin
+        .from('workspace_smtp_connections')
+        .select('workspace_id')
+        .eq('workspace_id', workspaceId)
+        .maybeSingle()
+      if (mailboxError) throw new HttpError(503, 'GMAIL_CONNECTION_UNAVAILABLE', 'The connection could not be started')
+      if (mailbox) {
+        throw new HttpError(409, 'MAILBOX_CONNECTED', 'This workspace sends from another mailbox. Disconnect it first to use Gmail')
+      }
+
       // One pending attempt per person and workspace: starting again retires
       // whatever was left open, and anything expired goes with it.
       const pending = () => admin.from('workspace_gmail_oauth_states').delete().eq('workspace_id', workspaceId)

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import type { PreviewDelivery } from '@/components/workspace/settings/preview/previewTypes'
 import { getWorkspaceGmailConnection, workspaceGmailQueryKey } from '@/services/workspaceGmail'
+import { getWorkspaceMailboxConnection, workspaceMailboxQueryKey } from '@/services/workspaceMailbox'
 import { getWorkspaceOwnDomain, workspaceOwnDomainQueryKey } from '@/services/workspaceOwnDomain'
 
 interface UseClientDeliveryOptions {
@@ -34,12 +35,21 @@ export function useClientDelivery({ workspaceId, senderName, replyTo, ownerEmail
     retry: false,
     staleTime: 15_000,
   })
+  const mailboxQuery = useQuery({
+    queryKey: workspaceMailboxQueryKey(workspaceId),
+    queryFn: () => getWorkspaceMailboxConnection(workspaceId),
+    enabled: Boolean(workspaceId),
+    retry: false,
+    staleTime: 15_000,
+  })
   const live = domainQuery.data?.domains.find((domain) => domain.status === 'active' && domain.is_primary)
   return {
     host: live?.hostname ?? domainQuery.data?.platform_host ?? 'getonapod.com',
     customDomain: Boolean(live),
     senderName,
-    senderAddress: gmailQuery.data?.connected ? gmailQuery.data.google_email : null,
+    senderAddress: gmailQuery.data?.connected
+      ? gmailQuery.data.google_email
+      : mailboxQuery.data?.connected ? mailboxQuery.data.from_email : null,
     replyTo: replyTo.trim() || ownerEmail,
   }
 }

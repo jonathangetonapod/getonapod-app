@@ -154,7 +154,9 @@ for (const [name, source] of [['clientNotify', clientNotify], ['workspaceOnboard
 // The feature can only change which mailbox sends: every failure to resolve a
 // sender ends in a plain send, and the lookup never throws.
 const send = block(shared, 'export async function sendWorkspaceEmail(')
-assert.match(send, /if \(!sender\) return await sendAppEmail\(input\)/u)
+// Without Gmail it is a mailbox of another kind when one is connected (see
+// test-workspace-smtp-edge-contract.mjs), and the platform mailbox otherwise.
+assert.match(send, /if \(!sender\) \{[\s\S]*?const mailbox = await resolveWorkspaceSmtpSender\(admin, workspaceId\)\s+if \(!mailbox\) return await sendAppEmail\(input\)/u)
 const resolve = block(shared, 'export async function resolveWorkspaceGmailSender(', 'async function recordGmailOutcome(')
 assert.match(resolve, /\} catch \{\s+return null\s+\}\s+\}\s*$/u, 'resolving a sender never throws')
 // Only Google's own "never again" asks the owner to reconnect.
@@ -163,7 +165,7 @@ assert.match(shared, /reply\.body\?\.error === 'invalid_grant'\) return \{ ok: f
 // The token rides in a header, outside the body the workflow hashes, and is
 // validated before it becomes one.
 assert.match(appEmail, /'x-gmail-access-token': token, 'x-gmail-send-as': address/u)
-const payload = block(appEmail, 'const payload = {', '}\n')
+const payload = block(appEmail, 'function appEmailPayload(', '\n}\n')
 assert.doesNotMatch(payload, /gmail|token/iu, 'the payload must not carry the sender or its token')
 assert.match(appEmail, /\/\^\[\\x21-\\x7e\]\{20,4096\}\$\/u\.test\(token\)/u)
 
@@ -199,7 +201,7 @@ const testEmail = block(shared, 'export async function sendGmailTestEmail(')
 assert.match(testEmail, /if \(!sender\) return \{ status: 'not_connected', sentVia: null \}/u)
 assert.match(testEmail, /to: \[sender\.address\],/u)
 assert.equal(testEmail.match(/\bto:/gu).length, 1, 'the test has one recipient list')
-assert.match(testEmail, /sentVia: result\.status === 'sent' \? result\.sentVia \?\? 'platform' : null/u, 'a test is only called the owner\'s when n8n says so')
+assert.match(testEmail, /sentVia: result\.status === 'sent' \? \(result\.sentVia === 'workspace_gmail' \? 'workspace_gmail' : 'platform'\) : null/u, 'a test is only called the owner\'s when n8n says so')
 
 // The owner hears about a broken connection once, when it breaks: the update
 // that flips the status is the one that decides whether to write.
