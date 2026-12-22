@@ -17,15 +17,41 @@ export interface SmtpConnection {
   close(): void
 }
 
-export type SmtpDialer = (hostname: string, port: number) => Promise<SmtpConnection>
+export type SmtpDialer = (hostname: string, port: number, address?: string | null) => Promise<SmtpConnection>
 
-export const dialSmtpTls: SmtpDialer = (hostname, port) => Deno.connectTls({ hostname, port })
+export const dialSmtpTls: SmtpDialer = async (hostname, port, address) => {
+  if (!address) return await Deno.connectTls({ hostname, port })
+  // The address that was checked, not a second lookup of the name: a name can
+  // answer differently the second time it is asked. TLS starts before a byte
+  // is written, and the certificate is still checked against the name.
+  const tcp = await Deno.connect({ hostname: address, port })
+  // startTls takes the TCP connection over, so whichever is current is the
+  // one to close when this fails.
+  let open: { close(): void } = tcp
+  try {
+    const tls = await Deno.startTls(tcp, { hostname })
+    open = tls
+    // Finished here, so a certificate for some other name fails the dial
+    // itself rather than whatever happens to touch the connection first.
+    await tls.handshake()
+    return tls
+  } catch (error) {
+    try {
+      open.close()
+    } catch {
+      // Already closed.
+    }
+    throw error
+  }
+}
 
 export interface SmtpServer {
   host: string
   port: number
   username: string
   password: string
+  /** Where the name was checked to lead. Dialled in place of looking the name up again. */
+  address?: string | null
 }
 
 export interface SmtpEnvelope {
@@ -162,7 +188,7 @@ async function converse(
     ({ ok: false, kind, stage, code, notSent: true })
 
   try {
-    const dialing = dial(server.host, server.port)
+    const dialing = dial(server.host, server.port, server.address ?? null)
     let timer: number | undefined
     try {
       connection = await Promise.race([

@@ -82,18 +82,36 @@ for (const [name, source] of [['function', fn], ['shared module', shared], ['SMT
 // TLS from the first byte, on one port, to a public hostname only. This is
 // the whole of what stops the platform being pointed at a private network.
 assert.match(shared, /export const SMTP_PORT = 465/u)
-assert.match(client, /dialSmtpTls: SmtpDialer = \(hostname, port\) => Deno\.connectTls\(\{ hostname, port \}\)/u)
-assert.doesNotMatch(client, /Deno\.connect\(|startTls/u, 'nothing is ever said in the clear')
+// The checked address is dialled, not the name looked up again, and TLS
+// starts on the bare connection before anything is written to it.
+const dialer = block(client, 'export const dialSmtpTls: SmtpDialer', 'export interface SmtpServer')
+assert.match(dialer, /if \(!address\) return await Deno\.connectTls\(\{ hostname, port \}\)/u)
+assert.match(dialer, /const tcp = await Deno\.connect\(\{ hostname: address, port \}\)[\s\S]*?try \{\s+const tls = await Deno\.startTls\(tcp, \{ hostname \}\)[\s\S]*?await tls\.handshake\(\)\s+return tls/u, 'TLS before any byte, the certificate checked against the name')
+assert.doesNotMatch(dialer, /\.write\(/u, 'nothing is ever said in the clear')
+assert.equal((client.match(/Deno\.connect\(/gu) ?? []).length, 1, 'no other plain connection is opened')
+assert.match(client, /dial\(server\.host, server\.port, server\.address \?\? null\)/u)
 assert.doesNotMatch(`${shared}${client}${fn}`, /caCerts|unsafelyIgnoreCertificateErrors|rejectUnauthorized/u, 'the server certificate is always checked')
 const hostRules = block(shared, 'export function normalizeSmtpHost(', 'export function normalizeSmtpSettings(')
 assert.match(hostRules, /Number\(port\[1\]\) !== SMTP_PORT/u, 'no other port can be named')
 assert.match(hostRules, /PRIVATE_SUFFIXES\.some\(\(suffix\) => host\.endsWith\(suffix\)\)/u)
 assert.match(hostRules, /!\/\^\[a-z\]\[a-z0-9-\]\*\$\/u\.test\(labels\[labels\.length - 1\]\)/u, 'an IP address is not a hostname')
 const check = block(shared, 'export async function checkSmtpMailbox(', 'export async function encryptSmtpPassword(')
-assert.ok(check.indexOf('smtpHostReach(') < check.indexOf('verifySmtpLogin('), 'where the name leads is checked before connecting')
+assert.ok(check.indexOf('resolveSmtpHost(') < check.indexOf('verifySmtpLogin('), 'where the name leads is checked before connecting')
+assert.match(check, /verifySmtpLogin\(\{ \.\.\.serverOf\(settings\), address \}/u, 'and the checked address is the one dialled')
 assert.match(check, /if \(reach === 'unknown'\) \{\s+throw new HttpError\(503/u, 'an unverifiable name is not connected to')
 const hand = block(shared, 'async function handToServer(', 'async function sha256Hex(')
-assert.ok(hand.indexOf("=== 'private'") < hand.indexOf('sendSmtpMessage('), 'and checked again at every send')
+assert.match(hand, /if \(reach !== 'public' \|\| !address\) \{\s+return \{ ok: false, kind: 'unreachable', stage: 'connect', code: null, notSent: true \}/u, 'anything short of a public answer is refused at send time')
+assert.ok(hand.indexOf('resolveSmtpHost(') < hand.indexOf('sendSmtpMessage('), 'and checked again at every send')
+assert.match(hand, /sendSmtpMessage\(\s+\{ \.\.\.sender\.server, address \}/u, 'dialling the address just checked')
+const reachFn = block(shared, 'export async function resolveSmtpHost(', 'export async function smtpHostReach(')
+assert.match(reachFn, /if \(reading\.addresses\.some\(isPrivateAddress\)\) return \{ reach: 'private', address: null \}/u, 'one private answer refuses the name')
+
+// Closing a workspace forgets the mailbox password, as it hands back Gmail.
+const deletion = readFileSync('supabase/functions/workspace-deletion/index.ts', 'utf8')
+const mailboxStep = block(deletion, 'let mailboxConnection', 'await writeAudit(admin, {')
+assert.ok(deletion.indexOf("rpc('begin_workspace_deletion_v1'") < deletion.indexOf('let mailboxConnection'), 'only once the workspace is closed')
+assert.match(mailboxStep, /\.from\('workspace_smtp_connections'\)\s+\.delete\(\)\s+\.eq\('workspace_id', workspaceId\)/u)
+assert.match(deletion, /mailbox_connection: mailboxConnection,/u, 'and the audit says whether it went')
 // Stored settings are re-validated before use, and the port is not taken on trust.
 const resolve = block(shared, 'export async function resolveWorkspaceSmtpSender(', 'const ERROR_FOR')
 assert.match(resolve, /row\.port !== SMTP_PORT\) return null/u)

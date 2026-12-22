@@ -37,15 +37,20 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 interface Call { url: string; headers: Record<string, string>; body: string }
 
-/** The resolver says where the mail server is; the webhook answers by script. */
-function stubFetch(webhook: Array<() => Response>, address = '35.214.10.10') {
+/**
+ * The resolver says where the mail server is ('fail' makes it unable to
+ * answer); the webhook answers by script.
+ */
+function stubFetch(webhook: Array<() => Response>, address = '35.214.10.10', ipv6: string | null = null) {
   const original = globalThis.fetch
   const calls: Call[] = []
   const fetcher = ((input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.startsWith('https://cloudflare-dns.com/dns-query')) {
+      if (address === 'fail') return Promise.resolve(json(200, { Status: 2 }))
       const type = url.endsWith('type=A') ? 1 : 28
-      return Promise.resolve(json(200, { Status: 0, Answer: type === 1 && address ? [{ type: 1, data: address }] : [] }))
+      const data = type === 1 ? address : ipv6
+      return Promise.resolve(json(200, { Status: 0, Answer: data ? [{ type, data }] : [] }))
     }
     calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string>, body: String(init?.body ?? '') })
     const next = webhook.shift()
@@ -59,7 +64,9 @@ function stubFetch(webhook: Array<() => Response>, address = '35.214.10.10') {
 /** A mail server that signs anyone in and answers the message body by script. */
 function mailServer(script: { auth?: string; body?: string | null } = {}) {
   const sessions: string[][] = []
-  const dial = () => {
+  const dialled: Array<{ host: string; port: number; address: string | null | undefined }> = []
+  const dial = (host: string, port: number, address?: string | null) => {
+    dialled.push({ host, port, address })
     const received: string[] = []
     sessions.push(received)
     const outbox: Array<string | null> = ['220 ready\r\n']
@@ -99,7 +106,7 @@ function mailServer(script: { auth?: string; body?: string | null } = {}) {
     }
     return Promise.resolve(connection)
   }
-  return { dial, sessions }
+  return { dial, sessions, dialled }
 }
 
 type Row = Record<string, unknown>
@@ -268,6 +275,50 @@ Deno.test('connecting signs in for real and says which part is wrong', async () 
     await expectError(() => checkSmtpMailbox(settings, { dial: () => Promise.reject(new Error('refused')) }), 'SMTP_UNREACHABLE')
   } finally {
     network.restore()
+  }
+})
+
+Deno.test('the connection goes to the address that was checked, not to a second lookup of the name', async () => {
+  configure()
+  const settings = normalizeSmtpSettings({ host: 'mail.agency.com', username: 'miri@agency.com', password: 'x' })
+  const network = stubFetch([rendered], '35.214.10.10', '2600:1900:4000::10')
+  const connecting = mailServer()
+  const sending = mailServer()
+  try {
+    await checkSmtpMailbox(settings, { dial: connecting.dial })
+    assert(
+      JSON.stringify(connecting.dialled) === JSON.stringify([{ host: 'mail.agency.com', port: 465, address: '35.214.10.10' }]),
+      `connecting dials the checked IPv4 address under the server's name: ${JSON.stringify(connecting.dialled)}`,
+    )
+    const state = await connected()
+    const admin = fakeAdmin(state)
+    const sender = await resolveWorkspaceSmtpSender(admin, WORKSPACE)
+    assert(sender, 'in use')
+    const result = await sendWorkspaceSmtpEmail(admin, WORKSPACE, sender, invitation, { dial: sending.dial })
+    assert(result.status === 'sent' && result.sentVia === 'workspace_smtp', 'sent from the mailbox')
+    assert(sending.dialled.length === 1 && sending.dialled[0].address === '35.214.10.10', 'sending dials the address checked just now')
+  } finally {
+    network.restore()
+  }
+})
+
+Deno.test('a send whose server cannot be looked up opens no connection and goes from the platform mailbox', async () => {
+  configure()
+  for (const answer of ['fail', '', '10.0.0.8']) {
+    const state = await connected()
+    const admin = fakeAdmin(state)
+    const network = stubFetch([rendered, platformSent], answer)
+    const server = mailServer()
+    try {
+      const sender = await resolveWorkspaceSmtpSender(admin, WORKSPACE)
+      assert(sender, 'in use')
+      const result = await sendWorkspaceSmtpEmail(admin, WORKSPACE, sender, invitation, { dial: server.dial })
+      assert(result.status === 'sent' && result.sentVia === 'platform', `${answer || 'no answer'}: the client still gets the email`)
+      assert(server.dialled.length === 0, `${answer || 'no answer'}: no connection was opened`)
+      assert(state.connection?.status === 'connected', `${answer || 'no answer'}: the mailbox stays connected`)
+    } finally {
+      network.restore()
+    }
   }
 })
 

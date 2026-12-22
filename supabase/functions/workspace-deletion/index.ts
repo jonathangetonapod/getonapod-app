@@ -47,6 +47,8 @@ const METHODS = ['POST', 'OPTIONS'] as const
  *              send from their own mailbox is handed back to Google once the
  *              workspace is closed, never before: a deletion that failed
  *              earlier must leave a working workspace exactly as it was.
+ *   Mailbox  — record and continue, after the mark, for the same reason. The
+ *              stored password to a mailbox that is not Gmail is deleted.
  *
  * Marking comes after everything that can refuse, because it is the step that
  * cannot be retried from the outside once the identifiers are gone.
@@ -338,6 +340,26 @@ serve(async (req) => {
       gmailGrant = 'unconfirmed'
     }
 
+    // ---------------------------------------------------------------------
+    // 6. A mailbox that is not Gmail. Recorded, not fatal.
+    //
+    // The same reasoning: the password to somebody's mailbox is not ours to
+    // keep through the recovery window. The row would only go when the
+    // workspace is finally purged, so it goes now.
+    // ---------------------------------------------------------------------
+    let mailboxConnection: 'none' | 'deleted' | 'unconfirmed' = 'none'
+    try {
+      const { data: removedMailbox, error: mailboxDeleteError } = await admin
+        .from('workspace_smtp_connections')
+        .delete()
+        .eq('workspace_id', workspaceId)
+        .select('workspace_id')
+      if (mailboxDeleteError) mailboxConnection = 'unconfirmed'
+      else if (Array.isArray(removedMailbox) && removedMailbox.length > 0) mailboxConnection = 'deleted'
+    } catch {
+      mailboxConnection = 'unconfirmed'
+    }
+
     await writeAudit(admin, {
       workspaceId,
       actorUserId: context.user.id,
@@ -353,6 +375,7 @@ serve(async (req) => {
         // the provider and still cost money.
         stranded_domains: strandedDomains,
         gmail_grant: gmailGrant,
+        mailbox_connection: mailboxConnection,
         reason: reason ?? null,
       },
     })

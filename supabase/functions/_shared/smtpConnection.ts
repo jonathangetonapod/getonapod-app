@@ -140,17 +140,31 @@ export function normalizeSmtpSettings(raw: {
  * which this platform must never be made to knock on. 'unknown' is the
  * resolver failing, which proves nothing either way.
  */
-export async function smtpHostReach(
+export type SmtpHostReach = 'public' | 'private' | 'missing' | 'unknown'
+
+/**
+ * Where the name leads, and the one address to dial when that is somewhere
+ * public. Only 'public' carries an address: the connection goes to what was
+ * checked, never to a fresh lookup of the name.
+ */
+export async function resolveSmtpHost(
   host: string,
   fetcher: typeof fetch = fetch,
-): Promise<'public' | 'private' | 'missing' | 'unknown'> {
+): Promise<{ reach: SmtpHostReach; address: string | null }> {
   try {
     const reading = await readHostname(host, fetcher)
-    if (reading.addresses.length === 0) return 'missing'
-    return reading.addresses.some(isPrivateAddress) ? 'private' : 'public'
+    if (reading.addresses.length === 0) return { reach: 'missing', address: null }
+    if (reading.addresses.some(isPrivateAddress)) return { reach: 'private', address: null }
+    // IPv4 first: not every runtime has a route out over IPv6.
+    const address = reading.addresses.find((candidate) => !candidate.includes(':')) ?? reading.addresses[0]
+    return { reach: 'public', address }
   } catch {
-    return 'unknown'
+    return { reach: 'unknown', address: null }
   }
+}
+
+export async function smtpHostReach(host: string, fetcher: typeof fetch = fetch): Promise<SmtpHostReach> {
+  return (await resolveSmtpHost(host, fetcher)).reach
 }
 
 const serverOf = (settings: SmtpSettings): SmtpServer => ({
@@ -166,7 +180,7 @@ const serverOf = (settings: SmtpSettings): SmtpServer => ({
  * missing email later. Throws what the owner should be told.
  */
 export async function checkSmtpMailbox(settings: SmtpSettings, deps: SmtpDeps = {}): Promise<void> {
-  const reach = await smtpHostReach(settings.host, deps.fetcher)
+  const { reach, address } = await resolveSmtpHost(settings.host, deps.fetcher)
   if (reach === 'private' || reach === 'missing') {
     throw new HttpError(
       400,
@@ -179,7 +193,7 @@ export async function checkSmtpMailbox(settings: SmtpSettings, deps: SmtpDeps = 
   if (reach === 'unknown') {
     throw new HttpError(503, 'SMTP_HOST_UNVERIFIABLE', 'The mail server could not be looked up just now. Try again in a moment')
   }
-  const outcome = await verifySmtpLogin(serverOf(settings), { dial: deps.dial, timeoutMs: VERIFY_TIMEOUT_MS })
+  const outcome = await verifySmtpLogin({ ...serverOf(settings), address }, { dial: deps.dial, timeoutMs: VERIFY_TIMEOUT_MS })
   if (outcome.ok) return
   if (outcome.kind === 'auth') {
     throw new HttpError(
@@ -411,20 +425,22 @@ async function recordSmtpOutcome(
   }
 }
 
-/** One SMTP conversation, refused outright when the name leads somewhere private. */
+/** One SMTP conversation, to an address checked just now and found public. */
 async function handToServer(
   sender: ResolvedSmtpSender,
   envelope: { to: string[]; message: string },
   deps: SmtpDeps,
 ): Promise<SmtpOutcome> {
   // Checked again at every send: a name can be pointed elsewhere after it was
-  // connected. A resolver that cannot be asked does not hold the email up;
-  // the certificate check on the connection still stands.
-  if (await smtpHostReach(sender.server.host, deps.fetcher) === 'private') {
+  // connected. Anything short of a public answer, a resolver that cannot be
+  // asked included, is refused before a connection is opened; the email goes
+  // from the platform mailbox instead.
+  const { reach, address } = await resolveSmtpHost(sender.server.host, deps.fetcher)
+  if (reach !== 'public' || !address) {
     return { ok: false, kind: 'unreachable', stage: 'connect', code: null, notSent: true }
   }
   return await sendSmtpMessage(
-    sender.server,
+    { ...sender.server, address },
     { from: sender.address, to: envelope.to, message: envelope.message },
     { dial: deps.dial, timeoutMs: SEND_TIMEOUT_MS },
   )
