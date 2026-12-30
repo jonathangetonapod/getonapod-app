@@ -50,7 +50,7 @@ const StageNav = ({ back, next, nextLabel, onStage }: StageNavProps) => (
     {back && <button className="studio-back" type="button" onClick={() => onStage(back, true)}>← Back</button>}
     {next
       ? <button className="next-stage" type="button" onClick={() => onStage(next, true)}>{nextLabel}<span>→</span></button>
-      : <a className="next-stage" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Build a show for your firm <span>↗</span></a>}
+      : <a className="next-stage" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Build a show for your business <span>↗</span></a>}
   </div>
 );
 
@@ -100,8 +100,8 @@ export const SprintStudioStage = ({ stage, audience, guest, onStage }: SprintStu
     return (
       <>
         <div className="smallcaps">Guest-facing show page · Example</div>
-        <div className="stage-show-layout"><div className="stage-cover" data-audience={audience}><small>YOUR FIRM PRESENTS</small><strong>{guest.show}</strong><span>THE OWNER'S STORY</span></div><div><h3>{guest.show}</h3><p>Conversations exploring {guest.topic}.</p><div className="show-facts"><span>45 min · Recorded interview</span><span>Questions shared in advance</span><span>Hosted by a partner at your firm</span></div></div></div>
-        <div className="studio-insight"><small>WHAT THE GUEST KNOWS</small><p>A real interview about their experience. No obligation to discuss a sale or acquisition. Agree on recording and publishing before the interview.</p></div>
+        <div className="stage-show-layout"><div className="stage-cover" data-audience={audience}><small>YOUR BUSINESS PRESENTS</small><strong>{guest.show}</strong><span>THE GUEST’S PERSPECTIVE</span></div><div><h3>{guest.show}</h3><p>Conversations exploring {guest.topic}.</p><div className="show-facts"><span>45 min · Recorded interview</span><span>Questions shared in advance</span><span>Hosted by someone on your team</span></div></div></div>
+        <div className="studio-insight"><small>WHAT THE GUEST KNOWS</small><p>A real interview about their experience. No obligation to evaluate a product or take a sales call. Agree on recording and publishing before the interview.</p></div>
         <StageNav back="email" next="reply" nextLabel="See an illustrative reply" onStage={onStage} />
       </>
     );
@@ -125,7 +125,7 @@ export const SprintStudioStage = ({ stage, audience, guest, onStage }: SprintStu
         <div className="smallcaps">Your interview prep · Example guest brief</div><h3>Make the first conversation count.</h3>
         <div className="studio-brief"><div><small>GUEST</small><b>{person}</b></div><div><small>EPISODE ANGLE</small><b>{guest.subject}</b></div></div>
         <div className="studio-questions">{[guest.question, ...guest.followUps].map((q, j) => <div key={q}><span>{`0${j + 1}`}</span><b>{q}</b></div>)}</div>
-        <div className="studio-insight"><small>THE HOST'S ROLE</small><p>Deepak helps you prepare thoughtful questions and practice your delivery. Listen to the owner's story rather than steering the interview toward a transaction.</p></div>
+        <div className="studio-insight"><small>THE HOST'S ROLE</small><p>Deepak helps you prepare thoughtful questions and practice your delivery. Listen to the guest’s experience and explore their perspective with open questions.</p></div>
         <StageNav back="reply" next="follow" nextLabel="See the thank-you email" onStage={onStage} />
       </>
     );
@@ -147,7 +147,7 @@ export const SprintStudioStage = ({ stage, audience, guest, onStage }: SprintStu
     <>
       <div className="smallcaps">Relationship path · Illustrative scenarios</div><h3>Not every conversation needs to become a deal.</h3><p>Choose how the guest responds to your thank-you. The next step follows their lead.</p>
       <Relationship key={`${audience}-${guest.subject}`} audience={audience} guest={guest} />
-      <div className="follow-ethical">No promise of a mandate, acquisition or referral. The sprint is designed to earn the first conversation, not to force a transaction.</div>
+      <div className="follow-ethical">The sprint earns the first conversation. Sales, referrals and partnerships depend on mutual interest and what happens afterward.</div>
       <StageNav back="follow" onStage={onStage} />
     </>
   );

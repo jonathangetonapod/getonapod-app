@@ -13,7 +13,7 @@ import type { SprintGuestSelection } from './SprintPipeline';
 import { useNudge } from './useNudge';
 import { SprintStudioStage } from './SprintStudioStages';
 
-const AUDIENCE_LABEL = { sell: 'Sell-side advisor', buy: 'Buy-side investor', referral: 'Referral partner' };
+const AUDIENCE_LABEL = { sell: 'Buyer relationships', buy: 'Customer research', referral: 'Partnerships' };
 
 interface SprintStudioProps {
   selection: SprintGuestSelection
@@ -51,8 +51,8 @@ export const SprintStudio = ({ selection, stage, onSelect, onStage }: SprintStud
   return (
     <section className="section invite" id="invitation"><div className="container">
       <div className="eyebrow" style={{ color: '#ffbf9f' }}>THE OUTREACH STUDIO · INTERACTIVE EXAMPLE</div>
-      <h2 className="display section-title">Here's what could land <em>in an owner's inbox.</em></h2>
-      <p className="section-intro">Not “we have a buyer.” Not “are you considering a sale?” A specific invitation to talk about something they know better than anyone. Follow the conversation from the first email to the relationship that comes after.</p>
+      <h2 className="display section-title">Here's what could land <em>in your buyer’s inbox.</em></h2>
+      <p className="section-intro">A specific invitation to share their expertise. Explore how a thoughtful interview can start a relationship, from the first email to the follow-up.</p>
       <div className="invite-layout">
         <div aria-label="Sample invitation audience" className="invite-sidebar" role="tablist">
           {SPRINT_AUDIENCES.map((key, j) => (
@@ -96,7 +96,7 @@ export const SprintStudio = ({ selection, stage, onSelect, onStage }: SprintStud
           </div>
         </div>
       </div>
-      <div className="studio-bottom"><div><span>01–06 / THE RELATIONSHIP JOURNEY</span><strong>One owner. One thoughtful invitation. A reason to stay connected.</strong></div><a href={SPRINT_CAL_URL} rel="noopener" target="_blank">Bring us two owners you'd love to meet ↗</a></div>
+      <div className="studio-bottom"><div><span>01–06 / THE RELATIONSHIP JOURNEY</span><strong>One guest. One thoughtful invitation. A reason to stay connected.</strong></div><a href={SPRINT_CAL_URL} rel="noopener" target="_blank">Bring us two people you'd love to meet ↗</a></div>
     </div></section>
   );
 };

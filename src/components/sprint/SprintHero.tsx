@@ -6,16 +6,18 @@ export const SprintHero = () => (
     <div className="container">
       <div className="hero-grid">
         <div className="hero-copy">
-          <div className="eyebrow">The podcast sprint for M&A firms</div>
+          <div className="eyebrow">A podcast-powered GTM channel</div>
           <h1 className="display">
-            Meet owners.
+            Your next customer might ignore a sales pitch.
             <br />
-            <em>Before the deal.</em>
+            <em>Give them a reason to talk.</em>
           </h1>
           <p className="hero-desc">
-            We build your M&A firm's podcast and book five hard-to-reach business owners as guests within 45
-            days. We handle invitations and scheduling. You host.
+            For B2B teams whose buyers are hard to reach through cold email or paid ads. We launch your podcast
+            and book decision-makers from your target accounts as guests, giving your team a way to start
+            relationships and open relevant sales conversations.
           </p>
+          <p className="hero-commitment">Five approved guests booked in 14 days and recorded in 45 days from launch.</p>
           <div className="hero-actions">
             <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">
               Book a 30-minute fit call <span>↗</span>
@@ -24,7 +26,8 @@ export const SprintHero = () => (
               See a guest invitation <span>↓</span>
             </a>
           </div>
-          <p className="hero-audience">BUILT FOR ADVISORS, ACQUIRERS & BUSINESS BROKERS</p>
+          <p className="hero-scope">$10,000 one-time sprint · Show setup and guest booking. No clips. Editing and publishing stay with you. <a href="#pricing">See terms ↗</a></p>
+          <p className="hero-audience">FOR B2B FOUNDERS, GTM LEADERS & SALES TEAMS</p>
         </div>
         <div
           aria-label="Original editorial podcast artwork, two microphones across a table"
@@ -40,7 +43,7 @@ export const SprintHero = () => (
               </span>
             </div>
             <div className="poster-title">
-              The best deals
+              New relationships
               <br />
               start with a<br />
               <em>conversation.</em>
@@ -160,7 +163,7 @@ export const SprintHero = () => (
               </text>
             </svg>
             <div className="poster-footer">
-              <span>YOUR FIRM. YOUR SHOW.</span>
+              <span>YOUR BUSINESS. YOUR SHOW.</span>
               <span>REAL RELATIONSHIPS.</span>
             </div>
           </div>
@@ -193,15 +196,15 @@ export const SprintSignalStrip = () => (
   <div className="signal-strip">
     <div className="container signal-inner">
       <span>
-        01 <b>BUILD THE SHOW</b>
+        01 <b>CHOOSE TARGET ACCOUNTS</b>
       </span>
       <i>✳</i>
       <span>
-        02 <b>INVITE THE OWNERS</b>
+        02 <b>BOOK THE INTERVIEWS</b>
       </span>
       <i>✳</i>
       <span>
-        03 <b>HAVE THE CONVERSATION</b>
+        03 <b>OPEN THE NEXT CONVERSATION</b>
       </span>
     </div>
   </div>

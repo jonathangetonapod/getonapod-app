@@ -7,8 +7,8 @@ import { SprintIncluded, SprintProofSection, SprintStandards, SprintTeam } from 
 import { SprintHero, SprintSignalStrip } from '@/components/sprint/SprintHero'
 import { SprintFaq, SprintFinal, SprintFit, SprintPricing } from '@/components/sprint/SprintOffer'
 import { SprintPipeline, type SprintGuestSelection } from '@/components/sprint/SprintPipeline'
-import { SprintMath, SprintProcess } from '@/components/sprint/SprintProcess'
-import { SprintOpportunity, SprintPaths, SprintReferral, SprintWalkthrough, SprintWhy } from '@/components/sprint/SprintStory'
+import { SprintProcess } from '@/components/sprint/SprintProcess'
+import { SprintChannel, SprintOpportunity, SprintWhy } from '@/components/sprint/SprintStory'
 import { SprintStudio } from '@/components/sprint/SprintStudio'
 import {
   SPRINT_CAL_URL,
@@ -24,11 +24,11 @@ import '@/styles/sprint.css'
 const SERVICE_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'Service',
-  name: 'The 45-Day Podcast Sprint for M&A firms',
-  serviceType: 'Podcast launch and guest booking for M&A advisors, business brokers and buyers',
+  name: 'The 45-Day Podcast GTM Sprint',
+  serviceType: 'Podcast-powered go-to-market channel setup and target-account guest booking',
   provider: { '@type': 'Organization', name: 'Get On A Pod', url: 'https://getonapod.com' },
   description: SPRINT_SEO.description,
-  offers: { '@type': 'Offer', price: '5000', priceCurrency: 'USD', url: 'https://getonapod.com/#pricing' },
+  offers: { '@type': 'Offer', price: '10000', priceCurrency: 'USD', url: 'https://getonapod.com/#pricing' },
 }
 
 const FAQ_JSON_LD = {
@@ -54,9 +54,9 @@ const Brand = () => (
 )
 
 /**
- * The homepage: the 45-day podcast sprint for M&A firms. The guest pipeline
- * and the outreach studio share one selected guest, so picking an owner in
- * one shows the same owner in the other.
+ * The homepage: the 45-day podcast sprint for B2B companies. The guest pipeline
+ * and the outreach studio share one selected guest, so picking a guest in
+ * one shows the same guest in the other.
  */
 const DreamClientSprint = () => {
   const { hash } = useLocation()
@@ -172,17 +172,14 @@ const DreamClientSprint = () => {
         <SprintSignalStrip />
         <SprintOpportunity />
         <SprintWhy />
-        <SprintWalkthrough />
-        <SprintPaths onInvite={onInvite} />
-        <SprintReferral onInvite={onInvite} />
+        <SprintProofSection />
+        <SprintChannel />
         <SprintPipeline selection={selection} onSelect={setSelection} onInvite={onInvite} />
         <SprintStudio selection={selection} stage={stage} onSelect={setSelection} onStage={setStage} />
         <SprintStandards />
         <SprintProcess />
         <SprintIncluded />
-        <SprintProofSection />
         <SprintTeam />
-        <SprintMath />
         <SprintPricing />
         <SprintFit />
         <SprintFaq />
@@ -193,7 +190,7 @@ const DreamClientSprint = () => {
         <div className="container footer-row">
           <div>
             <a className="brand" href="#top"><Brand /></a>
-            <p>Meet owners before the deal exists. © {new Date().getFullYear()} Get On A Pod.</p>
+            <p>A new way into your target accounts. © {new Date().getFullYear()} Get On A Pod.</p>
           </div>
           <div className="footer-links">
             <Link to="/podcast-guesting">Podcast guesting</Link>
@@ -208,7 +205,7 @@ const DreamClientSprint = () => {
         </div>
       </footer>
       <div className="mobile-fit" hidden={!showMobileCta}>
-        <div><strong>Meet your next owner.</strong><small>30-minute fit call</small></div>
+        <div><strong>Reach your target accounts.</strong><small>30-minute fit call</small></div>
         <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Book a fit call ↗</a>
       </div>
     </div>

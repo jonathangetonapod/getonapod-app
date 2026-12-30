@@ -13,9 +13,9 @@ const renderPage = () => render(
 )
 
 describe('DreamClientSprint', () => {
-  it('speaks to M&A firms and books a call from every call to action', () => {
+  it('speaks to B2B companies and books a call from every call to action', () => {
     renderPage()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Meet owners.Before the deal.')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Your next customer might ignore a sales pitch.Give them a reason to talk.')
     const links = screen.getAllByRole('link', { name: /book a/iu })
     // Header, hero, price card and the close (the phone bar is hidden at the top).
     expect(links).toHaveLength(4)
@@ -26,10 +26,12 @@ describe('DreamClientSprint', () => {
     }
   })
 
-  it('keeps the price, payment split and guarantee as they were', () => {
+  it('shows the $10,000 price and two $5,000 payments', () => {
     renderPage()
-    expect(document.querySelector('.price-amount')).toHaveTextContent('$5,000')
-    expect(screen.getAllByText('$2,500')).toHaveLength(2)
+    expect(document.querySelector('.price-amount')).toHaveTextContent('$10,000')
+    expect(screen.getAllByText('$5,000')).toHaveLength(2)
+    expect(screen.getByText('At signing')).toBeInTheDocument()
+    expect(screen.getByText('When ready to launch')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Five booked in 14 days. Five recorded in 45.' })).toBeInTheDocument()
     expect(screen.getByText(/Your first month of ongoing guest booking is included/u)).toBeInTheDocument()
     expect(screen.getByText(/Ongoing booking afterward: \$2,000\/month/u)).toBeInTheDocument()
@@ -57,10 +59,10 @@ describe('DreamClientSprint', () => {
   it('shows the guest picked in the pipeline in the outreach studio', () => {
     renderPage()
     const guest = SPRINT_PROFILES.buy[1]
-    fireEvent.click(screen.getByRole('button', { name: 'Buy-side' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Research' }))
     fireEvent.click(screen.getByRole('button', { name: `Explore ${guest.company}, ${guest.role}` }))
     expect(screen.getByRole('heading', { name: guest.subject })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /Buy-side investor/u })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /Customer research/u })).toHaveAttribute('aria-selected', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: /See what the guest sees/u }))
     expect(screen.getByRole('heading', { name: guest.show })).toBeInTheDocument()
@@ -70,10 +72,23 @@ describe('DreamClientSprint', () => {
     expect(screen.getByText('Respect their time.')).toBeInTheDocument()
   })
 
-  it('works out the illustrative fee arithmetic', () => {
+  it('shows the buyer relationship and partnership examples', () => {
     renderPage()
-    expect(screen.getByText('10×')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '$100K' }))
-    expect(screen.getByText('20×')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Buyers' }))
+    expect(screen.getByRole('heading', { name: SPRINT_PROFILES.sell[0].subject })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Partnerships/u }))
+    expect(screen.getByRole('heading', { name: SPRINT_PROFILES.referral[0].subject })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Stay in touch/u }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open to talking business' }))
+    expect(screen.getByText(/Let’s compare the types of clients/u)).toBeInTheDocument()
+  })
+
+  it('keeps the offer scope and launch milestones visible in the hero', () => {
+    renderPage()
+    const hero = document.querySelector('.new-hero')
+    expect(hero).toHaveTextContent('Five approved guests booked in 14 days and recorded in 45 days from launch.')
+    expect(hero).toHaveTextContent('No clips. Editing and publishing stay with you.')
+    expect(hero).toHaveTextContent('hard to reach through cold email or paid ads')
+    expect(screen.getByRole('link', { name: 'See terms ↗' })).toHaveAttribute('href', '#pricing')
   })
 })

@@ -11,19 +11,19 @@ export const SprintPricing = () => (
       </h2>
       <div className="pricing-grid">
         <div className="price-card">
-          <span className="smallcaps">One-time sprint price</span>
-          <div className="price-amount">$5,000</div>
+          <span className="smallcaps">One-time GTM sprint price</span>
+          <div className="price-amount">$10,000</div>
           <p>
-            Five recorded interviews with guests who match the profile you approve. You keep the recordings,
+            Launch your podcast GTM channel with five recorded interviews that match your approved target profile. You keep the recordings,
             show assets and follow-up kit.
           </p>
           <div className="payment">
             <span>At signing</span>
-            <strong>$2,500</strong>
+            <strong>$5,000</strong>
           </div>
           <div className="payment">
-            <span>On Launch Day</span>
-            <strong>$2,500</strong>
+            <span>When ready to launch</span>
+            <strong>$5,000</strong>
           </div>
           <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">
             Book a 30-minute fit call <span className="arrow-icon">↗</span>
@@ -70,23 +70,22 @@ export const SprintFit = () => (
           <h3>It's a fit if…</h3>
           <ul>
             <li>
-              You're a founder or partner at a sell-side M&A firm, business brokerage, boutique bank or
-              buy-side investment firm.
+              You're a B2B founder or GTM leader with an offer to sell and a clear target-account profile.
             </li>
-            <li>You can define a sector, geography or owner profile worth meeting.</li>
+            <li>Your buyers are hard to reach through cold email or paid ads.</li>
             <li>You're willing to host real conversations, not disguised sales calls.</li>
             <li>You can approve outreach promptly and open six recording slots each week.</li>
-            <li>You're building relationships that may matter years from now.</li>
+            <li>Your sales team can follow up, qualify opportunities and track results.</li>
           </ul>
         </article>
         <article className="fit-card no">
           <h3>It's not a fit if…</h3>
           <ul>
-            <li>You need a list of owners who are actively selling right now.</li>
-            <li>You expect five mandates or acquisitions in 45 days.</li>
+            <li>You need guests who have already agreed to evaluate or buy your product.</li>
+            <li>You expect five customers or proof of product-market fit in 45 days.</li>
             <li>You can't make time to host and follow up with guests.</li>
             <li>You want editing, clips or social posting included.</li>
-            <li>You want the interview itself to be a concealed acquisition pitch.</li>
+            <li>You want the interview itself to be a concealed sales pitch.</li>
           </ul>
         </article>
       </div>
@@ -108,7 +107,7 @@ export const SprintFaq = () => (
           <em style={{ color: 'var(--orange)' }}>questions.</em>
         </h2>
         <p className="faq-aside">
-          You're asking busy owners to spend time with you. You should be just as selective about the people
+          You're asking busy decision-makers to spend time with you. You should be just as selective about the people
           you're inviting and the way the invitation is presented.
         </p>
       </div>
@@ -131,11 +130,11 @@ export const SprintFinal = () => (
         The next relationship starts somewhere
       </div>
       <h2>
-        Which five owners <em>would you invite?</em>
+        Which accounts <em>do you want to reach?</em>
       </h2>
       <p>
-        Bring two or three companies you'd love to know. On a 30-minute call with Jonathan, we'll discuss the
-        right owner to invite, a possible show angle and an interview question worth asking.
+        Bring two or three target accounts. On a 30-minute call with Jonathan, we'll map who to invite,
+        why they would join, and how your team could follow up when there is a commercial fit.
       </p>
       <a className="button button--light" href={SPRINT_CAL_URL} rel="noopener" target="_blank">
         Book a 30-minute fit call <span className="arrow-icon">↗</span>

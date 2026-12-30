@@ -8,26 +8,26 @@ export const SprintStandards = () => (
       <div className="eyebrow orange">Your reputation comes first</div>
       <div className="reputation-head">
         <h2 className="display section-title">
-          The right owners.
+          The right people.
           <br />
           <em>The right invitation.</em>
         </h2>
         <p className="section-intro">
-          A podcast invitation should never become a disguised acquisition pitch. You set the guest criteria,
+          A podcast invitation should never become a disguised sales pitch. You set the guest criteria,
           review the outreach and host a genuine interview.
         </p>
       </div>
       <div className="standards-grid">
         <article>
           <span className="smallcaps">01 / Who gets invited</span>
-          <h3>Your investment thesis, translated into a guest profile.</h3>
+          <h3>Your target-account strategy, translated into a guest list.</h3>
           <p>
-            Agree on industry, geography, ownership, company size and the role of the decision-maker. Review
+            Agree on industry, geography, responsibilities, company size and the role of the decision-maker. Review
             the 150+ target accounts before we reach out.
           </p>
           <div className="standard-tags">
             <span>Sector</span>
-            <span>Ownership</span>
+            <span>Role</span>
             <span>Geography</span>
             <span>Company size</span>
           </div>
@@ -48,7 +48,7 @@ export const SprintStandards = () => (
           <span className="smallcaps">03 / What happens next</span>
           <h3>Make the first conversation worth having.</h3>
           <p>
-            Keep sensitive financials and potential transactions out of the recording. If an owner wants to
+            Keep confidential information out of the recording. If a guest wants to
             discuss a business matter, ask permission for a separate conversation.
           </p>
           <div className="standard-tags">
@@ -59,7 +59,7 @@ export const SprintStandards = () => (
       </div>
       <div className="standards-note">
         <b>Five recordings, not five sales meetings.</b> We guarantee recorded conversations with approved
-        guests, not interested sellers, deal opportunities or mandates.
+        guests, not buying intent, sales opportunities or revenue.
       </div>
     </div>
   </section>
@@ -87,7 +87,7 @@ export const SprintIncluded = () => (
           <div className="deliver-copy">
             <span className="smallcaps">01 / Guest research</span>
             <h3>150+ target accounts</h3>
-            <p>Review the owner, company and interview angle before an invitation ever goes out.</p>
+            <p>Review the guest, company and interview angle before an invitation ever goes out.</p>
           </div>
           <div className="mini-ui target-ui">
             <div className="mini-top">
@@ -96,26 +96,26 @@ export const SprintIncluded = () => (
             </div>
             <div className="target-row target-header">
               <span>Company profile</span>
-              <span>Owner role</span>
+              <span>Guest role</span>
               <span>Review</span>
             </div>
             <div className="target-row">
               <span>
-                <i className="mini-avatar">M</i> Industrial manufacturer
+                <i className="mini-avatar">M</i> Enterprise software
               </span>
-              <span>CEO / owner</span>
+              <span>CTO</span>
               <span className="mini-tag">Approved</span>
             </div>
             <div className="target-row">
               <span>
-                <i className="mini-avatar gold">H</i> Commercial HVAC
+                <i className="mini-avatar gold">H</i> Professional services
               </span>
               <span>Founder</span>
               <span className="mini-tag">Approved</span>
             </div>
             <div className="target-row">
               <span>
-                <i className="mini-avatar blue">D</i> Specialty distributor
+                <i className="mini-avatar blue">D</i> B2B technology
               </span>
               <span>President</span>
               <span className="mini-tag waiting">Review</span>
@@ -131,19 +131,19 @@ export const SprintIncluded = () => (
           </div>
           <div className="show-preview">
             <div className="cover-art">
-              <span>AN OWNER'S STORY</span>
+              <span>HOW TEAMS WORK</span>
               <strong>
                 Built
                 <br />
                 to <em>Last.</em>
               </strong>
               <div className="cover-orbit" />
-              <small>Presented by your firm</small>
+              <small>Presented by your team</small>
             </div>
             <div className="show-preview-text">
               <span>EXAMPLE SHOW</span>
               <b>Built to Last</b>
-              <p>How independent business owners build enduring companies.</p>
+              <p>How teams solve problems and build better businesses.</p>
               <div className="fake-play">
                 <span aria-hidden="true">≡</span> Trailer script <small>included</small>
               </div>
@@ -226,7 +226,7 @@ export const SprintIncluded = () => (
           <div className="deliver-copy">
             <span className="smallcaps">05 / Interview intelligence</span>
             <h3>One-page guest briefs</h3>
-            <p>Know the business, the owner and the questions worth asking before you record.</p>
+            <p>Know the business, the guest and the questions worth asking before you record.</p>
           </div>
           <div className="mini-ui brief-ui">
             <div className="mini-top">
@@ -236,23 +236,23 @@ export const SprintIncluded = () => (
             <div className="brief-profile">
               <i className="mini-avatar blue">O</i>
               <div>
-                <b>Second-generation owner</b>
-                <small>Privately held manufacturer</small>
+                <b>Head of operations</b>
+                <small>Growing B2B company</small>
               </div>
             </div>
             <div className="brief-question">
-              <small>OPENING QUESTION</small>What changed when you opened your second facility?
+              <small>OPENING QUESTION</small>Which workflow would you most like to improve?
             </div>
             <div className="mini-foot">Company context · Relevant milestones · Questions</div>
           </div>
         </article>
         <article className="deliver wide">
           <div className="deliver-copy">
-            <span className="smallcaps">06 / Relationship follow-up</span>
-            <h3>Keep the door open</h3>
+            <span className="smallcaps">06 / Commercial follow-up</span>
+            <h3>Plan the next conversation</h3>
             <p>
-              An off-air script and follow-up emails to stay connected, or ask permission for a separate
-              business conversation when appropriate.
+              An off-air script and follow-up emails to help your team connect a relevant challenge to a separate
+              business conversation. Your sales team qualifies opportunities and manages the follow-up.
             </p>
           </div>
           <div className="follow-flow">
@@ -270,8 +270,8 @@ export const SprintIncluded = () => (
             <span>→</span>
             <div>
               <i>03</i>
-              <b>Stay in touch</b>
-              <small>Continue only where relevant.</small>
+              <b>Explore a fit</b>
+              <small>Ask for a separate business conversation.</small>
             </div>
           </div>
         </article>
@@ -296,8 +296,8 @@ export const SprintProofSection = () => (
         </div>
         <div className="proof-note">
           <strong>Important context:</strong> These results are from The Deep End, a{' '}
-          <strong>non-M&A podcast</strong>. They demonstrate guest-invitation outreach, not owner meetings,
-          mandates or acquisitions for M&A firms.
+          <strong>non-M&A podcast</strong>. They demonstrate guest-invitation outreach, not sales meetings,
+          sales or revenue for your business.
         </div>
       </div>
       <div className="proof-stats">
@@ -325,7 +325,7 @@ export const SprintProofSection = () => (
       </p>
       <div className="proof-ribbon">
         <strong>3 years of podcast guest-booking experience at Get On A Pod</strong>
-        <span>The same outreach discipline, now applied to an M&A-specific guest profile.</span>
+        <span>The same outreach discipline, tailored to the buyers and partners you want to meet.</span>
       </div>
     </div>
   </section>
@@ -348,7 +348,7 @@ export const SprintTeam = () => (
           <br /> <em>Great conversations.</em>
         </h2>
         <p>
-          Two operators. Two complementary specialties. We bring the right business owners to your table and
+          Two operators. Two complementary specialties. We bring the right people to your table and
           help you make the most of the conversation.
         </p>
       </div>
@@ -399,7 +399,7 @@ export const SprintTeam = () => (
               <div>
                 <b>What I do for your firm</b>
                 <p>
-                  Define your ideal owner, lead account research, and oversee personalized invitations and
+                  Define your ideal guest, lead account research, and oversee personalized invitations and
                   guest booking.
                 </p>
               </div>
@@ -488,7 +488,7 @@ export const SprintTeam = () => (
           <div>
             <span>01 / JONATHAN + TEAM</span>
             <b>Find & invite</b>
-            <p>Approved owners and thoughtful outreach.</p>
+            <p>Approved guests and thoughtful outreach.</p>
           </div>
           <span className="handoff-arrow" aria-hidden="true">
             →

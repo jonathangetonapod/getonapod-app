@@ -12,7 +12,7 @@ export interface SprintGuestSelection {
   index: number
 }
 
-const AUDIENCE_TAB: Record<SprintAudience, string> = { sell: 'Sell-side', buy: 'Buy-side', referral: 'Referrals' };
+const AUDIENCE_TAB: Record<SprintAudience, string> = { sell: 'Buyers', buy: 'Research', referral: 'Partners' };
 
 interface SprintPipelineProps {
   selection: SprintGuestSelection
@@ -20,7 +20,7 @@ interface SprintPipelineProps {
   onInvite: (audience: SprintAudience, index?: number) => void
 }
 
-/** "Who would you put on the mic?" A sample guest pipeline over nine fictional owners. */
+/** "Who would you put on the mic?" A sample guest pipeline over nine fictional guests. */
 export const SprintPipeline = ({ selection, onSelect, onInvite }: SprintPipelineProps) => {
   const { audience, index } = selection;
   const guests = SPRINT_PROFILES[audience];
@@ -29,10 +29,10 @@ export const SprintPipeline = ({ selection, onSelect, onInvite }: SprintPipeline
 
   return (
     <section className="section pipeline-feature" id="guest-pipeline"><div className="container pipeline-feature-grid">
-      <div className="pipeline-intro"><div className="eyebrow orange">Casting your next five conversations</div><h2 className="display section-title">Who would you <em>put on the mic?</em></h2><p className="section-intro">Choose a type of guest to see a possible interview angle. Every owner on your real target list is approved by you before we send an invitation.</p><a className="text-link" href="#invitation">Step into the outreach studio ↗</a><div className="pipeline-note"><span>01</span> Research the owner <span>02</span> Find the story <span>03</span> Invite them</div></div>
-      <div className="pipeline-wrap"><div className="pipeline-label"><span>THE OWNER RELATIONSHIP PIPELINE</span><span>INTERACTIVE EXAMPLE</span></div>
+      <div className="pipeline-intro"><div className="eyebrow orange">Your target accounts, on the guest list</div><h2 className="display section-title">Who would you <em>put on the mic?</em></h2><p className="section-intro">Explore buyer profiles and supporting research or partner conversations. Every guest on your real target list is approved by you before we send an invitation.</p><a className="text-link" href="#invitation">Step into the outreach studio ↗</a><div className="pipeline-note"><span>01</span> Research the guest <span>02</span> Find the story <span>03</span> Invite them</div></div>
+      <div className="pipeline-wrap"><div className="pipeline-label"><span>YOUR TARGET-ACCOUNT GUEST PIPELINE</span><span>INTERACTIVE EXAMPLE</span></div>
         <div className="pipeline">
-          <div className="pipe-head"><div className="pipe-icon">↗</div><div><strong>Guest pipeline</strong><small>Private company owners · sample view</small></div><span className="pipe-status"><i /> Sprint</span></div>
+          <div className="pipe-head"><div className="pipe-icon">↗</div><div><strong>Guest pipeline</strong><small>Target decision-makers · sample view</small></div><span className="pipe-status"><i /> Sprint</span></div>
           <div aria-label="Example pipeline audience" className="pipe-tabs" role="group">
             {SPRINT_AUDIENCES.map((key) => (
               <button key={key} type="button" className={key === audience ? 'active' : undefined} aria-pressed={key === audience} onClick={() => onSelect({ audience: key, index: 0 })}>{AUDIENCE_TAB[key]}</button>
@@ -56,7 +56,7 @@ export const SprintPipeline = ({ selection, onSelect, onInvite }: SprintPipeline
           </div>
           <div className="pipe-bottom"><span>01 Research <i>→</i> 02 Invite <i>→</i> 03 Record</span><a href="#invitation" onClick={() => onInvite(audience, index)}>Explore this invitation ↗</a></div>
         </div>
-        <div className="pipe-float"><span className="check">✓</span><div><strong>A conversation, not a pitch.</strong><small>45 minutes with an owner you want to know.</small></div></div>
+        <div className="pipe-float"><span className="check">✓</span><div><strong>A conversation, not a pitch.</strong><small>45 minutes with a person you want to know.</small></div></div>
         <p className="pipeline-caption">Explore nine fictional guest profiles. This is an example workflow, not a live client dashboard.</p>
       </div>
     </div></section>
