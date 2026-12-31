@@ -7,6 +7,7 @@ import { SprintIncluded, SprintProofSection, SprintStandards, SprintTeam } from 
 import { SprintHero, SprintSignalStrip } from '@/components/sprint/SprintHero'
 import { SprintFaq, SprintFinal, SprintFit, SprintPricing } from '@/components/sprint/SprintOffer'
 import { SprintPipeline, type SprintGuestSelection } from '@/components/sprint/SprintPipeline'
+import { SprintPodcast } from '@/components/sprint/SprintPodcast'
 import { SprintProcess } from '@/components/sprint/SprintProcess'
 import { SprintChannel, SprintOpportunity, SprintWhy } from '@/components/sprint/SprintStory'
 import { SprintStudio } from '@/components/sprint/SprintStudio'
@@ -173,6 +174,7 @@ const DreamClientSprint = () => {
         <SprintOpportunity />
         <SprintWhy />
         <SprintProofSection />
+        <SprintPodcast />
         <SprintChannel />
         <SprintPipeline selection={selection} onSelect={setSelection} onInvite={onInvite} />
         <SprintStudio selection={selection} stage={stage} onSelect={setSelection} onStage={setStage} />

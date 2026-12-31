@@ -278,3 +278,45 @@ html:has(.goap-home){scroll-padding-top:90px}.goap-home .site-header{background:
 .goap-home .gtm-measurement h3{font-size:25px;line-height:1.3}
 @media(max-width:1000px){.goap-home .gtm-flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:600px){.goap-home .gtm-flow{grid-template-columns:1fr;gap:12px}.goap-home .gtm-flow h3{margin:8px 0}.goap-home .gtm-measurement{grid-template-columns:1fr;gap:16px}}
+
+/* Our own show: a launch panel now, published YouTube episodes when available. */
+.goap-home .podcast-showcase{background:#f2ecdf;border-block:1px solid var(--line)}
+.goap-home .podcast-section-head{display:grid;grid-template-columns:1.2fr 1fr;align-items:end;gap:48px;margin-bottom:38px}
+.goap-home .podcast-section-head .eyebrow{display:flex;align-items:center;gap:10px}
+.goap-home .podcast-section-head .section-title{margin-bottom:0}
+.goap-home .podcast-section-intro{max-width:440px;padding-bottom:8px}
+.goap-home .podcast-section-intro p{font-size:16px;line-height:1.8;color:#53504b;margin:0 0 18px}
+.goap-home .podcast-section-intro a{display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.goap-home .podcast-launch{display:grid;grid-template-columns:1.15fr 1fr;border:1px solid #211c19;background:#fffaf1;box-shadow:7px 7px 0 #211c19}
+.goap-home .podcast-launch-art{background:#ff785c;padding:26px 30px;color:#211c19;display:flex;flex-direction:column;min-height:360px}
+.goap-home .podcast-art-top,.goap-home .podcast-art-bottom{display:flex;justify-content:space-between;gap:12px;font-family:var(--mono);font-size:10px;letter-spacing:.08em}
+.goap-home .podcast-art-top{padding-bottom:17px;border-bottom:1px solid #211c19}
+.goap-home .podcast-art-bottom{padding-top:17px;border-top:1px solid #211c19;margin-top:25px}
+.goap-home .podcast-art-icon{margin:24px 0 15px}
+.goap-home .podcast-art-icon svg{width:65px;height:48px}
+.goap-home .podcast-art-title{font-size:clamp(36px,3.4vw,51px);font-weight:800;letter-spacing:-.045em;line-height:1.08}
+.goap-home .podcast-art-title em{font-family:'Instrument Serif',serif;font-weight:400;font-size:1.2em}
+.goap-home .podcast-launch-copy{display:flex;flex-direction:column;justify-content:center;padding:40px 46px}
+.goap-home .podcast-launch-label{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:#8b3526}
+.goap-home .podcast-launch-label>span{width:7px;height:7px;border-radius:50%;background:#a43723}
+.goap-home .podcast-launch-copy h3{font-size:clamp(26px,2.7vw,39px);line-height:1.12;letter-spacing:-.035em;margin:20px 0}
+.goap-home .podcast-launch-copy p{font-size:15px;line-height:1.8;color:#53504b;margin:0}
+.goap-home .podcast-launch-note{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:22px;margin-top:25px;font-size:12px}
+.goap-home .podcast-episode{display:block;color:#211c19;text-decoration:none;border:1px solid var(--line);background:#fffaf1;min-width:0}
+.goap-home .podcast-episode:focus-visible{outline:3px solid #a43723;outline-offset:5px}
+.goap-home .podcast-episode:hover h3{text-decoration:underline;text-underline-offset:4px}
+.goap-home .podcast-episode-featured{display:grid;grid-template-columns:1.5fr 1fr;align-items:center}
+.goap-home .podcast-thumbnail{position:relative;aspect-ratio:16/9;overflow:hidden;background:#211c19}
+.goap-home .podcast-thumbnail img{width:100%;height:100%;object-fit:cover}
+.goap-home .podcast-play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(transparent 55%,#0009)}
+.goap-home .podcast-play svg{width:58px;height:58px;padding:17px;background:#a43723;border-radius:50%}
+.goap-home .podcast-watch{position:absolute;bottom:14px;left:16px;right:16px;display:flex;align-items:center;gap:7px;font-size:12px;color:#fff}
+.goap-home .podcast-watch>svg:last-child{margin-left:auto}
+.goap-home .podcast-episode-copy{padding:26px}
+.goap-home .podcast-episode-copy h3{font-size:24px;line-height:1.25;letter-spacing:-.025em;margin:12px 0}
+.goap-home .podcast-episode-copy p{font-size:14px;line-height:1.7;color:#53504b}
+.goap-home .podcast-episode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:24px}
+@media(max-width:800px){.goap-home .podcast-section-head{grid-template-columns:1fr;gap:22px}.goap-home .podcast-launch-copy{padding:30px}.goap-home .podcast-episode-featured{grid-template-columns:1fr}.goap-home .podcast-episode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.goap-home .podcast-launch{grid-template-columns:1fr;box-shadow:4px 4px 0 #211c19}.goap-home .podcast-launch-art{min-height:0;padding:22px}.goap-home .podcast-launch-copy{padding:28px 22px}.goap-home .podcast-episode-grid{grid-template-columns:1fr}.goap-home .podcast-section-intro p{margin-bottom:0}}
+
+.goap-home .podcast-signature-question{border-left:2px solid #a43723;padding-left:18px;margin:24px 0 0;font-family:"Instrument Serif",serif;font-style:italic;font-size:26px;line-height:1.25;color:#8b3526}
