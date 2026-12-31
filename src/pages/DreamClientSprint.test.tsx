@@ -15,7 +15,7 @@ const renderPage = () => render(
 describe('DreamClientSprint', () => {
   it('speaks to B2B companies and books a call from every call to action', () => {
     renderPage()
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Your next customer might ignore a sales pitch.Give them a reason to talk.')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Can’t reach your ideal prospects through cold email or paid ads?Invite them onto your podcast.')
     const links = screen.getAllByRole('link', { name: /book a/iu })
     // Header, hero, price card and the close (the phone bar is hidden at the top).
     expect(links).toHaveLength(4)

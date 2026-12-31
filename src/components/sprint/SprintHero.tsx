@@ -8,9 +8,9 @@ export const SprintHero = () => (
         <div className="hero-copy">
           <div className="eyebrow">A podcast-powered GTM channel</div>
           <h1 className="display">
-            Your next customer might ignore a sales pitch.
+            Can’t reach your ideal prospects through cold email or paid ads?
             <br />
-            <em>Give them a reason to talk.</em>
+            <em>Invite them onto your podcast.</em>
           </h1>
           <p className="hero-desc">
             For B2B teams whose buyers are hard to reach through cold email or paid ads. We launch your podcast
