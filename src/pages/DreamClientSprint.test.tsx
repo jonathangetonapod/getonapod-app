@@ -110,4 +110,28 @@ describe('DreamClientSprint', () => {
     expect(screen.getByRole('button', { name: /01\s*Invitation/u })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('opens a shared example at the selected guest and stage', () => {
+    const originalUrl = window.location.href
+    try {
+      window.history.replaceState(null, '', '/?audience=buy&guest=1&stage=follow')
+      renderPage()
+      expect(screen.getByLabelText('Choose a guest profile')).toHaveValue('1')
+      expect(screen.getByRole('tab', { name: /Customer research/u })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('heading', { name: 'Keep the relationship going.' })).toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
+
+  it.each(['audience=__proto__&guest=0', 'audience=sell&guest=-1', 'audience=sell&guest=1.5&stage=unknown'])('safely handles invalid shared parameters: %s', (query) => {
+    const originalUrl = window.location.href
+    try {
+      window.history.replaceState(null, '', `/?${query}`)
+      renderPage()
+      expect(screen.getByRole('heading', { name: SPRINT_PROFILES.sell[0].subject })).toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, '', originalUrl)
+    }
+  })
+
 })

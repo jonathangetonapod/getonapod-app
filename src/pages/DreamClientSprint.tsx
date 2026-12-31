@@ -12,11 +12,13 @@ import { SprintProcess } from '@/components/sprint/SprintProcess'
 import { SprintOverview } from '@/components/sprint/SprintOverview'
 import { SprintStudio } from '@/components/sprint/SprintStudio'
 import {
+  SPRINT_AUDIENCES,
   SPRINT_CAL_URL,
   SPRINT_FAQ,
   SPRINT_PATH,
   SPRINT_PROFILES,
   SPRINT_SEO,
+  SPRINT_STAGES,
   type SprintAudience,
   type SprintStage,
 } from '@/lib/sprintContent'
@@ -25,11 +27,11 @@ import '@/styles/sprint.css'
 const SERVICE_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': 'Service',
-  name: 'The 45-Day Podcast GTM Sprint',
+  name: 'Podcast GTM Sprint: Five Ideal Prospects',
   serviceType: 'Podcast-powered go-to-market channel setup and target-account guest booking',
   provider: { '@type': 'Organization', name: 'Get On A Pod', url: 'https://getonapod.com' },
   description: SPRINT_SEO.description,
-  offers: { '@type': 'Offer', price: '10000', priceCurrency: 'USD', url: 'https://getonapod.com/#pricing' },
+  offers: { '@type': 'Offer', price: '10000', priceCurrency: 'USD', description: 'One-time fee: $5,000 at signing and $5,000 when ready to launch.', url: 'https://getonapod.com/#pricing' },
 }
 
 const FAQ_JSON_LD = {
@@ -79,9 +81,12 @@ const DreamClientSprint = () => {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search)
     const audience = query.get('audience') as SprintAudience
-    if (!SPRINT_PROFILES[audience]) return
+    if (!SPRINT_AUDIENCES.includes(audience)) return
     const index = Number(query.get('guest') || 0)
-    setSelection({ audience, index: SPRINT_PROFILES[audience][index] ? index : 0 })
+    const validIndex = Number.isInteger(index) && index >= 0 && index < SPRINT_PROFILES[audience].length
+    setSelection({ audience, index: validIndex ? index : 0 })
+    const sharedStage = query.get('stage') as SprintStage
+    if (SPRINT_STAGES.some((item) => item.id === sharedStage)) setStage(sharedStage)
   }, [])
 
   useEffect(() => {

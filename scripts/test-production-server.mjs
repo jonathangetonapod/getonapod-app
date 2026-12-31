@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
 import { spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -159,7 +160,7 @@ assert.doesNotMatch(clientShell, /application\/ld\+json|content="Marketing"|Get 
   assert.match(marketingShell, /"@type": "Organization"/u, 'marketing pages keep the Organization JSON-LD')
   assert.doesNotMatch(marketingShell, /"@type": "(?:Service|FAQPage)"/u, 'only / may carry the Service and FAQ JSON-LD')
   assert.match(marketingShell, /<title>Get On A Pod<\/title>/u, 'marketing pages drop the homepage title')
-  assert.doesNotMatch(marketingShell, /A Podcast-Powered GTM Channel/u)
+  assert.doesNotMatch(marketingShell, /Reach Your Ideal Prospects With a Podcast/u)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/portal/login'), /Get On A Pod|application\/ld\+json/iu)
   assert.doesNotMatch(neutralApplicationShell(builtIndex, '/prospect/abc'), /Get On A Pod|application\/ld\+json/iu)
 }
@@ -347,7 +348,7 @@ try {
       continue
     }
     assert.doesNotMatch(html, /"@type": "(?:Service|FAQPage)"/u, `${route} must not carry the homepage FAQ or Service structured data`)
-    assert.doesNotMatch(html, /<title>[^<]*A Podcast-Powered GTM Channel/u, `${route} must not carry the homepage title`)
+    assert.doesNotMatch(html, /<title>[^<]*Reach Your Ideal Prospects With a Podcast/u, `${route} must not carry the homepage title`)
     assert.match(html, /"@type": "Organization"/u, `${route} keeps the Organization structured data`)
   }
   // Every indexable marketing page is served prerendered: its own copy,
@@ -361,6 +362,41 @@ try {
     assert.equal(html.match(/<meta[^>]+name="description"/gu)?.length, 1, `${route} must have exactly one description`)
     assert.match(html, /property="og:title"/u, `${route} must carry its social card`)
     assert.equal(html.match(/<title>/gu)?.length, 1, `${route} must have exactly one title`)
+  }
+
+  // A shared homepage URL must expose the current offer to non-JavaScript crawlers.
+  {
+    const sharedHtml = await (await fetch(`${origin}/?audience=buy&guest=1&stage=follow`)).text()
+    const document = new JSDOM(sharedHtml).window.document
+    const meta = (selector) => document.querySelector(selector)?.getAttribute('content')
+    const title = 'Reach Your Ideal Prospects With a Podcast | Get On A Pod'
+    const image = 'https://getonapod.com/sprint-og.png?v=4'
+    assert.equal(document.title, title)
+    assert.equal(meta('meta[property="og:title"]'), title)
+    assert.equal(meta('meta[name="twitter:title"]'), title)
+    assert.equal(meta('meta[property="og:image"]'), image)
+    assert.equal(meta('meta[name="twitter:image"]'), image)
+    assert.equal(meta('meta[property="og:image:width"]'), '1200')
+    assert.equal(meta('meta[property="og:image:height"]'), '630')
+    assert.equal(meta('meta[name="twitter:card"]'), 'summary_large_image')
+    assert.equal(meta('meta[property="og:url"]'), 'https://getonapod.com/')
+    assert.equal(document.querySelector('link[rel="canonical"]').href, 'https://getonapod.com/')
+    const description = meta('meta[name="description"]')
+    assert.match(description, /within one year of launch/u)
+    assert.match(description, /\$10,000 back/u)
+    assert.equal(meta('meta[property="og:description"]'), description)
+    assert.equal(meta('meta[name="twitter:description"]'), description)
+    const schemas = [...document.querySelectorAll('script[type="application/ld+json"]')].map((node) => JSON.parse(node.textContent))
+    const service = schemas.find((item) => item['@type'] === 'Service')
+    assert.equal(service.offers.price, '10000')
+    const faq = schemas.find((item) => item['@type'] === 'FAQPage')
+    assert.match(faq.mainEntity.find((item) => item.name === 'How does the money-back guarantee work?').acceptedAnswer.text, /within one year/u)
+    const pngResponse = await fetch(`${origin}/sprint-og.png?v=4`)
+    assert.equal(pngResponse.status, 200)
+    assert.match(pngResponse.headers.get('content-type'), /image\/png/u)
+    const png = Buffer.from(await pngResponse.arrayBuffer())
+    assert.equal(png.readUInt32BE(16), 1200)
+    assert.equal(png.readUInt32BE(20), 630)
   }
 
   for (const [route, location] of [['/platform/', '/platform'], ['/blog/?ref=x', '/blog?ref=x'], ['/dream-client-sprint?ref=x', '/?ref=x'], ['/blog/some-post/', '/blog/some-post']]) {

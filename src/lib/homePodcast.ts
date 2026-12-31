@@ -12,6 +12,6 @@ export const HOME_PODCAST: {
   episodes: HomePodcastEpisode[]
 } = {
   name: 'Behind the Agency',
-  channelUrl: null,
+  channelUrl: 'https://www.youtube.com/@jonathan.garces06',
   episodes: [],
 }

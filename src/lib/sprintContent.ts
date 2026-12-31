@@ -10,10 +10,10 @@ export const SPRINT_PATH = '/'
 export const SPRINT_CAL_URL = 'https://cal.com/jonathan-garces-x5v8tl/30minutes'
 
 export const SPRINT_SEO = {
-  title: 'A Podcast-Powered GTM Channel | Get On A Pod',
-  description: 'Reach B2B buyers who are hard to reach through cold email or paid ads. Launch a podcast GTM channel with five approved guest interviews. $10,000 one time.',
-  image: '/sprint-og.png?v=3',
-  imageAlt: 'Get On A Pod: a podcast-powered GTM channel for hard-to-reach B2B buyers.',
+  title: 'Reach Your Ideal Prospects With a Podcast | Get On A Pod',
+  description: 'Reach prospects through podcast interviews. Five approved prospects booked within one year of launch, or your $10,000 back. Guarantee terms apply.',
+  image: '/sprint-og.png?v=4',
+  imageAlt: 'Can’t reach your ideal prospects through cold email or paid ads? Invite them onto your podcast. Get On A Pod.',
 }
 
 export type SprintAudience = 'sell' | 'buy' | 'referral'

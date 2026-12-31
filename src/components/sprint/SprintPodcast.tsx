@@ -32,10 +32,10 @@ export const SprintPodcast = () => {
         <div className="podcast-section-head">
           <div>
             <div className="eyebrow orange"><Youtube size={19} aria-hidden="true" /> {HOME_PODCAST.name || 'Our podcast'}</div>
-            <h2 className="display section-title" id="podcast-heading">Start your agency.<br /><em>Learn from theirs.</em></h2>
+            <h2 className="display section-title" id="podcast-heading">Our own GTM channel.<br /><em>Built for HireVela.</em></h2>
           </div>
           <div className="podcast-section-intro">
-            <p>How agency owners got started, won clients, and built their operations. What worked, what didn’t, and what they’d do differently.</p>
+            <p>We’re applying the Get On A Pod method to our other company, <a className="podcast-vela-link" href="https://hirevela.com/" target="_blank" rel="noopener noreferrer">HireVela <ArrowUpRight size={14} aria-hidden="true" /></a>. Behind the Agency brings agency owners into conversations about growth, teams and the work behind their businesses.</p>
             {HOME_PODCAST.channelUrl && (
               <a className="text-link" href={HOME_PODCAST.channelUrl} target="_blank" rel="noopener noreferrer">Visit our YouTube channel <ArrowUpRight size={17} aria-hidden="true" /></a>
             )}
@@ -49,17 +49,17 @@ export const SprintPodcast = () => {
         ) : (
           <div className="podcast-launch">
             <div className="podcast-launch-art" aria-hidden="true">
-              <div className="podcast-art-top"><span>GET ON A POD</span><span>ON YOUTUBE</span></div>
+              <div className="podcast-art-top"><span>A HIREVELA PODCAST</span><span>ON YOUTUBE</span></div>
               <div className="podcast-art-icon"><Youtube strokeWidth={1.2} /></div>
               <span className="podcast-art-title">Behind<br /><em>the Agency.</em></span>
               <div className="podcast-art-bottom"><span>WITH JONATHAN GARCES</span><span>COMING SOON ↗</span></div>
             </div>
             <div className="podcast-launch-copy">
               <span className="podcast-launch-label"><span aria-hidden="true" /> In the works</span>
-              <h3>Build on their experience.</h3>
-              <p>Learn from agency owners who have done the work, from landing the first client and setting prices to hiring a team and getting delivery right. Take practical lessons into your own agency and avoid the mistakes they made.</p>
-              <blockquote className="podcast-signature-question">“If you had to start again tomorrow, what would your first 30 days look like?”</blockquote>
-              <div className="podcast-launch-note"><Youtube size={22} aria-hidden="true" /><span>Coming soon on YouTube.</span></div>
+              <h3>Meet the owners we want to work with.</h3>
+              <p>HireVela helps businesses hire professionals from Latin America. Our show gives us a way to meet agency owners, understand where their teams need support and follow up when there’s a hiring fit.</p>
+              <blockquote className="podcast-signature-question">“What’s the next hire that would let you step out of day-to-day delivery?”</blockquote>
+              <div className="podcast-launch-note"><Youtube size={22} aria-hidden="true" /><span>Launching soon on YouTube. Our own GTM use case.</span></div>
             </div>
           </div>
         )}
