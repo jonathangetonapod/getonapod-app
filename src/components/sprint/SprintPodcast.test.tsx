@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HOME_PODCAST } from '@/lib/homePodcast'
 import { SprintPodcast } from './SprintPodcast'
@@ -32,11 +32,15 @@ describe('SprintPodcast', () => {
       { videoId: 'invalid', title: 'Invalid video', description: '' },
     ]
     render(<SprintPodcast />)
-    const frame = screen.getByTitle('First conversation')
+    expect(document.querySelectorAll('#podcast iframe')).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Play First conversation' }))
+    const frame = document.querySelector('#podcast iframe')
     expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/example0001?playsinline=1&rel=0')
     expect(frame).toHaveAttribute('loading', 'lazy')
     expect(frame).toHaveAttribute('allowfullscreen')
-    expect(screen.getByTitle('Second conversation')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Play Second conversation' }))
+    expect(document.querySelectorAll('#podcast iframe')).toHaveLength(1)
+    expect(document.querySelector('#podcast iframe')).toHaveAttribute('title', 'Second conversation')
     expect(screen.queryByTitle('Invalid video')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next videos' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Previous videos' })).toBeInTheDocument()

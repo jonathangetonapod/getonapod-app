@@ -2,7 +2,7 @@
 
 The homepage reads `/api/youtube/videos` from the production Node server. It uses
 Jonathan's channel ID `UC-dDWWKicTzfkGDbl6VehnQ` and its uploads playlist to select
-the six latest eligible public videos. No manual playlist maintenance is needed.
+the 24 latest eligible public videos. No manual playlist maintenance is needed.
 Private videos, videos with embedding disabled, and upcoming or live broadcasts
 are excluded. Published Shorts may appear along with regular uploads.
 
@@ -26,7 +26,7 @@ The cache resets when the server restarts. Public HTTP responses cache for one
 minute. An already-open page checks again on reload or a new visit.
 
 The website embeds YouTube players; it does not download video files. Embeds use
-YouTube's privacy-enhanced domain, lazy loading, inline playback, and no autoplay.
+YouTube's privacy-enhanced domain, click-to-load players, inline playback, and no autoplay. Only one player is mounted at a time.
 
 Local Vite previews retain the curated fallback because the Node endpoint runs
 in production. Use `npm run build` followed by `npm start` to test the full feed.

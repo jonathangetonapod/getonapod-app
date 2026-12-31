@@ -18,7 +18,7 @@ export function createYoutubeFeed({ apiKey, fetchImpl = globalThis.fetch, now = 
       const channels = await get('channels', { part: 'contentDetails', id: CHANNEL_ID })
       const playlistId = channels.items?.[0]?.contentDetails?.relatedPlaylists?.uploads
       if (!playlistId) throw new Error('Missing channel')
-      const playlist = await get('playlistItems', { part: 'contentDetails', playlistId, maxResults: '20' })
+      const playlist = await get('playlistItems', { part: 'contentDetails', playlistId, maxResults: '50' })
       const ids = (playlist.items ?? []).map(item => item.contentDetails?.videoId).filter(id => /^[\w-]{11}$/.test(id ?? ''))
       if (!ids.length) {
         cached = []
@@ -27,7 +27,7 @@ export function createYoutubeFeed({ apiKey, fetchImpl = globalThis.fetch, now = 
         const eligible = new Map((videos.items ?? []).filter(video =>
           video.snippet?.channelId === CHANNEL_ID && video.status?.privacyStatus === 'public' && video.status?.embeddable === true && video.snippet?.liveBroadcastContent === 'none'
         ).map(video => [video.id, video]))
-        cached = ids.filter(id => eligible.has(id)).slice(0, 6).map(id => {
+        cached = ids.filter(id => eligible.has(id)).slice(0, 24).map(id => {
           const video = eligible.get(id)
           return { videoId: id, title: video.snippet.title, description: '' }
         })
