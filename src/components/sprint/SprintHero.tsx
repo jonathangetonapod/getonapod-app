@@ -17,7 +17,7 @@ export const SprintHero = () => (
             and book decision-makers from your target accounts as guests, giving your team a way to start
             relationships and open relevant sales conversations.
           </p>
-          <p className="hero-commitment">Five approved guests booked in 14 days and recorded in 45 days from launch.</p>
+          <p className="hero-commitment">Five ideal prospects booked within one year of launch, or your money back.</p>
           <div className="hero-actions">
             <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">
               Book a 30-minute fit call <span>↗</span>
@@ -26,7 +26,7 @@ export const SprintHero = () => (
               Explore the offer <span>↓</span>
             </a>
           </div>
-          <p className="hero-scope">$10,000 one-time sprint · Show setup and guest booking. No clips. Editing and publishing stay with you. <a href="#pricing">See terms ↗</a></p>
+          <p className="hero-scope">$10,000 one-time sprint · Show setup and guest booking. Five interviews planned within 45 days of launch. No clips. Editing and publishing stay with you. <a href="#pricing">See terms ↗</a></p>
           <p className="hero-audience">FOR B2B FOUNDERS, GTM LEADERS & SALES TEAMS</p>
         </div>
         <div

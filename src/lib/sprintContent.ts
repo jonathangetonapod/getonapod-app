@@ -2,8 +2,8 @@
  * Copy for the homepage: the 45-day podcast sprint, for B2B companies.
  *
  * House rules for this page: no em dashes, no exclamation marks, no hype, no
- * promise of deals. The guarantee covers recorded interviews with approved
- * guests. Every guest profile below is fictional. Audience keys retain legacy shared-link compatibility.
+ * promise of deals. The money-back guarantee covers five confirmed interview bookings with approved
+ * prospects within one year of launch. Every guest profile below is fictional. Audience keys retain legacy shared-link compatibility.
  */
 
 export const SPRINT_PATH = '/'
@@ -298,9 +298,9 @@ export const SPRINT_PROCESS: SprintProcessStep[] = [
   {
     title: 'We send the invitations',
     body: 'Our team runs outreach, handles replies, scheduling, reminders, reschedules and a short brief for each guest.',
-    label: 'Launch Day to day 14 · Step 4 of 5',
+    label: 'Outreach begins on Launch Day · Step 4 of 5',
     output: 'Your first five bookings',
-    note: 'Once the second payment clears and invites go out, the booking guarantee starts.',
+    note: 'We aim for five bookings in the first 14 days. The money-back guarantee allows up to one year from Launch Day to book five approved guests.',
   },
   {
     title: 'You record the conversations',
@@ -339,8 +339,16 @@ export const SPRINT_FAQ: SprintQuestion[] = [
     a: 'The invitation needs a specific topic worth discussing and a credible show behind it. We prepare your show page, interview angle and host rehearsal so you can explain the format clearly. Some guests will want previous episodes or audience information; we are honest about a new show and never invent reach.',
   },
   {
+    q: 'How does the money-back guarantee work?',
+    a: 'We book five podcast interviews with prospects who match your approved criteria within one year of Launch Day, or refund your full $10,000 sprint fee. Launch Day is when your second payment clears and invitations go out. A booking is a confirmed calendar appointment for an interview, not an expression of interest or a sales opportunity. Full eligibility, client responsibilities and the refund process will be agreed in your service agreement before signing.',
+  },
+  {
+    q: 'What counts as an ideal prospect?',
+    a: 'Before outreach, we agree on the company type, size, geography and decision-maker role you want to reach. You approve the target list and invitation copy. Only confirmed interview bookings with people who match those criteria count toward the five. Agreeing to an interview does not establish buying intent.',
+  },
+  {
     q: 'What if someone cancels or doesn’t record?',
-    a: 'We handle rescheduling. A guest counts toward your five recordings once the interview happens. If we miss either guaranteed milestone, we keep working free until five approved guests record and add two more on us, subject to the participation conditions above.',
+    a: 'We handle rescheduling and plan to complete five recorded interviews within 45 days of launch. A recording counts once the interview happens. The money-back guarantee is based on five confirmed interview bookings within one year of launch; a recording and a booking are separate milestones.',
   },
   {
     q: 'How much time does this take from me?',

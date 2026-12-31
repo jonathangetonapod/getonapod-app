@@ -58,8 +58,8 @@ export const SprintStandards = () => (
         </article>
       </div>
       <div className="standards-note">
-        <b>Five recordings, not five sales meetings.</b> We guarantee recorded conversations with approved
-        guests, not buying intent, sales opportunities or revenue.
+        <b>Five ideal prospects booked, or your money back.</b> Prospects must match the criteria you approve.
+        We have up to one year from launch to book all five. The guarantee covers podcast interview bookings, not buying intent, sales opportunities or revenue.
       </div>
     </div>
   </section>

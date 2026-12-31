@@ -30,21 +30,21 @@ export const SprintPricing = () => (
           </a>
         </div>
         <div className="guarantee-card">
-          <span className="smallcaps">The results guarantee</span>
+          <span className="smallcaps">Your first five, guaranteed</span>
           <h3>
-            Five booked in <em>14 days.</em>
+            Five ideal prospects booked.
             <br />
-            Five recorded in <em>45.</em>
+            <em>Or your money back.</em>
           </h3>
           <p>
-            If we miss either milestone, we work for free until you've recorded five approved guests. Then we
-            add two more on us.
+            If we don’t book five podcast interviews with prospects who match your approved criteria within
+            one year of launch, you get your full $10,000 back.
           </p>
           <div className="guarantee-terms">
-            The clock starts on Launch Day once your second payment clears and invites go out. Approve the
-            guest list and invites within five business days, open at least six recording slots each week and
-            show up for your sessions. The guarantee covers recorded conversations with approved guests, not
-            closed deals.
+            Prospects must match the criteria we agree on before outreach. The one-year period starts on
+            Launch Day, when your second payment clears and invitations go out. The guarantee covers
+            interview bookings, not sales. Full eligibility, client responsibilities and the refund process
+            will be agreed in your service agreement before signing.
           </div>
         </div>
       </div>

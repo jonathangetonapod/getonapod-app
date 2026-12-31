@@ -37,7 +37,7 @@ export const SprintOverview = ({ selection, onSelect }: {
         <p className="section-intro">We set up your podcast and invite the people you want to reach. You host the interviews and explore a business fit when there’s a reason to continue.</p>
         <dl className="overview-facts">
           <div><dt>The deliverable</dt><dd>5 interviews</dd><p>Recorded with guests who match the profile you approve.</p></div>
-          <div><dt>From Launch Day</dt><dd>14 / 45 days</dd><p>Five booked by day 14. Five recorded by day 45. <a href="#pricing">Guarantee terms ↗</a></p></div>
+          <div><dt>Money-back guarantee</dt><dd>5 within 1 year</dd><p>Five approved guests booked within one year of launch or your money back. We aim to complete recordings in 45 days. <a href="#pricing">Guarantee terms ↗</a></p></div>
           <div><dt>One-time investment</dt><dd>$10,000</dd><p>$5,000 at signing. $5,000 when ready to launch.</p></div>
         </dl>
         <div className="overview-interactive">
