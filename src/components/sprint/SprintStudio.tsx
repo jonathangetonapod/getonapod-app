@@ -50,15 +50,17 @@ export const SprintStudio = ({ selection, stage, onSelect, onStage }: SprintStud
 
   return (
     <section className="section invite" id="invitation"><div className="container">
-      <div className="eyebrow" style={{ color: '#ffbf9f' }}>THE OUTREACH STUDIO · INTERACTIVE EXAMPLE</div>
-      <h2 className="display section-title">Here's what could land <em>in your buyer’s inbox.</em></h2>
-      <p className="section-intro">A specific invitation to share their expertise. Explore how a thoughtful interview can start a relationship, from the first email to the follow-up.</p>
+      <div className="eyebrow" style={{ color: '#ffbf9f' }}>TRY IT · FOLLOW ONE GUEST FROM INVITATION TO FOLLOW-UP</div>
+      <h2 className="display section-title">See how the <em>conversation starts.</em></h2>
+      <p className="section-intro">Choose a guest below, then click through the six steps. See the invitation they receive, how you prepare, and what a relevant business follow-up could look like.</p>
       <div className="invite-layout">
-        <div aria-label="Sample invitation audience" className="invite-sidebar" role="tablist">
+        <div aria-label="Sample invitation audience" className="invite-sidebar" role="tablist" aria-orientation="vertical">
           {SPRINT_AUDIENCES.map((key, j) => (
             <button
               key={key}
               ref={(el) => { tabRefs.current[j] = el; }}
+              id={`audience-tab-${key}`}
+              aria-controls="studio-panel"
               aria-selected={key === audience}
               tabIndex={key === audience ? 0 : -1}
               className={key === audience ? 'invite-choice active' : 'invite-choice'}
@@ -69,7 +71,7 @@ export const SprintStudio = ({ selection, stage, onSelect, onStage }: SprintStud
             ><span>Example 0{j + 1}</span><strong>{AUDIENCE_LABEL[key]}</strong></button>
           ))}
           <div className="sector-picker"><label htmlFor="guest-profile">Choose a guest profile</label>
-            <select id="guest-profile" value={index} onChange={(event) => onSelect({ audience, index: Number(event.target.value) })}>
+            <select id="guest-profile" value={index} onChange={(event) => { onSelect({ audience, index: Number(event.target.value) }); onStage('email'); }}>
               {SPRINT_PROFILES[audience].map((item, j) => <option key={item.company} value={j}>{item.company}</option>)}
             </select>
           </div>
@@ -77,7 +79,7 @@ export const SprintStudio = ({ selection, stage, onSelect, onStage }: SprintStud
           <div aria-hidden="true" className="studio-progress"><span>0{position} / 06</span><i><b style={{ width: `${(position / 6) * 100}%` }} /></i></div>
           <div className="invite-side-note">Illustrative scenario, not an actual booking or deal. Every campaign is tailored to your approved list and show angle.</div>
         </div>
-        <div className="invite-mail new-mail" role="tabpanel">
+        <div className="invite-mail new-mail" id="studio-panel" role="tabpanel" aria-labelledby={`audience-tab-${audience}`}>
           <div className="studio-top"><span><i /> GUEST JOURNEY</span><span>{guest.company}</span></div>
           <div aria-label="Preview stage" className="stage-tabs" role="group">
             {SPRINT_STAGES.map((item, j) => (

@@ -6,10 +6,10 @@ import PageSEO from '@/components/seo/PageSEO'
 import { SprintIncluded, SprintProofSection, SprintStandards, SprintTeam } from '@/components/sprint/SprintDetails'
 import { SprintHero, SprintSignalStrip } from '@/components/sprint/SprintHero'
 import { SprintFaq, SprintFinal, SprintFit, SprintPricing } from '@/components/sprint/SprintOffer'
-import { SprintPipeline, type SprintGuestSelection } from '@/components/sprint/SprintPipeline'
+import { type SprintGuestSelection } from '@/components/sprint/SprintPipeline'
 import { SprintPodcast } from '@/components/sprint/SprintPodcast'
 import { SprintProcess } from '@/components/sprint/SprintProcess'
-import { SprintChannel, SprintOpportunity, SprintWhy } from '@/components/sprint/SprintStory'
+import { SprintOverview } from '@/components/sprint/SprintOverview'
 import { SprintStudio } from '@/components/sprint/SprintStudio'
 import {
   SPRINT_CAL_URL,
@@ -43,11 +43,11 @@ const FAQ_JSON_LD = {
 }
 
 const NAV = [
-  ['#opportunity', 'The opportunity'],
+  ['#opportunity', 'What you get'],
+  ['#invitation', 'Try an example'],
   ['#how', 'How it works'],
-  ['#invitation', 'Outreach studio'],
-  ['#team', 'The team'],
-  ['#pricing', 'Investment'],
+  ['#pricing', 'Pricing'],
+  ['#podcast', 'Our podcast'],
 ]
 
 const Brand = () => (
@@ -171,19 +171,16 @@ const DreamClientSprint = () => {
       <main>
         <SprintHero />
         <SprintSignalStrip />
-        <SprintOpportunity />
-        <SprintWhy />
-        <SprintProofSection />
-        <SprintPodcast />
-        <SprintChannel />
-        <SprintPipeline selection={selection} onSelect={setSelection} onInvite={onInvite} />
+        <SprintOverview selection={selection} onSelect={onInvite} />
         <SprintStudio selection={selection} stage={stage} onSelect={setSelection} onStage={setStage} />
-        <SprintStandards />
+        <SprintProofSection />
         <SprintProcess />
         <SprintIncluded />
-        <SprintTeam />
         <SprintPricing />
+        <SprintStandards />
         <SprintFit />
+        <SprintTeam />
+        <SprintPodcast />
         <SprintFaq />
         <SprintFinal />
       </main>

@@ -56,11 +56,10 @@ describe('DreamClientSprint', () => {
     expect(screen.getByRole('link', { name: 'Agency sign-in' })).toHaveAttribute('href', '/login')
   })
 
-  it('shows the guest picked in the pipeline in the outreach studio', () => {
+  it('carries a selected guest into the invitation walkthrough', () => {
     renderPage()
     const guest = SPRINT_PROFILES.buy[1]
-    fireEvent.click(screen.getByRole('button', { name: 'Research' }))
-    fireEvent.click(screen.getByRole('button', { name: `Explore ${guest.company}, ${guest.role}` }))
+    fireEvent.click(screen.getByRole('button', { name: 'Operations & data leaders' }))
     expect(screen.getByRole('heading', { name: guest.subject })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /Customer research/u })).toHaveAttribute('aria-selected', 'true')
 
@@ -74,7 +73,7 @@ describe('DreamClientSprint', () => {
 
   it('shows the buyer relationship and partnership examples', () => {
     renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Buyers' }))
+    fireEvent.click(screen.getByRole('button', { name: 'CTOs & technical leaders' }))
     expect(screen.getByRole('heading', { name: SPRINT_PROFILES.sell[0].subject })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /Partnerships/u }))
     expect(screen.getByRole('heading', { name: SPRINT_PROFILES.referral[0].subject })).toBeInTheDocument()
@@ -91,4 +90,22 @@ describe('DreamClientSprint', () => {
     expect(hero).toHaveTextContent('hard to reach through cold email or paid ads')
     expect(screen.getByRole('link', { name: 'See terms ↗' })).toHaveAttribute('href', '#pricing')
   })
+  it('lets visitors inspect responsibilities with the keyboard', () => {
+    renderPage()
+    const first = screen.getByRole('tab', { name: 'We handle' })
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'You handle' })).toHaveFocus()
+    expect(screen.getByRole('tabpanel', { name: 'You handle' })).toHaveTextContent('Keep six recording slots open each week')
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'You handle' }), { key: 'End' })
+    expect(screen.getByRole('tabpanel', { name: 'Not included' })).toHaveTextContent('Clips and social posting')
+  })
+
+  it('starts a newly selected profile at the invitation', () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: /Stay in touch/u }))
+    fireEvent.change(screen.getByLabelText('Choose a guest profile'), { target: { value: '1' } })
+    expect(screen.getByRole('heading', { name: SPRINT_PROFILES.sell[1].subject })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /01\s*Invitation/u })).toHaveAttribute('aria-pressed', 'true')
+  })
+
 })

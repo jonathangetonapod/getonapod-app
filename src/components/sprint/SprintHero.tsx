@@ -22,8 +22,8 @@ export const SprintHero = () => (
             <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">
               Book a 30-minute fit call <span>↗</span>
             </a>
-            <a className="hero-link" href="#invitation">
-              See a guest invitation <span>↓</span>
+            <a className="hero-link" href="#opportunity">
+              Explore the offer <span>↓</span>
             </a>
           </div>
           <p className="hero-scope">$10,000 one-time sprint · Show setup and guest booking. No clips. Editing and publishing stay with you. <a href="#pricing">See terms ↗</a></p>
