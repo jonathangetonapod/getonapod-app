@@ -49,6 +49,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node scripts/scan-release-secrets.mjs ./scripts/scan-release-secrets.mjs
 COPY --chown=node:node scripts/validate-browser-bundle.mjs ./scripts/validate-browser-bundle.mjs
+COPY --chown=node:node scripts/youtube-videos.mjs ./scripts/youtube-videos.mjs
 COPY --chown=node:node scripts/serve-production.mjs ./scripts/serve-production.mjs
 
 USER node

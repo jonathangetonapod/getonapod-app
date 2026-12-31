@@ -378,3 +378,21 @@ html:has(.goap-home){scroll-padding-top:90px}.goap-home .site-header{background:
   .goap-home .new-hero h1 { font-size: 34px; }
   .goap-home .step-trigger { gap: 14px; }
 }
+
+/* Native scrolling keeps embedded conversations browsable by touch or keyboard. */
+.goap-home .podcast-browse { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.goap-home .podcast-browse p { font-size:14px; line-height:1.6; }
+.goap-home .podcast-browse-controls { display:flex; gap:8px; }
+.goap-home .podcast-browse-controls button { display:grid; place-items:center; width:44px; height:44px; border:1px solid var(--line); border-radius:50%; }
+.goap-home .podcast-carousel { display:flex; gap:24px; overflow-x:auto; scroll-snap-type:x mandatory; padding:4px 4px 18px; scroll-padding-inline:4px; }
+.goap-home .podcast-carousel .podcast-episode { flex:0 0 66%; scroll-snap-align:start; }
+.goap-home .podcast-carousel .podcast-episode:only-child { flex-basis:100%; max-width:840px; }
+.goap-home .podcast-video { aspect-ratio:16/9; background:#211c19; }
+.goap-home .podcast-video iframe { display:block; width:100%; height:100%; border:0; }
+.goap-home .podcast-carousel:focus-visible,.goap-home .podcast-browse-controls button:focus-visible { outline:3px solid #a43723; outline-offset:3px; }
+.goap-home .podcast-episode-copy .text-link { display:inline-flex; align-items:center; gap:8px; min-height:44px; }
+@media(max-width:780px) {
+  .goap-home .podcast-carousel .podcast-episode { flex-basis:92%; }
+  .goap-home .podcast-episode-copy { padding:20px; }
+  .goap-home .podcast-browse-controls { flex-shrink:0; }
+}

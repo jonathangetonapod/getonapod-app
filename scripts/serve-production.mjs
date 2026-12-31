@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 
 import serveHandler from 'serve-handler'
+import { createYoutubeFeed } from './youtube-videos.mjs'
 import { validateBrowserBundle } from './validate-browser-bundle.mjs'
 
 const MODULE_PATH = fileURLToPath(import.meta.url)
@@ -922,18 +923,28 @@ export function createProductionServer({
   applicationOrigin = process.env.PUBLIC_APP_URL ?? process.env.VITE_APP_URL,
   fetchImpl = globalThis.fetch,
   sentryDsn = process.env.VITE_SENTRY_DSN,
+  youtubeApiKey = process.env.YOUTUBE_API_KEY,
   supabaseAnonKey = process.env.SUPABASE_ANON_KEY ?? process.env.VITE_SUPABASE_ANON_KEY,
 } = {}) {
   const contentSecurityPolicy = buildContentSecurityPolicy({
     supabaseUrl: supabaseUrl ?? process.env.VITE_SUPABASE_URL,
     sentryDsn,
   })
+  const youtubeFeed = createYoutubeFeed({ apiKey: youtubeApiKey, fetchImpl })
   return createServer(async (request, response) => {
     setApplicationHeaders(request, response, contentSecurityPolicy)
 
     try {
       const requestUrl = new URL(request.url ?? '/', 'http://localhost')
       const pathname = requestUrl.pathname
+      if (pathname === '/api/youtube/videos') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          sendJson(request, response, 405, { error: 'method_not_allowed' }, { Allow: 'GET, HEAD' })
+          return
+        }
+        sendJson(request, response, 200, await youtubeFeed(), { 'Cache-Control': 'public, max-age=60' })
+        return
+      }
       if (pathname === MCP_PATH) {
         await proxyMcpRequest(request, response, {
           origin: requestOrigin(request, applicationOrigin),

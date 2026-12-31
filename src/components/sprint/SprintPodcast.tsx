@@ -1,30 +1,71 @@
-import { ArrowUpRight, Play, Youtube } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, Youtube } from 'lucide-react'
 
 import { HOME_PODCAST, type HomePodcastEpisode } from '@/lib/homePodcast'
 
-const EpisodeCard = ({ episode, featured = false }: { episode: HomePodcastEpisode; featured?: boolean }) => (
-  <a
-    className={`podcast-episode${featured ? ' podcast-episode-featured' : ''}`}
-    href={`https://www.youtube.com/watch?v=${encodeURIComponent(episode.videoId)}`}
-    target="_blank"
-    rel="noopener noreferrer"
-    aria-label={`Watch ${episode.title} on YouTube (opens in a new tab)`}
-  >
-    <div className="podcast-thumbnail">
-      <img src={`https://i.ytimg.com/vi/${encodeURIComponent(episode.videoId)}/hqdefault.jpg`} alt="" loading="lazy" width="480" height="360" />
-      <span className="podcast-play" aria-hidden="true"><Play size={24} fill="currentColor" /></span>
-      <span className="podcast-watch"><Youtube size={16} aria-hidden="true" /> Watch on YouTube <ArrowUpRight size={16} aria-hidden="true" /></span>
+const EpisodeCard = ({ episode }: { episode: HomePodcastEpisode }) => (
+  <article className="podcast-episode">
+    <div className="podcast-video">
+      <iframe
+        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(episode.videoId)}?playsinline=1&rel=0`}
+        title={episode.title}
+        loading="lazy"
+        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
     </div>
     <div className="podcast-episode-copy">
-      <span className="smallcaps">{featured ? 'Featured conversation' : 'From the show'}</span>
+      <span className="smallcaps">From Jonathan’s channel</span>
       <h3>{episode.title}</h3>
       <p>{episode.description}</p>
+      <a className="text-link" href={`https://www.youtube.com/watch?v=${encodeURIComponent(episode.videoId)}`} target="_blank" rel="noopener noreferrer">Watch on YouTube <ArrowUpRight size={16} aria-hidden="true" /></a>
     </div>
-  </a>
+  </article>
 )
 
+const EpisodeCarousel = ({ episodes }: { episodes: HomePodcastEpisode[] }) => {
+  const track = useRef<HTMLDivElement>(null)
+  const move = (direction: number) => {
+    const element = track.current
+    if (!element) return
+    const card = element.firstElementChild as HTMLElement | null
+    element.scrollBy({ left: direction * ((card?.offsetWidth ?? element.clientWidth) + 24), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
+
+  return (
+    <>
+      <div className="podcast-browse">
+        <p id="podcast-browse-help">Watch here{episodes.length > 1 ? ', or swipe to explore more videos.' : '.'}</p>
+        {episodes.length > 1 && <div className="podcast-browse-controls">
+          <button type="button" aria-label="Previous videos" aria-controls="podcast-videos" onClick={() => move(-1)}><ArrowLeft size={20} /></button>
+          <button type="button" aria-label="Next videos" aria-controls="podcast-videos" onClick={() => move(1)}><ArrowRight size={20} /></button>
+        </div>}
+      </div>
+      <div ref={track} id="podcast-videos" className="podcast-carousel" role="region" aria-label="Podcast videos" aria-describedby="podcast-browse-help" tabIndex={0}>
+        {episodes.map((episode) => <EpisodeCard key={episode.videoId} episode={episode} />)}
+      </div>
+    </>
+  )
+}
+
 export const SprintPodcast = () => {
-  const [featured, ...episodes] = HOME_PODCAST.episodes
+  const [channelEpisodes, setChannelEpisodes] = useState<HomePodcastEpisode[]>(HOME_PODCAST.episodes)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/youtube/videos', { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (controller.signal.aborted || !Array.isArray(data?.episodes)) return
+        const valid = data.episodes.filter((episode: HomePodcastEpisode) =>
+          episode && typeof episode.videoId === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(episode.videoId) && typeof episode.title === 'string' && typeof episode.description === 'string'
+        ).slice(0, 6)
+        if (valid.length > 0) setChannelEpisodes(valid)
+      })
+      .catch(() => { /* Keep the curated video if the feed is unavailable. */ })
+    return () => controller.abort()
+  }, [])
+  const episodes = channelEpisodes.filter((episode) => /^[a-zA-Z0-9_-]{11}$/.test(episode.videoId))
 
   return (
     <section className="section podcast-showcase" id="podcast" aria-labelledby="podcast-heading">
@@ -41,11 +82,8 @@ export const SprintPodcast = () => {
             )}
           </div>
         </div>
-        {featured ? (
-          <>
-            <EpisodeCard episode={featured} featured />
-            {episodes.length > 0 && <div className="podcast-episode-grid">{episodes.map((episode) => <EpisodeCard key={episode.videoId} episode={episode} />)}</div>}
-          </>
+        {episodes.length > 0 ? (
+          <EpisodeCarousel episodes={episodes} />
         ) : (
           <div className="podcast-launch">
             <div className="podcast-launch-art" aria-hidden="true">

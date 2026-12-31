@@ -5,7 +5,7 @@ export interface HomePodcastEpisode {
   description: string
 }
 
-/** Add the YouTube channel URL and published episodes when the show launches. */
+/** Curated videos displayed in the homepage YouTube showcase. */
 export const HOME_PODCAST: {
   name: string | null
   channelUrl: string | null
@@ -13,5 +13,11 @@ export const HOME_PODCAST: {
 } = {
   name: 'Behind the Agency',
   channelUrl: 'https://www.youtube.com/@jonathan.garces06',
-  episodes: [],
+  episodes: [
+    {
+      videoId: 'nPJCOwODNlg',
+      title: 'watch this before you give up',
+      description: 'A video from Jonathan Garces. Watch here or visit the channel for more.',
+    },
+  ],
 }
