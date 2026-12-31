@@ -13,6 +13,20 @@ const renderPage = () => render(
 )
 
 describe('DreamClientSprint', () => {
+  it('unlocks scrolling when the mobile navigation closes or the viewport widens', () => {
+    renderPage()
+    const toggle = screen.getByRole('button', { name: 'Open navigation' })
+    fireEvent.click(toggle)
+    expect(document.body).toHaveClass('goap-menu-open')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.body).not.toHaveClass('goap-menu-open')
+    expect(toggle).toHaveFocus()
+    fireEvent.click(toggle)
+    fireEvent.resize(window)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(document.body).not.toHaveClass('goap-menu-open')
+  })
+
   it('speaks to B2B companies and books a call from every call to action', () => {
     renderPage()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Can’t reach your ideal prospects through cold email or paid ads?Invite them onto your podcast.')

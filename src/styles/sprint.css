@@ -360,3 +360,21 @@ html:has(.goap-home){scroll-padding-top:90px}.goap-home .site-header{background:
 
 .goap-home .podcast-section-intro .podcast-vela-link{display:inline;min-height:0;color:#8b3526;font-weight:650;text-decoration:underline;text-underline-offset:3px}
 .goap-home .podcast-vela-link svg{display:inline;vertical-align:middle}
+
+/* Phone controls remain usable with browser chrome and the on-screen keyboard. */
+@media (max-width: 780px) {
+  .goap-home .sector-picker select { font-size: 16px; }
+  .goap-home .mobile-toggle { min-width: 44px; }
+  .goap-home .nav-links {
+    max-height: calc(100dvh - 69px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .goap-home .nav-links a { display: flex; align-items: center; min-height: 44px; }
+  .goap-home .mobile-fit { padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
+  .goap-home :is(button, a, select, summary) { scroll-margin-block: 90px; }
+}
+@media (max-width: 360px) {
+  .goap-home .new-hero h1 { font-size: 34px; }
+  .goap-home .step-trigger { gap: 14px; }
+}

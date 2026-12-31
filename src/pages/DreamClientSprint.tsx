@@ -124,9 +124,14 @@ const DreamClientSprint = () => {
       setMenuOpen(false)
       toggleRef.current?.focus()
     }
+    const onResize = () => {
+      if (window.innerWidth > 780) setMenuOpen(false)
+    }
+    window.addEventListener('resize', onResize)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onResize)
       document.body.classList.remove('goap-menu-open')
     }
   }, [menuOpen])
@@ -208,7 +213,7 @@ const DreamClientSprint = () => {
           </div>
         </div>
       </footer>
-      <div className="mobile-fit" hidden={!showMobileCta}>
+      <div className="mobile-fit" hidden={!showMobileCta || menuOpen}>
         <div><strong>Reach your target accounts.</strong><small>30-minute fit call</small></div>
         <a className="button" href={SPRINT_CAL_URL} rel="noopener" target="_blank">Book a fit call ↗</a>
       </div>
